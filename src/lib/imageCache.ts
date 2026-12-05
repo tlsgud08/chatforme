@@ -29,11 +29,9 @@ function updateRevision(next: number) {
   revisionListeners.forEach(listener => listener());
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', event => {
-    if (event.key === revisionKey) updateRevision(Number(event.newValue) || 0);
-  });
-}
+globalThis.window?.addEventListener?.('storage', event => {
+  if (event.key === revisionKey) updateRevision(Number(event.newValue) || 0);
+});
 
 export function chatImageSource(src: string, page: string, generation: number): string {
   try {
