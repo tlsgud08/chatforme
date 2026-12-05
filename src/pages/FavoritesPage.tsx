@@ -1,3 +1,4 @@
+import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -75,7 +76,7 @@ export default function FavoritesPage() {
               {f.works ? <Link to={`/works/${f.work_id}`} className="flex min-w-0 flex-1 gap-3 p-4 active:bg-surface">
                 <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-surface2">
                   {f.works.thumbnail_url && (
-                    <img src={f.works.thumbnail_url} alt="" className="h-full w-full object-cover" />
+                    <WorkThumbnail src={f.works.thumbnail_url} alt="" className="h-full w-full object-cover" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">

@@ -1,3 +1,4 @@
+import WorkThumbnail from '@/components/WorkThumbnail';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFriends } from '@/hooks/useFriends';
@@ -93,7 +94,7 @@ export function FriendDialogs() {
   return <>
     {friend && <FriendModal label="친구 활동" close={() => social.openProfile(null)}>
       <div className="friend-profile-identity"><FriendAvatar friend={friend} /><div><h3>{friend.display_name || '(이름 없음)'}</h3><p>{friendPresenceLabel(friend)}</p></div></div>
-      <div className="friend-profile-activity">{work?.thumbnail_url && <img src={work.thumbnail_url} alt="" />}<span>{friendActivityLabel(friend, social.works)}</span></div>
+      <div className="friend-profile-activity">{work?.thumbnail_url && <WorkThumbnail src={work.thumbnail_url} alt="" />}<span>{friendActivityLabel(friend, social.works)}</span></div>
       <div className="friend-profile-actions">{work && <button type="button" className="friend-action friend-action-primary" onClick={() => { social.openProfile(null); social.openManager(false); navigate(`/works/${work.id}`); }}>작품 보기</button>}<button type="button" className="friend-action" onClick={() => { social.openProfile(null); social.openManager(false); navigate(`/users/${friend.user_id}`); }}>프로필 보기</button></div>
     </FriendModal>}
     {social.managerOpen && !friend && <FriendModal label="친구 관리" close={() => social.openManager(false)}>

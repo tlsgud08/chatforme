@@ -1,3 +1,4 @@
+import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
@@ -84,7 +85,7 @@ export default function UserPage() {
               <li key={w.id}>
                 <Link to={`/works/${w.id}`} className="flex gap-3 p-4 active:bg-surface">
                   <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-surface2">
-                    {w.thumbnail_url && <img src={w.thumbnail_url} alt="" className="h-full w-full object-cover" />}
+                    {w.thumbnail_url && <WorkThumbnail src={w.thumbnail_url} alt="" className="h-full w-full object-cover" />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-white">{w.title || '(제목 없음)'}</p>

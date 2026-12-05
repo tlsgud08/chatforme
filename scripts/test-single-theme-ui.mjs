@@ -50,6 +50,8 @@ globalThis.__themeTestDb={from(table){
 const baseImports={
   react:hooksUri,
   '@/lib/theme':themeUri,
+  '@/lib/chatFontSize':uri(compile('src/lib/chatFontSize.ts')),
+  '@/lib/fontWeights':uri(compile('src/lib/fontWeights.ts')),
   '@/lib/codeBlockStyles':uri(compile('src/lib/codeBlockStyles.ts')),
   '@/lib/themeDirectives':directivesUri,
   '@/lib/workCombination':combinationUri,
@@ -72,6 +74,9 @@ const buttonLabel = element => renderToStaticMarkup(element).replace(/<[^>]*>/g,
 const toggleUri=componentUri('Toggle');
 baseImports['./Toggle']=toggleUri;
 baseImports['./CodeBlockStyleSelect']=componentUri('CodeBlockStyleSelect');
+const unrelatedFontControl = uri(`import { forwardRef } from ${JSON.stringify(import.meta.resolve('react'))};export default forwardRef(() => null);`);
+baseImports['./FontWeightSettings'] = unrelatedFontControl;
+baseImports['./ChatFontSizeSettings'] = unrelatedFontControl;
 const Toggle=(await import(toggleUri)).default;
 const editorUri=componentUri('ThemePaletteEditor');
 const ThemeMenu=(await import(componentUri('ThemeMenu',{'./ThemePaletteEditor':editorUri}))).default;
@@ -340,7 +345,7 @@ for(const [selected,preference,fixedVariant] of [[single,'light',null],[{...sing
   globalThis.__themeLocation={pathname:fixedVariant?'/chat/30000000-0000-0000-0000-000000000001':'/settings'};
   globalThis.__sessionResponse={work_id:'work',theme_override:'custom',theme_id:selected.id,theme_variant:fixedVariant};
   tree(ThemeManager,{},[]);
-  const cleanup=globalThis.__capturedEffects[0]();
+  const cleanup=globalThis.__capturedEffects.at(-1)();
   await flush();
   assert.equal(root.dataset.themePreferredVariant,preference);
   assert.equal(root.dataset.themeVariant,fixedVariant??preference,'single slots never replace the preferred variant; fixed dual choices remain fixed');
@@ -453,7 +458,7 @@ for(const [preference,override,enabled,flagged,period,expected] of [
  globalThis.__themeResponse={...dayTheme,day_night_enabled:flagged};
  globalThis.__themeLocation={pathname:'/chat/30000000-0000-0000-0000-000000000001'};
  globalThis.__sessionResponse={...dayRoom,theme_override:override,theme_day_night_enabled:enabled,theme_period:period,theme_variant:preference};
- tree(ThemeManager,{},[]);const cleanup=globalThis.__capturedEffects[0]();await flush();
+ tree(ThemeManager,{},[]);const cleanup=globalThis.__capturedEffects.at(-1)();await flush();
  assert.equal(root.dataset.themeVariant,expected);assert.equal(root.dataset.themePreferredVariant,preference);
  const blocked=override==null&&flagged&&!(enabled&&preference==='light');
  assert.equal(properties.get('--page-bg'),blocked?single.dark_colors.main:dayTheme[expected+'_colors'].main);
@@ -470,7 +475,7 @@ for(const inherited of [false,true]){
  globalThis.__themeById={[single.id]:single,[dayTheme.id]:dayTheme};
  globalThis.__workResponse={default_theme_id:dayTheme.id,default_theme_variant:'light'};
  globalThis.__sessionResponse={...dayRoom,theme_id:inherited?null:dayTheme.id,theme_variant:inherited?null:'light',theme_day_night_enabled:false};
- tree(ThemeManager,{},[]);const cleanup=globalThis.__capturedEffects[0]();await flush();
+ tree(ThemeManager,{},[]);const cleanup=globalThis.__capturedEffects.at(-1)();await flush();
  assert.equal(properties.get('--page-bg'),single.dark_colors.main);
  assert.equal(root.dataset.themeMode,'single');
  assert.equal(root.dataset.themePreferredVariant,'light');
@@ -550,7 +555,7 @@ for(const [override,preference,stored,expected] of [[null,'light','dark','light'
  const selected={...dayTheme,day_night_enabled:false,use_day_night_variants:false};
  globalThis.__themeResponse=selected;
  globalThis.__sessionResponse={...dayRoom,theme_override:override,theme_variant:stored,theme_day_night_enabled:true,theme_period:'night'};
- tree(ThemeManager,{},[]);const cleanup=globalThis.__capturedEffects[0]();await flush();
+ tree(ThemeManager,{},[]);const cleanup=globalThis.__capturedEffects.at(-1)();await flush();
  assert.equal(root.dataset.themeVariant,expected);
  assert.equal(properties.get('--page-bg'),selected[expected+'_colors'].main);
  cleanup();
@@ -591,7 +596,7 @@ for(const [combined,accessible,preferWork,visible] of [[true,true,true,true],[fa
   globalThis.__themeById={[single.id]:single,[mainPalette.id]:mainPalette,[extraPalette.id]:visible?extraPalette:null};
   globalThis.__workById={[mainId]:{id:mainId,default_theme_id:mainPalette.id,default_theme_variant:'light'},[extraId]:accessible?{id:extraId}:null};
   globalThis.__sessionResponse={...dayRoom,work_id:mainId,work_combination_enabled:combined,combined_work_ids:[extraId],theme_id:extraPalette.id,theme_override:null,theme_period:'night',theme_day_night_enabled:true};
-  tree(ThemeManager,{},[]);const cleanup=globalThis.__capturedEffects[0]();await flush();
+  tree(ThemeManager,{},[]);const cleanup=globalThis.__capturedEffects.at(-1)();await flush();
   const expected=combined&&accessible&&visible?extraPalette:preferWork?mainPalette:single;
   assert.equal(root.dataset.themeName,expected.name,'removed or inaccessible extra scenes fall back to the main/account preference');
   assert.equal(root.dataset.themeVariant,combined&&accessible&&visible?'dark':'light','an invalid extra scene cannot carry a night period into the fallback');
@@ -665,7 +670,7 @@ for(const [legacy,inherit,fixedStyle,themeStyle,expected] of [
   globalThis.__themeResponse={...single,code_block_style:themeStyle};
   globalThis.__themeLocation={pathname:'/chat/30000000-0000-0000-0000-000000000001'};
   globalThis.__sessionResponse={work_id:'work',theme_override:'custom',theme_id:single.id,theme_variant:'light',use_theme_code_block:inherit,code_block_style:fixedStyle};
-  tree(ThemeManager,{},[]);const cleanup=globalThis.__capturedEffects[0]();await flush();
+  tree(ThemeManager,{},[]);const cleanup=globalThis.__capturedEffects.at(-1)();await flush();
   assert.equal(codeStyles.appliedCodeBlockStyle(),expected,'real theme application follows status precedence');
   cleanup();
 }

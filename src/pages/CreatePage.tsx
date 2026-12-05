@@ -1,3 +1,4 @@
+import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import ModernPageHeading from '@/components/ModernPageHeading';
 import { useEffect, useState } from 'react';
@@ -113,7 +114,7 @@ export default function CreatePage() {
               <Link to={`/create/${w.id}`} className="flex flex-1 gap-3 py-3 active:bg-surface">
                 <div className="create-work-thumb h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-surface2">
                   {w.thumbnail_url && (
-                    <img src={w.thumbnail_url} alt="" className="h-full w-full object-cover" />
+                    <WorkThumbnail src={w.thumbnail_url} alt="" className="h-full w-full object-cover" />
                   )}
                 </div>
                 <div className="min-w-0">

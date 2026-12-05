@@ -1,3 +1,4 @@
+import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import ModernPageHeading from '@/components/ModernPageHeading';
 import { FriendActivityStrip } from '@/components/Friends';
@@ -121,7 +122,7 @@ export default function SessionsPage() {
     const thumbnail = next.kind === 'work' ? list.find(session => session.work_id === next.id)?.works?.thumbnail_url : null;
     const icon = next.kind === 'works' ? 'works' : next.kind === 'personas' || next.kind === 'persona' ? 'my' : next.kind === 'bookmarks' ? 'bookmark' : 'folder';
     return <button key={JSON.stringify(next)} type="button" onClick={() => navigateFolder(next)} className="flex w-full items-center gap-3 border-b border-surface2 p-4 text-left active:bg-surface">
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface2 text-brand">{thumbnail ? <img src={thumbnail} alt="" className="h-full w-full object-cover" /> : <InterfaceIcon name={icon} />}</span>
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface2 text-brand">{thumbnail ? <WorkThumbnail src={thumbnail} alt="" className="h-full w-full object-cover" /> : <InterfaceIcon name={icon} />}</span>
       <span className="min-w-0 flex-1 truncate font-semibold text-white">{name}</span>
       <span className="text-sm text-slate-400">{count}</span><InterfaceIcon name="next" />
     </button>;
@@ -434,7 +435,7 @@ export default function SessionsPage() {
               const joined = room.multichat_members.some(member => member.user_id === user?.id);
               return <li key={room.id} className="flex items-center">
                 <Link to={`/multichat/${room.id}`} className="flex min-w-0 flex-1 items-center gap-3 p-4 active:bg-surface">
-                  <div className="session-list-thumb h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-surface2">{room.works?.thumbnail_url && <img src={room.works.thumbnail_url} alt="" className="h-full w-full object-cover" />}</div>
+                  <div className="session-list-thumb h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-surface2">{room.works?.thumbnail_url && <WorkThumbnail src={room.works.thumbnail_url} alt="" className="h-full w-full object-cover" />}</div>
                   <div className="min-w-0 flex-1"><p className="truncate font-semibold text-white">{room.title}</p><p className="mt-1 truncate text-xs text-slate-500">{room.works?.title}</p><p className="mt-1 text-xs text-slate-500">{room.multichat_members.length}/2명 · {room.status === 'lobby' ? '참여자 모집 중' : `${Math.max(0, room.current_round - 1)}턴`}</p></div>
                 </Link>
                 {joined && rowMenu({ id: room.id, title: room.title, multichat: true }, room.host_user_id === user?.id)}
@@ -489,7 +490,7 @@ export default function SessionsPage() {
               >
                 <div className="session-list-thumb h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-surface2">
                   {s.works?.thumbnail_url && (
-                    <img src={s.works.thumbnail_url} alt="" className="h-full w-full object-cover" />
+                    <WorkThumbnail src={s.works.thumbnail_url} alt="" className="h-full w-full object-cover" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
