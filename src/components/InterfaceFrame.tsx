@@ -1,3 +1,4 @@
+import WorkThumbnail from '@/components/WorkThumbnail';
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -101,7 +102,7 @@ export default function InterfaceFrame({ children }: { children: ReactNode }) {
               <Link key={session.id} to={`/chat/${session.id}`}
                 onClick={event => void guardedNavigate(event, `/chat/${session.id}`)}
                 className={`desktop-session ${pathname === `/chat/${session.id}` ? 'is-active' : ''}`}>
-                <span className="desktop-session-thumb" aria-hidden="true">{session.works?.thumbnail_url ? <img src={session.works.thumbnail_url} alt="" /> : (session.works?.title || session.title || '대화').slice(0, 2)}</span>
+                <span className="desktop-session-thumb" aria-hidden="true">{session.works?.thumbnail_url ? <WorkThumbnail src={session.works.thumbnail_url} alt="" /> : (session.works?.title || session.title || '대화').slice(0, 2)}</span>
                 <span className="desktop-session-text"><span>{session.title || session.works?.title || '채팅방'}</span><small>{session.works?.title || '대화 이어가기'}</small></span>
               </Link>
             ))}

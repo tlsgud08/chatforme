@@ -27,6 +27,7 @@ const imports = {
   '@/lib/supabase': uri(`export const supabase={from:table=>globalThis.__auditFrom(table),rpc:(name,args)=>globalThis.__auditRpc(name,args)};`),
   '@/lib/works': uri(`export const WORK_LIST_COLUMNS='id,creator_id,title';`),
   '@/lib/toast': uri(`export const showToast=message=>globalThis.__auditNotices.push(message);`),
+  '@/components/WorkThumbnail': uri('export default function WorkThumbnail(){return null;}'),
   '@/components/ConfirmDialog': uri(`export default function ConfirmDialog(){return null;}`),
 };
 globalThis.__auditNotices = notices;

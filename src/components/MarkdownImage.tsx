@@ -1,22 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
+import { chatImageSource, imageCacheRevision, subscribeImageCacheRevision } from '@/lib/imageCache';
 
-const EXTERNAL_IMAGE_PATH = '/__chat-external-image';
-
-function isCacheableExternalImage(src: string): boolean {
-  try {
-    const url = new URL(src, window.location.href);
-    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== window.location.origin;
-  } catch {
-    return false;
-  }
-}
-
-function getImageSource(src: string): string {
-  if (!isCacheableExternalImage(src) || !navigator.serviceWorker?.controller) return src;
-
-  const proxyUrl = new URL(EXTERNAL_IMAGE_PATH, window.location.origin);
-  proxyUrl.searchParams.set('url', new URL(src, window.location.href).href);
-  return proxyUrl.href;
+function subscribeToController(listener: () => void) {
+  navigator.serviceWorker?.addEventListener('controllerchange', listener);
+  return () => navigator.serviceWorker?.removeEventListener('controllerchange', listener);
 }
 
 type MarkdownImageProps = {
@@ -25,16 +12,12 @@ type MarkdownImageProps = {
 };
 
 /** Restricts the service-worker image cache to images rendered from chat Markdown. */
-export default function MarkdownImage({ src, alt = '' }: MarkdownImageProps) {
-  const originalSrc = src ?? '';
-  const [displaySrc, setDisplaySrc] = useState(() => getImageSource(originalSrc));
-
-  useEffect(() => {
-    const updateSource = () => setDisplaySrc(getImageSource(originalSrc));
-    updateSource();
-    navigator.serviceWorker?.addEventListener('controllerchange', updateSource);
-    return () => navigator.serviceWorker?.removeEventListener('controllerchange', updateSource);
-  }, [originalSrc]);
+export default function MarkdownImage({ src = '', alt = '' }: MarkdownImageProps) {
+  const generation = useSyncExternalStore(subscribeImageCacheRevision, imageCacheRevision, () => 0);
+  const controlled = useSyncExternalStore(subscribeToController, () => !!navigator.serviceWorker?.controller, () => false);
+  const cachedSrc = controlled ? chatImageSource(src, window.location.href, generation) : src;
+  const [failedSrc, setFailedSrc] = useState<string>();
+  const displaySrc = failedSrc === cachedSrc ? src : cachedSrc;
 
   return (
     <img
@@ -43,9 +26,8 @@ export default function MarkdownImage({ src, alt = '' }: MarkdownImageProps) {
       className="my-2 block h-auto max-w-full"
       loading="lazy"
       onError={() => {
-        // A blocked cross-origin fetch or a cache failure must not replace the
-        // browser's normal image-loading behavior.
-        if (displaySrc !== originalSrc) setDisplaySrc(originalSrc);
+        // Preserve ordinary image loading if the worker cannot load this URL.
+        if (displaySrc !== src) setFailedSrc(cachedSrc);
       }}
     />
   );

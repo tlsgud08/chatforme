@@ -50,7 +50,7 @@ try {
     visit(ast); assert.ok(result); return result;
   }
   const options = await loadManualKnowledgeOptions('room', 'fixture', signal);
-  const automatic = vm.runInNewContext(setupExpression('src/pages/ChatPage.tsx', 'setup'), { work, workCombination: undefined, persona, startConfig: start });
+  const automatic = vm.runInNewContext(setupExpression('src/pages/ChatPage.tsx', 'setup'), { work, workCombination: undefined, activePersona: persona, startConfig: start });
   assert.equal(options.setup, automatic, 'manual and normal automatic checkpoints use identical setup bytes');
   const first = await generateKnowledgeNow('room', 'fixture', signal);
   assert.equal(first.processed, 2); assert.ok(context.entries.every(row => row.patch)); assert.equal(modelCalls, 3);assert.equal(bills, 3);

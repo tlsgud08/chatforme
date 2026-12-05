@@ -142,7 +142,11 @@ try {
    await db.query("update sessions set summary='latest memory',summary_last_turn=$2 where id=$1",[contextRoom,cutoff]);
    const expected=(await query('select session_generation_context_reference($1,0,$2,$3) v',[contextRoom,keywords,reroll]))[0].v;
    const actual=(await query('select session_generation_context($1,0,$2,$3) v',[contextRoom,keywords,reroll]))[0].v;
-   assert.deepEqual(actual,expected,'context rows/order/omitted bodies/commands/versions/hash must stay identical');equivalent++;
+   assert.deepEqual(
+     actual,
+     { ...expected, personaTurn: { notice: null, persona: null } },
+     'context stays identical with the empty persona transition added by later migrations',
+   );equivalent++;
  }
  assert.equal(equivalent,40);
  await login(b);await assert.rejects(db.query('select session_generation_context($1)',[contextRoom]),/inaccessible/);

@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import type { Command } from '@/types/db';
 import { showToast } from '@/lib/toast';
 import { showConfirmDialog } from '@/lib/dialog';
+import { catalogCopyName } from '@/lib/catalogCopyName';
 
 interface Props {
   userId: string;
@@ -33,6 +34,8 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
   const [busy, setBusy] = useState(false);
   const [previewText, setPreviewText] = useState('');
   const contentRead = useRef<AbortController | null>(null);
+  const copying = useRef(false);
+  const targetWorkId = allowWorkCreate ? workId : undefined;
   useEffect(() => () => contentRead.current?.abort(), []);
 
   async function load() {
@@ -152,7 +155,7 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
     setBusy(true);
     const payload = { name, description: draft.description.trim(), prompt: draft.prompt.trim() };
     const result = editing === 'new'
-      ? await supabase.from('commands').insert({ ...payload, owner_id: userId, work_id: allowWorkCreate ? workId ?? null : null }).select('*').single()
+      ? await supabase.from('commands').insert({ ...payload, owner_id: userId, work_id: targetWorkId ?? null }).select('*').single()
       : await supabase.from('commands').update(payload).eq('id', editing!.id).select('*').single();
     setBusy(false);
     if (result.error) { showToast(`저장하지 못했습니다: ${result.error.message}`); return; }
@@ -169,22 +172,30 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
     else { showToast(value ? '명령어 허브에 공개했습니다.' : '명령어를 비공개로 전환했습니다.'); await load(); }
   }
 
-  async function copy(command: Command) {
-    const full = await readContent(command);
-    if (!full) return;
-    command = full;
-    if (command.work_id) return;
+  async function copy(command: Command, targetWork?: string) {
+    if (command.work_id || copying.current) return;
+    copying.current = true;
     setOpenMenu(null);
-    const base = command.name;
-    const names = new Set(commands.filter((item) => item.owner_id === userId).map((item) => item.name));
-    let name = base;
-    for (let n = 2; names.has(name); n += 1) {
-      const suffix = ` ${n}`;
-      name = `${base.slice(0, 20 - suffix.length)}${suffix}`;
-    }
-    const { error } = await supabase.from('commands').insert({ owner_id: userId, name, description: command.description, prompt: command.prompt, copied_from_id: command.id, is_published: false });
-    if (error) showToast(error.message);
-    else { showToast('내 명령어로 독립 복사했습니다.'); setTab('mine'); await load(); }
+    try {
+      const full = await readContent(command);
+      if (!full || full.work_id) return;
+      const names = new Set(commands.filter((item) => targetWork
+        ? item.work_id === targetWork : !item.work_id && item.owner_id === userId).map((item) => item.name));
+      const { error } = await supabase.from('commands').insert({
+        owner_id: userId,
+        work_id: targetWork ?? null,
+        name: catalogCopyName(full.name, names, 20),
+        description: full.description,
+        prompt: full.prompt,
+        copied_from_id: full.id,
+        is_published: false,
+      });
+      if (error) { showToast(error.message); return; }
+      showToast(targetWork ? '작품 전용 명령어로 복제했습니다.' : '내 명령어로 독립 복사했습니다.');
+      setQuery('');
+      setTab(targetWork ? 'work' : 'mine');
+      await load();
+    } finally { copying.current = false; }
   }
 
   async function remove(command: Command) {
@@ -215,7 +226,7 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
   return (
     <div className={embedded ? "w-full" : "fixed inset-0 z-40 flex items-end justify-center bg-black/60"} onMouseDown={(event) => !embedded && event.target === event.currentTarget && onClose?.()}>
       <section className={embedded ? "flex w-full flex-col bg-bg" : "flex h-[72dvh] w-full max-w-app flex-col rounded-t-3xl bg-bg shadow-2xl"}>
-        <header className="flex items-center justify-between px-4 pb-2 pt-4"><div>{!embedded && <h2 className="text-lg font-bold text-white">명령어</h2>}<p className="text-xs text-slate-500">{embedded ? '명령어를 만들고 편집하거나 허브에 공개하세요.' : '메뉴에서 선택해야 명령어가 활성화됩니다.'}</p></div>{!embedded && <button onClick={onClose} aria-label="닫기" className="p-2 text-xl text-slate-400"><InterfaceIcon name="close" /></button>}</header>
+        <header className="flex items-center justify-between px-4 pb-2 pt-4"><div>{!embedded && <h2 className="text-lg font-bold text-white">명령어</h2>}<p className="text-xs text-slate-500">{targetWorkId ? '이 작품의 이용자가 사용할 명령어를 관리합니다.' : embedded ? '명령어를 만들고 편집하거나 허브에 공개하세요.' : '메뉴에서 선택해야 명령어가 활성화됩니다.'}</p></div>{!embedded && <button onClick={onClose} aria-label="닫기" className="p-2 text-xl text-slate-400"><InterfaceIcon name="close" /></button>}</header>
         <div className="flex shrink-0 overflow-x-auto border-b border-surface2 px-3">
           {(['all', 'work', 'mine', 'hub', 'favorites'] as Tab[]).map((value) => <button key={value} onClick={() => { setTab(value); setOpenMenu(null); }} aria-pressed={tab === value} className={`whitespace-nowrap border-b-2 px-2.5 py-3 text-sm ${tab === value ? 'border-brand font-semibold text-white' : 'border-transparent text-slate-500'}`}>{tabLabels[value]}</button>)}
         </div>
@@ -229,9 +240,10 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
               className="shrink-0 p-2 text-sm text-slate-400"><InterfaceIcon name="close" /></button>}
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={`min-h-0 flex-1 ${embedded ? '' : 'overflow-y-auto'}`}>
           {visible.length === 0 ? <p className="p-8 text-center text-sm text-slate-500">{searchTerm ? `${tabLabels[tab]}에 검색 결과가 없습니다.` : '표시할 명령어가 없습니다.'}</p> : visible.map((command) => {
-            const mine = command.work_id ? allowWorkCreate && command.work_id === workId : command.owner_id === userId;
+            const mine = command.owner_id === userId;
+            const canManage = command.work_id ? command.work_id === targetWorkId : mine;
             return <div key={command.id} className={`relative flex gap-3 border-b border-surface2/70 px-4 py-3 ${embedded ? 'flex-wrap' : ''}`}>
               <button onClick={() => void chooseItem(command)} className="min-w-0 flex-1 text-left">
                 <p className="truncate font-semibold text-white"><span className="text-brand">/</span>{command.name} {command.work_id && <span className="ml-1 rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">작품 전용</span>} {mine && <span className="ml-1 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] text-amber-400">나</span>} {command.is_published && <span className="ml-1 rounded bg-blue-400/15 px-1.5 py-0.5 text-[10px] text-blue-400">허브</span>}</p>
@@ -244,9 +256,10 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
                 <pre className="whitespace-pre-wrap break-words text-sm text-slate-200">{previewText}</pre>
               </div>}
               <button disabled={!!command.work_id} aria-label={`/${command.name} ${favoriteIds.has(command.id) ? '즐겨찾기 해제' : '즐겨찾기 추가'}`} aria-pressed={favoriteIds.has(command.id)} onClick={() => void toggleFavorite(command)} className={`self-start px-1 text-2xl leading-none ${favoriteIds.has(command.id) ? 'text-amber-400' : 'text-slate-500'}`}><InterfaceIcon name="star" filled={favoriteIds.has(command.id)} /></button>
-              <button aria-label="명령어 메뉴" onClick={() => setOpenMenu(openMenu === command.id ? null : command.id)} className="self-start px-1 text-xl text-slate-500"><InterfaceIcon name="more" /></button>
+              {(canManage || !command.work_id) && <button aria-label="명령어 메뉴" onClick={() => setOpenMenu(openMenu === command.id ? null : command.id)} className="self-start px-1 text-xl text-slate-500"><InterfaceIcon name="more" /></button>}
               {openMenu === command.id && <div className="absolute right-4 top-10 z-10 min-w-40 overflow-hidden rounded-xl border border-surface2 bg-surface shadow-xl">
-                {mine ? <><button onClick={() => beginEdit(command)} className="block w-full px-4 py-2.5 text-left text-sm">명령어 수정</button>{!command.work_id && <button onClick={() => void publish(command, !command.is_published)} className="block w-full px-4 py-2.5 text-left text-sm">{command.is_published ? '허브에서 비공개' : '전체 공개'}</button>}<button onClick={() => void remove(command)} className="block w-full px-4 py-2.5 text-left text-sm text-red-400">삭제</button></> : !command.work_id && <button onClick={() => void copy(command)} className="block w-full px-4 py-2.5 text-left text-sm">내 명령어로 복사</button>}
+                {targetWorkId && !command.work_id && <button onClick={() => void copy(command, targetWorkId)} className="block w-full px-4 py-2.5 text-left text-sm">작품 전용으로 복제</button>}
+                {canManage ? <><button onClick={() => beginEdit(command)} className="block w-full px-4 py-2.5 text-left text-sm">명령어 수정</button>{!command.work_id && <button onClick={() => void publish(command, !command.is_published)} className="block w-full px-4 py-2.5 text-left text-sm">{command.is_published ? '허브에서 비공개' : '전체 공개'}</button>}<button onClick={() => void remove(command)} className="block w-full px-4 py-2.5 text-left text-sm text-red-400">삭제</button></> : !command.work_id && <button onClick={() => void copy(command)} className="block w-full px-4 py-2.5 text-left text-sm">내 명령어로 복사</button>}
               </div>}
             </div>;
           })}

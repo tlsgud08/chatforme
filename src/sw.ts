@@ -6,7 +6,9 @@ import { CacheExpiration, ExpirationPlugin } from 'workbox-expiration';
 import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
 import { CacheFirst } from 'workbox-strategies';
-import { CHAT_IMAGE_CACHE_PREFIX, WORK_THUMBNAIL_CACHE_PREFIX } from './lib/imageCache';
+import {
+  CHAT_IMAGE_CACHE_PREFIX, EXTERNAL_IMAGE_PATH, IMAGE_REVISION_PARAM, THUMBNAIL_PATH_PREFIX, WORK_THUMBNAIL_CACHE_PREFIX,
+} from './lib/imageCache';
 
 import { createImageCacheRuntime } from './lib/imageCacheRuntime';
 import { imageExpirationOptions, normalizeImageCachePolicy, IMAGE_CACHE_POLICY_MESSAGE } from './lib/imageCachePolicy';
@@ -15,7 +17,6 @@ declare let self: ServiceWorkerGlobalScope;
 
 const IMAGE_CACHE_VERSION = 'v1';
 const IMAGE_CACHE_NAME = `${CHAT_IMAGE_CACHE_PREFIX}${IMAGE_CACHE_VERSION}`;
-const EXTERNAL_IMAGE_PATH = '/__chat-external-image';
 
 // Cache by the complete URL, including the thumbnail upload version (?t=...).
 // Unchanged images stay local; a newly uploaded thumbnail gets a new cache key.
@@ -51,6 +52,9 @@ const externalImageStrategy = new CacheFirst({
   plugins: [
     new CacheableResponsePlugin({ statuses: [0, 200] }),
     {
+      // The original URL is fetched as-is, including signed query parameters.
+      // Keep refreshed responses apart from writes still in flight at deletion.
+      cacheKeyWillBeUsed: async ({ request, params }) => params?.cacheKey ?? request,
       cachedResponseWillBeUsed: async ({ request, cachedResponse }: { request: Request; cachedResponse?: Response }) =>
         imageRuntime.use(request.url, cachedResponse, async () => (await caches.open(IMAGE_CACHE_NAME)).delete(request)),
       cacheDidUpdate: async ({ request }: { request: Request }) => imageRuntime.updated(request.url),
@@ -80,10 +84,15 @@ registerRoute(
     const request = new Request(externalUrl.href, {
       mode: 'no-cors',
       credentials: 'include',
+      cache: 'reload',
     });
 
     try {
-      return await externalImageStrategy.handle({ event, request });
+      return await externalImageStrategy.handle({
+        event,
+        request,
+        params: url.searchParams.has(IMAGE_REVISION_PARAM) ? { cacheKey: url.href } : undefined,
+      });
     } catch {
       // If Cache Storage, quota management, or Workbox fails, preserve the
       // ordinary network path. Opaque responses are valid here and above.
@@ -96,7 +105,6 @@ registerRoute(
 // Work thumbnails are currently stored as <owner>/<work-id>.<extension>.
 // Match the owner + work id rather than the full URL, so even a change from
 // PNG to WebP removes the previous thumbnail's cached copies.
-const THUMBNAIL_PATH_PREFIX = '/storage/v1/object/public/thumbnails/';
 
 function workThumbnailId(imageUrl: string): string | null {
   try {
@@ -110,13 +118,9 @@ function workThumbnailId(imageUrl: string): string | null {
   }
 }
 
-function thumbnailVersion(imageUrl: string): number {
-  try {
-    const version = Number(new URL(imageUrl).searchParams.get('t'));
-    return Number.isSafeInteger(version) && version > 0 ? version : 0;
-  } catch {
-    return 0;
-  }
+function thumbnailVersion(imageUrl: string, parameter: string): number {
+  const version = Number(new URL(imageUrl).searchParams.get(parameter));
+  return Number.isSafeInteger(version) && version > 0 ? version : 0;
 }
 
 // Cleanup only after the replacement was successfully placed in the cache.
@@ -132,10 +136,10 @@ const removeReplacedThumbnails = {
       if (sameWork.length < 2) return;
 
       const newest = sameWork.reduce((latest, entry) => {
-        const currentVersion = thumbnailVersion(entry.url);
-        const latestVersion = thumbnailVersion(latest.url);
-        // Prefer the replacement when both URLs have identical timestamps.
-        if (currentVersion > latestVersion || (currentVersion === latestVersion && entry.url === request.url)) {
+        const uploadOrder = thumbnailVersion(entry.url, 't') - thumbnailVersion(latest.url, 't');
+        const refreshOrder = thumbnailVersion(entry.url, IMAGE_REVISION_PARAM) - thumbnailVersion(latest.url, IMAGE_REVISION_PARAM);
+        const order = uploadOrder || refreshOrder;
+        if (order > 0 || (order === 0 && entry.url === request.url)) {
           return entry;
         }
         return latest;
@@ -153,6 +157,7 @@ const removeReplacedThumbnails = {
 // evict cached data under storage pressure.
 const workThumbnailStrategy = new CacheFirst({
   cacheName: WORK_THUMBNAIL_CACHE_NAME,
+  fetchOptions: { cache: 'reload' },
   plugins: [
     new CacheableResponsePlugin({ statuses: [0, 200] }),
     new ExpirationPlugin({

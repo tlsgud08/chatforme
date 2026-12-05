@@ -604,10 +604,11 @@ try {
         // A failed settings read cannot offer an empty global-prompt save.
         const adminContext = await browser.newContext({serviceWorkers:'block'});
         await setup(adminContext);
+        await adminContext.route('https://loading-check.test/rest/v1/rpc/is_settings_admin', route => route.fulfill({ json: true }));
         let adminLoadFailed=true, adminSaves=0, adminSaveBody;
-        const adminConfig={system_prompt:'ORIGINAL GLOBAL',theme_prompt:'ORIGINAL THEME',multichat_system_prompt:'ORIGINAL MULTI',work_combination_prompt:'',summary_prompt:'ORIGINAL SUMMARY',semi_multichat_prompt:'ORIGINAL SEMI',semi_sync_summary_prompt:'ORIGINAL SYNC',knowledge_config:{}};
+        const adminConfig={system_prompt:'ORIGINAL GLOBAL',theme_prompt:'ORIGINAL THEME',multichat_system_prompt:'ORIGINAL MULTI',work_combination_prompt:'',summary_prompt:'ORIGINAL SUMMARY',semi_multichat_prompt:'ORIGINAL SEMI',semi_sync_summary_prompt:'ORIGINAL SYNC',persona_death_prompt:'',persona_living_archive_prompt:'',persona_transition_notice_template:'',knowledge_config:{}};
         await adminContext.route('https://loading-check.test/rest/v1/platform_config*',route=>route.fulfill({status:adminLoadFailed?503:200,contentType:'application/json',body:JSON.stringify(adminLoadFailed?{message:'configuration unavailable'}:adminConfig)}));
-        await adminContext.route('https://loading-check.test/rest/v1/rpc/save_admin_settings',route=>{
+        await adminContext.route('https://loading-check.test/rest/v1/rpc/save_admin_settings_with_persona_transition',route=>{
             adminSaves++;adminSaveBody=route.request().postDataJSON();
             assert(route.request().url().length<200,'long prompts must not be put in URL filters');
             return route.fulfill({status:200,contentType:'application/json',body:'true'});

@@ -1,3 +1,4 @@
+import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import ModernPageHeading from '@/components/ModernPageHeading';
 import type { InterfaceIconName } from '@/components/InterfaceIcon';
@@ -12,9 +13,10 @@ import { showConfirmDialog } from '@/lib/dialog';
 import { registerNavigationGuard } from '@/lib/navigationGuard';
 import WorkThemeSettings from '@/components/WorkThemeSettings';
 import CommandMenu from '@/components/CommandMenu';
+import PluginMenu from '@/components/PluginMenu';
 import { saveWorkEditor, type WorkEditorState } from '@/lib/workSave';
 
-type Tab = 'basic' | 'prompt' | 'multichat' | 'start' | 'keywords' | 'permissions';
+type Tab = 'basic' | 'prompt' | 'multichat' | 'start' | 'keywords' | 'extensions' | 'permissions';
 type EditorProfile = { user_id: string; display_name: string; avatar_url: string | null; created_at: string };
 type UserCandidate = { id: string; display_name: string; avatar_url: string | null };
 const MAX_THUMB_BYTES = 5 * 1024 * 1024;
@@ -56,6 +58,7 @@ export default function WorkEditorPage() {
   const { user, isAdmin } = useAuth();
 
   const [tab, setTab] = useState<Tab>('basic');
+  const [extensionTab, setExtensionTab] = useState<'commands' | 'plugins'>('commands');
   const [work, setWork] = useState<Work | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -417,22 +420,23 @@ export default function WorkEditorPage() {
       </div>
 
       {/* 탭 */}
-      <div className="work-editor-tabs flex border-b border-surface2 text-sm">
+      <div className="work-editor-tabs flex overflow-x-auto border-b border-surface2 text-sm">
         {([
           ['basic', '기본정보'],
           ['prompt', '메인 프롬프트'],
           ['multichat', '멀티챗'],
           ['start', '시작 설정'],
-          ['keywords', '키워드북 · 명령어'],
+          ['keywords', '키워드북'],
+          ['extensions', '명령어 / 플러그인'],
           ...(isCreator ? [['permissions', '수정 권한'] as [Tab, string]] : []),
         ] as [Tab, string][]).map(([k, label]) => (
           <button
             key={k}
             aria-current={tab === k ? 'page' : undefined}
             onClick={() => setTab(k)}
-            className={`flex-1 py-2.5 text-xs ${tab === k ? 'border-b-2 border-brand text-white' : 'text-slate-400'}`}
+            className={`flex-1 whitespace-nowrap px-2 py-2.5 text-xs ${tab === k ? 'border-b-2 border-brand text-white' : 'text-slate-400'}`}
           >
-            <InterfaceIcon name={({ basic: 'settings', prompt: 'summary', multichat: 'users', start: 'chat', keywords: 'works', permissions: 'admin' } as Record<Tab, InterfaceIconName>)[k]} />{label}
+            <InterfaceIcon name={({ basic: 'settings', prompt: 'summary', multichat: 'users', start: 'chat', keywords: 'works', extensions: 'plugin', permissions: 'admin' } as Record<Tab, InterfaceIconName>)[k]} />{label}
           </button>
         ))}
       </div>
@@ -445,7 +449,7 @@ export default function WorkEditorPage() {
               <label className="mb-1 block text-xs text-slate-400">썸네일 (5MB 이하)</label>
               <div className="editor-cover-controls flex items-center gap-3">
                 <div className="editor-cover-image aspect-[2/3] w-20 shrink-0 overflow-hidden rounded-lg bg-surface2">
-                  {work.thumbnail_url && <img src={work.thumbnail_url} alt="" className="h-full w-full object-cover" />}
+                  {work.thumbnail_url && <WorkThumbnail src={work.thumbnail_url} alt="" className="h-full w-full object-cover" />}
                 </div>
                 <label className="cursor-pointer rounded-lg bg-surface px-3 py-2 text-sm text-slate-200">
                   {uploading ? '업로드 중…' : '이미지 선택'}
@@ -751,15 +755,31 @@ export default function WorkEditorPage() {
                 </div>
               );
             })}
-            {user && <section className="border-t border-surface2 pt-4"><h3 className="mb-2 font-semibold text-white">작품 전용 명령어</h3><p className="mb-3 text-xs text-slate-400">이 작품에서만 사용할 수 있는 명령어를 여러 개 만듭니다. 변경 사항은 즉시 저장됩니다.</p><CommandMenu userId={user.id} workId={work.id} allowWorkCreate embedded /></section>}
           </div>
+        )}
+
+        {tab === 'extensions' && user && (
+          <section>
+            <div className="mb-3 flex gap-2" aria-label="작품 전용 기능">
+              {([['commands', '명령어'], ['plugins', '플러그인']] as const).map(([value, label]) => (
+                <button key={value} type="button" aria-pressed={extensionTab === value}
+                  onClick={() => setExtensionTab(value)}
+                  className={`rounded-lg px-3 py-2 text-sm ${extensionTab === value ? 'bg-brand/15 font-semibold text-brand' : 'bg-surface text-slate-400'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {extensionTab === 'commands'
+              ? <CommandMenu key={work.id} userId={user.id} workId={work.id} allowWorkCreate embedded />
+              : <PluginMenu key={work.id} userId={user.id} workId={work.id} allowWorkCreate embedded />}
+          </section>
         )}
 
         {tab === 'permissions' && isCreator && (
           <div className="flex flex-col gap-5">
             <div>
               <h2 className="text-sm font-semibold text-white">공동 편집자</h2>
-              <p className="mt-1 text-xs leading-relaxed text-slate-400">선택한 유저는 기본 정보, 프롬프트, 시작 설정, 키워드북을 수정할 수 있습니다. 권한 관리와 작품 삭제는 제작자만 할 수 있습니다.</p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-400">선택한 유저는 기본 정보, 프롬프트, 시작 설정, 키워드북, 작품 전용 명령어와 플러그인을 수정할 수 있습니다. 권한 관리와 작품 삭제는 제작자만 할 수 있습니다.</p>
             </div>
             <div className="relative">
               <label className="mb-1 block text-xs text-slate-400">유저 검색</label>

@@ -6,7 +6,7 @@ const source = readFileSync(new URL('../src/lib/imageCache.ts', import.meta.url)
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 }).outputText;
-const { clearImageCaches } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+const { clearImageCaches, chatImageSource, imageCacheRevision, subscribeImageCacheRevision, workThumbnailSource } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
 const originalCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
 const remaining = new Set([
   'chat-markdown-images-v0', 'chat-markdown-images-v1', 'work-thumbnails-v1', 'work-thumbnails-v2',
@@ -20,7 +20,26 @@ const storage = {
 Object.defineProperty(globalThis, 'caches', { configurable: true, value: storage });
 
 try {
+  const changes = [];
+  const unsubscribe = subscribeImageCacheRevision(() => changes.push(imageCacheRevision()));
+  const oldRevision = imageCacheRevision();
+  const image = 'https://assets.test/image.png?signature=a%2Bb';
+  const page = 'https://app.test/sessions';
+  const thumb = 'https://storage.test/storage/v1/object/public/thumbnails/creator/work.png?t=123';
+  const oldImageSource = chatImageSource(image, page, oldRevision);
   await clearImageCaches();
+  const newRevision = imageCacheRevision();
+  assert.ok(newRevision > oldRevision);
+  assert.deepEqual(changes, [newRevision]);
+  unsubscribe();
+  const newImageSource = chatImageSource(image, page, newRevision);
+  assert.notEqual(newImageSource, oldImageSource, 'mounted images get a new request URL after clearing');
+  assert.equal(new URL(newImageSource).searchParams.get('url'), image, 'the signed origin URL stays intact');
+  const refreshedThumb = new URL(workThumbnailSource(thumb, 'https://storage.test', newRevision));
+  assert.equal(refreshedThumb.searchParams.get('t'), '123');
+  assert.equal(refreshedThumb.searchParams.get('__image_reload'), String(newRevision));
+  assert.equal(workThumbnailSource(image, 'https://storage.test', newRevision), image);
+  assert.equal(chatImageSource('/logo.png', page, newRevision), '/logo.png');
   assert.equal(deleted.length, 4, 'both image caches and their obsolete versions are cleared');
   assert.deepEqual([...remaining], ['workbox-precache-v2-app', 'api-responses', 'unrelated-images'],
     'app assets and unrelated caches are preserved');
@@ -33,7 +52,9 @@ try {
     if (name === 'chat-markdown-images-v1') throw new Error('storage blocked');
     return true;
   };
+  const beforeFailure = imageCacheRevision();
   await assert.rejects(clearImageCaches(), /deletion failed/, 'partial failure is reported');
+  assert.equal(imageCacheRevision(), beforeFailure, 'failed deletion does not start an image refresh');
   assert.deepEqual(deleted.slice(-2), ['chat-markdown-images-v1', 'work-thumbnails-v1'],
     'one failed deletion does not skip the other image cache');
 

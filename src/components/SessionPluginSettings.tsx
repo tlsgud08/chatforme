@@ -41,6 +41,7 @@ export default function SessionPluginSettings({ session, userId, busy, onUpdate,
   }
 
   function activate(plugin: Plugin) {
+    if (plugin.work_id && plugin.work_id !== session.work_id) return;
     if (plugins.some((item) => item.id === plugin.id)) return;
     void save([...plugins, { id: plugin.id, name: plugin.name, description: plugin.description, prompt: plugin.prompt }]);
   }
@@ -51,7 +52,7 @@ export default function SessionPluginSettings({ session, userId, busy, onUpdate,
     {plugins.length===0&&<p className="inu-help">활성화된 플러그인이 없습니다.</p>}
     <button type="button" className="inu-button inu-full inu-outline" disabled={busy||saving} onClick={()=>setOpen(true)}><InterfaceIcon name="plus" />플러그인 추가</button>
     {status&&<p role="status" className="inu-help">{status}</p>}
-    {open&&<SessionMenuPage enabled title="플러그인 선택" onBack={()=>setOpen(false)}><PluginMenu drawer userId={userId} onClose={()=>setOpen(false)} onSelect={activate} activeIds={plugins.map(plugin=>plugin.id)} selecting={busy||saving}/></SessionMenuPage>}
+    {open&&<SessionMenuPage enabled title="플러그인 선택" onBack={()=>setOpen(false)}><PluginMenu drawer userId={userId} workId={session.work_id} onClose={()=>setOpen(false)} onSelect={activate} activeIds={plugins.map(plugin=>plugin.id)} selecting={busy||saving}/></SessionMenuPage>}
   </section>;
 
   return <section aria-labelledby="session-plugin-title">
@@ -73,7 +74,7 @@ export default function SessionPluginSettings({ session, userId, busy, onUpdate,
       className="mt-3 w-full rounded-lg border border-brand/40 py-2.5 text-sm font-semibold text-brand disabled:opacity-50">＋ 플러그인 추가</button>
     <p className="mt-2 text-[11px] text-slate-500">활성화 시점의 내용을 사용합니다. 수정한 내용을 적용하려면 껐다가 다시 추가해 주세요.</p>
     <p role="status" className="mt-2 text-xs text-slate-300">{status}</p>
-    {open && <PluginMenu userId={userId} onClose={() => setOpen(false)} onSelect={activate}
+    {open && <PluginMenu userId={userId} workId={session.work_id} onClose={() => setOpen(false)} onSelect={activate}
       activeIds={plugins.map((plugin) => plugin.id)} selecting={busy || saving} />}
   </section>;
 }

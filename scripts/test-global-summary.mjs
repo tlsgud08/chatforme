@@ -29,7 +29,11 @@ try{
   source=source.replace(/create extension if not exists pgcrypto;/gi,'').replace(/do \$\$ begin alter publication[\s\S]*?end \$\$;/gi,'');
   if(file.endsWith('_friends_and_activity.sql'))await db.exec(`insert into auth.users(id,email) values('${a}','a@test'),('${b}','b@test'),('${c}','c@test');insert into user_follows(follower_id,following_id) values('${a}','${b}');`);
   if(file.endsWith('_global_summary_prompt.sql'))await db.exec(`update auth.users set email='topshjtv@gmail.com' where id='${a}';update profiles set summary_prompt=case when id='${a}' then E'ADMIN EXACT\\nSUMMARY' else 'PRIVATE USER' end;`);
-  try{await db.exec(source);}catch(error){throw new Error(file+': '+error.message);}
+  try {
+   await db.exec(source);
+   // This migration checks the exact branch copier it extends. Reapply at its own schema version.
+   if (file === '20261109045309_summary_character_targets.sql') await db.exec(source);
+  } catch (error) { throw new Error(file+': '+error.message); }
  }
  const fresh='00000000-0000-0000-0000-000000000099';
  await q('insert into auth.users(id,email) values($1,$2)',[fresh,'new-default@test']);
@@ -40,7 +44,6 @@ try{
  assert.equal((await q('select summary_source_mode from profiles where id=$1',[b]))[0].summary_source_mode,'incremental','existing choices survive the default migration');
  await db.exec(readFileSync(new URL('20261109042958_summary_full_source_default.sql',dir),'utf8'));
  assert.equal((await q('select summary_narrative_target_tokens from profiles where id=$1',[fresh]))[0].summary_narrative_target_tokens,'3000','legacy token defaults stay independent');
- await db.exec(readFileSync(new URL('20261109045309_summary_character_targets.sql',dir),'utf8'));
  let prompt=(await q('select summary_prompt from platform_config where id=1'))[0].summary_prompt;assert.equal(prompt,'ADMIN EXACT\nSUMMARY','configured admin prompt migrates verbatim');
  assert.equal((await q("select count(*)::int n from profiles where summary_prompt is not null or summary_extra_note<>''"))[0].n,0,'no personal prompt data remains');
  await db.exec(`create or replace function auth.email() returns text language sql stable as $$select current_setting('test.email',true)$$;`);

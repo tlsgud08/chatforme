@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
-import { createElement, Fragment } from 'react';
+import { createElement, Fragment, lazy, Suspense } from 'react';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const compile = source => ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, jsxFactory: 'jsx', jsxFragmentFactory: 'Fragment' } }).outputText;
@@ -26,9 +26,10 @@ function nodes(node, predicate, result = []) {
 }
 const children = Object.fromEntries(['InterfaceIcon', 'SessionMenuFrame', 'SessionMenuPage', 'ModelSelector', 'Toggle', 'SummaryNoteStats',
   'OutputSettingsEditor', 'PromptCacheSettings', 'SessionPluginSettings', 'SessionWorkCombinationSettings', 'SessionThemeSettings',
-  'SessionInformationSettings', 'SemiSessionSettings', 'MultichatApiSettings', 'MultichatProgressSettings'].map(name => [name, name]));
+  'SessionInformationSettings', 'SemiSessionSettings', 'MultichatApiSettings', 'MultichatProgressSettings', 'PersonaDeathSettings'].map(name => [name, name]));
 const Menu = vm.runInNewContext(compile(source).replace('export {};', '') + '\nSessionMenu', {
-  jsx: createElement, Fragment, ...hooks, ...children,
+  jsx: createElement, Fragment, lazy, Suspense, ...hooks, ...children,
+  useQuery: () => ({}), useQueryClient: () => ({}),
   useAuth: () => ({ user: null }), getApiKey: () => '', normalizeOutputTokens: value => value ?? null, formatKrw: () => '', setTimeout: () => 0,
   summaryCompletionWarning: reason => reason === 'user_stop' ? '사용자 중지' : null,
   showConfirmDialog: async () => true,

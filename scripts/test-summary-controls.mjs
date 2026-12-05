@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
-import { createElement, Fragment } from 'react';
+import { createElement, Fragment, lazy, Suspense } from 'react';
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const compile = source => ts.transpileModule(source, { compilerOptions: {
@@ -12,7 +12,7 @@ const compile = source => ts.transpileModule(source, { compilerOptions: {
 } }).outputText;
 function loadComponent(file, name, env) {
   const source = read(file).replace(/^import .*$/gm, '').replace('export default function', 'function');
-  return vm.runInNewContext(compile(source).replace('export {};', '') + '\n' + name, { jsx: createElement, Fragment, ...env });
+  return vm.runInNewContext(compile(source).replace('export {};', '') + '\n' + name, { jsx: createElement, Fragment, lazy, Suspense, ...env });
 }
 function nodes(node, predicate, result = []) {
   if (!node || typeof node !== 'object') return result;
@@ -32,10 +32,10 @@ const hooks = { useEffect() {}, useCallback: fn => fn, useRef: value => ({ curre
 const supabase = { from: table => ({ update(patch) { writes.push({ table, patch }); return { eq: async () => ({ error: null }) }; } }) };
 const children = Object.fromEntries(['InterfaceIcon', 'SessionMenuFrame', 'SessionMenuPage', 'ModelSelector', 'Toggle',
   'OutputSettingsEditor', 'PromptCacheSettings', 'SessionPluginSettings', 'SessionWorkCombinationSettings', 'SessionThemeSettings',
-  'SessionInformationSettings', 'SemiSessionSettings', 'MultichatApiSettings', 'MultichatProgressSettings',
-  'ModernPageHeading', 'InterfacePreferences', 'ThemePreferences', 'AdminSettings', 'SettingsAccessManager'].map(name => [name, name]));
+  'SessionInformationSettings', 'SemiSessionSettings', 'MultichatApiSettings', 'MultichatProgressSettings', 'PersonaDeathSettings',
+  'ModernPageHeading', 'InterfacePreferences', 'ThemePreferences', 'AdminSettings', 'SettingsAccessManager', 'ImageCacheSettings'].map(name => [name, name]));
 let auth = { user: { id: 'owner' } };
-const shared = { ...hooks, ...children, supabase, summaryCompletionWarning: () => null, useAuth: () => auth,
+const shared = { ...hooks, useQuery: () => ({}), useQueryClient: () => ({}), ...children, supabase, summaryCompletionWarning: () => null, useAuth: () => auth,
   getApiKey: () => '', formatKrw: () => '', normalizeOutputTokens: value => value ?? null, setTimeout: () => 0,
 };
 const Menu = loadComponent('src/components/SessionMenu.tsx', 'SessionMenu', shared);
@@ -159,7 +159,7 @@ assert.equal(errors.length,1,'a saved partial summary reports once and does not 
 props = { ...props, storyNotes: [], summaryGenerating: true, summarySaving: false, summaryContent: '첫 조각', sending: true, onStopSummary: () => { stops++; }, onSummaryDraftChange: text => { props = { ...props, summaryContent: text }; } };
 let stops = 0;
 state.length = 0;
-const LiveMenu = vm.runInNewContext(compile(read('src/components/SessionMenu.tsx').replace(/^import .*$/gm, '').replace('export default function', 'function').replace('const [summaryOpen, setSummaryOpen] = useState(false)', 'const [summaryOpen, setSummaryOpen] = useState(true)')).replace('export {};', '') + '\nSessionMenu', { jsx: createElement, Fragment, ...shared });
+const LiveMenu = vm.runInNewContext(compile(read('src/components/SessionMenu.tsx').replace(/^import .*$/gm, '').replace('export default function', 'function').replace('const [summaryOpen, setSummaryOpen] = useState(false)', 'const [summaryOpen, setSummaryOpen] = useState(true)')).replace('export {};', '') + '\nSessionMenu', { jsx: createElement, Fragment, lazy, Suspense, ...shared });
 const renderLive = () => { cursor = 0; return LiveMenu(props); };
 tree = renderLive();
 let stopButton = nodes(tree, node => node.type === 'button' && [node.props.children].flat(Infinity).includes('요약 생성 중지'))[0];
