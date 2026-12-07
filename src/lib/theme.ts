@@ -156,7 +156,7 @@ export function appliedThemeLabel(): string {
 /** Observe application, not the refresh request that starts asynchronous reads. */
 export function subscribeAppliedTheme(listener: () => void): () => void {
   const observer = new MutationObserver(listener);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-theme-variant', 'data-theme-mode', 'data-theme-name'] });
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-theme-variant', 'data-theme-mode', 'data-theme-name', 'data-theme-preferred-variant'] });
   return () => observer.disconnect();
 }
 const vars = ['--color-brand','--color-bg','--color-surface','--color-surface2','--page-bg','--page-text','--custom-accent-text','--secondary-text','--secondary-text-soft','--secondary-text-muted','--chat-secondary-color','--chat-secondary-opacity','--secondary-extra-opacity'];
@@ -213,19 +213,26 @@ export function applyCustomTheme(palette: ThemePalette, variant: ThemeVariant, m
   if(name)root.dataset.themeName=name;
   else delete root.dataset.themeName;
   root.style.colorScheme=mode==='single'?preferredVariant:variant;
-  root.style.setProperty('--color-brand',rgbValue(palette.accent));
-  root.style.setProperty('--color-bg',rgbValue(palette.main));
-  root.style.setProperty('--color-surface',mix(palette.main,palette.mainText,0.075));
-  root.style.setProperty('--color-surface2',mix(palette.main,palette.mainText,0.16));
-  root.style.setProperty('--page-bg',palette.main);
-  root.style.setProperty('--page-text',palette.mainText);
-  root.style.setProperty('--custom-accent-text',palette.accentText);
-  root.style.setProperty('--secondary-text',secondary.color);
-  root.style.setProperty('--secondary-text-soft',secondary.soft);
-  root.style.setProperty('--secondary-text-muted',secondary.muted);
-  root.style.setProperty('--chat-secondary-color',secondary.chatColor);
-  root.style.setProperty('--chat-secondary-opacity',String(secondary.chatOpacity));
-  root.style.setProperty('--secondary-extra-opacity',String(secondary.extraOpacity));
+  for (const [name, value] of Object.entries(scenePaletteVariables(palette))) root.style.setProperty(name, value);
+}
+
+export function scenePaletteVariables(palette: ThemePalette): Record<string,string> {
+  const secondary = secondaryTextStyles(palette);
+  return {
+    '--color-brand': rgbValue(palette.accent),
+    '--color-bg': rgbValue(palette.main),
+    '--color-surface': mix(palette.main,palette.mainText,0.075),
+    '--color-surface2': mix(palette.main,palette.mainText,0.16),
+    '--page-bg': palette.main,
+    '--page-text': palette.mainText,
+    '--custom-accent-text': palette.accentText,
+    '--secondary-text': secondary.color,
+    '--secondary-text-soft': secondary.soft,
+    '--secondary-text-muted': secondary.muted,
+    '--chat-secondary-color': secondary.chatColor,
+    '--chat-secondary-opacity': String(secondary.chatOpacity),
+    '--secondary-extra-opacity': String(secondary.extraOpacity),
+  };
 }
 export function saveTheme(theme: ThemeVariant) { applyTheme(theme); }
 export function requestThemeRefresh() { window.dispatchEvent(new Event('inuchat:theme-changed')); }

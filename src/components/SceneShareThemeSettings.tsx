@@ -61,7 +61,7 @@ export default function SceneShareThemeSettings() {
     <div className="mt-2 flex flex-wrap gap-2">
       <select id="shared-scene-theme" className="min-w-0 flex-1 rounded-lg border border-surface2 bg-surface px-3 py-2 text-sm"
         value={visibleSelected} disabled={!ready || saving} onChange={event => setSelected(event.target.value)}>
-        <option value="dark">이누챗 기본 다크</option>
+        <option value="dark">유동적 · 다크 선호</option>
         <option value="light">이누챗 기본 라이트</option>
         {choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
       </select>

@@ -87,6 +87,9 @@ try {
   const hook = render();
   assert.equal(element.scrollTop, 800, 'first opening requests the latest turn');
   element.scrollTop = 760; hook.rememberScroll();
+  element.scrollTop = 740; render();
+  assert.equal(element.scrollTop, 740, 'a render between a native gesture and its scroll event must not undo the gesture');
+  element.scrollTop = 760; hook.rememberScroll();
   rows.push({ id: 'streaming-response', height: 500 }); render();
   assert.equal(element.scrollTop, 760, 'a new AI response cannot take over a near-bottom reader');
   rows.at(-1).height = 900; render();

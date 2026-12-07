@@ -1,6 +1,9 @@
+import { useMemo, useRef } from 'react';
+import { useSceneEdges } from '@/hooks/useSceneEdges';
+import { sceneStyle } from '@/lib/sceneStyles';
 import MessageContent from '@/components/MessageContent';
 import { applyCodeBlockStyle, normalizeCodeBlockStyle } from '@/lib/codeBlockStyles';
-import { applyCustomTheme, applyTheme, validPalette } from '@/lib/theme';
+import { applyCustomTheme, applyTheme, DEFAULT_DARK, validPalette, type ThemePalette } from '@/lib/theme';
 import { sceneTurnLabel, type SharedScene } from '@/lib/sceneShareView.js';
 import '@/components/InterfaceFrame.css';
 import './ChatPage.css';
@@ -39,11 +42,19 @@ export { applyShareDisplay };
 export default function SharedScenePage({ scene }: { scene: SharedScene }) {
   const design = scene.display?.interfaceDesign === 'legacy' ? 'legacy' : 'modern';
 
+  const scroll = useRef<HTMLDivElement>(null);
+  const palettes = useMemo(() => {
+    const rows = new Map<string, ThemePalette>();
+    if (scene.viewTheme?.variant === 'light' || validPalette(scene.viewTheme?.palette) || !scene.messages.some(row => validPalette(row.palette))) return rows;
+    scene.messages.forEach((row, index) => rows.set(String(index), validPalette(row.palette) ? row.palette : DEFAULT_DARK));
+    return rows;
+  }, [scene]);
+  const edges = useSceneEdges(scroll, palettes);
   return <div className="interface-viewport" data-interface={design}>
     <div className="interface-frame" data-interface={design} data-login data-chat-width-limited={scene.display?.chatWidthLimited || undefined}>
       <div className="interface-content">
         <main className="chat-page mx-auto flex h-full min-h-0 max-w-app flex-col bg-bg">
-          <header className="chat-header flex items-center gap-2 border-b border-surface2 px-3 py-2.5">
+          <header data-scene-surface={edges.top ? true : undefined} style={sceneStyle(edges.top)} className="chat-header flex items-center gap-2 border-b border-surface2 px-3 py-2.5">
             <a href="/works" className="interface-brand shrink-0 !basis-auto" aria-label="Inuchat 홈으로 이동">
               <img src="/logo-128.png" alt="" />
             </a>
@@ -51,9 +62,10 @@ export default function SharedScenePage({ scene }: { scene: SharedScene }) {
             <span className="shrink-0 text-xs text-slate-400">{sceneTurnLabel(scene.start, scene.end)}</span>
           </header>
           <div className="chat-scroll-container relative min-h-0 flex-1">
-            <div className="chat-scroll h-full w-full min-h-0 overflow-y-auto overflow-x-hidden px-3 py-4">
+            <div ref={scroll} data-scene-history={palettes.size ? true : undefined} className="chat-scroll h-full w-full min-h-0 overflow-y-auto overflow-x-hidden px-3 py-4">
               <div className="chat-message-list flex w-full flex-col gap-3">
-                {scene.messages.map((message, index) => <article key={index} data-role={message.role} className="chat-message flex w-full min-w-0 flex-col gap-1">
+                {scene.messages.map((message, index) => <article key={index} data-scene-row={index} data-scene-surface={palettes.size ? true : undefined}
+                  style={sceneStyle(palettes.get(String(index)), palettes.get(String(index - 1)))} data-role={message.role} className="chat-message flex w-full min-w-0 flex-col gap-1">
                   {index > 0 && <hr className="chat-turn-divider" aria-label="메시지 구분" />}
                   <div className={'chat-message-body w-full min-w-0 overflow-hidden break-words [overflow-wrap:anywhere] px-4 py-2.5 text-sm leading-relaxed ' +
                     (message.role === 'user' ? 'rounded-2xl bg-brand text-white' : 'text-slate-100')}>
