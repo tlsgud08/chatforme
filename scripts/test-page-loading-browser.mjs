@@ -274,7 +274,7 @@ async function verifyFluidSceneReading() {
             const placeholder = document.createElement('div');
             placeholder.id = 'async-image-size';
             placeholder.style.height = '140px';
-            viewport.querySelector('.chat-message').appendChild(placeholder);
+            viewport.querySelector('.chat-message-body').appendChild(placeholder);
             return viewport.scrollTop;
         });
         await page.waitForFunction(expected => Math.abs(document.querySelector('.chat-scroll').scrollTop - expected) < 2, beforeResize + 140);
