@@ -21,15 +21,16 @@ function readViewport(element: HTMLDivElement): Viewport {
 }
 
 /** Keep the reading position, including when images decode after a React commit. */
-export function useChatScroll(sessionId: string | undefined, ready: boolean) {
+export function useChatScroll(sessionId: string | undefined, ready: boolean, editing = false) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const position = useRef<Viewport | null>(null);
   const openedSession = useRef<string>();
+  const editViewport = useRef<Viewport | null>(null);
   const rememberScroll = useCallback(() => {
     if (scrollRef.current) position.current = readViewport(scrollRef.current);
   }, []);
-  const restore = useCallback(() => {
-    const element = scrollRef.current, previous = position.current;
+  const restore = useCallback((saved?: Viewport) => {
+    const element = scrollRef.current, previous = saved ?? position.current;
     if (!element || !previous) return;
     const rows = Array.from(element.querySelectorAll<HTMLElement>('[data-scroll-anchor]'));
     const anchor = rows.find(row => row.dataset.scrollAnchor === previous.anchor);
@@ -40,7 +41,8 @@ export function useChatScroll(sessionId: string | undefined, ready: boolean) {
       : 0;
     // Native scrolling may already have moved before its scroll event arrives.
     // Only compensate a content shift, measured in document coordinates.
-    const target = next && Math.abs(positionDelta) > 1 ? previous.top + positionDelta : element.scrollTop;
+    const shouldRestore = saved !== undefined || Math.abs(positionDelta) > 1;
+    const target = shouldRestore ? previous.top + positionDelta : element.scrollTop;
     // Avoid canceling an ongoing touch gesture with an unnecessary scroll write.
     if (Math.abs(target - element.scrollTop) > 1) element.scrollTop = target;
     rememberScroll();
@@ -51,19 +53,33 @@ export function useChatScroll(sessionId: string | undefined, ready: boolean) {
     if (!element || !ready) return;
     if (openedSession.current !== sessionId) {
       openedSession.current = sessionId;
+      editViewport.current = null;
       element.scrollTop = element.scrollHeight;
       rememberScroll();
-    } else restore();
+      return;
+    }
+    if (editing) {
+      // The expansion and focus of an inline editor can temporarily move the
+      // viewport. Return to the pre-edit message and offset when it closes.
+      editViewport.current ??= position.current;
+    } else if (editViewport.current) {
+      const saved = editViewport.current;
+      editViewport.current = null;
+      restore(saved);
+      return;
+    }
+    restore();
   });
   useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!ready || !element || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(restore);
+    const sync = () => restore();
+    const observer = new ResizeObserver(sync);
     observer.observe(element);
     const list = element.querySelector('.chat-message-list') ?? element.firstElementChild;
     if (list) observer.observe(list);
-    element.addEventListener('load', restore, true);
-    return () => { observer.disconnect(); element.removeEventListener('load', restore, true); };
+    element.addEventListener('load', sync, true);
+    return () => { observer.disconnect(); element.removeEventListener('load', sync, true); };
   }, [sessionId, ready, restore]);
   return { scrollRef, rememberScroll };
 }

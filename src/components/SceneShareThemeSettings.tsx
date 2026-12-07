@@ -21,11 +21,12 @@ export default function SceneShareThemeSettings() {
       supabase.rpc('get_scene_share_theme').abortSignal(controller.signal),
     ]).then(([catalog, config]) => {
       if (controller.signal.aborted) return;
-      if (catalog.error || config.error) {
+      const choice = config.data as Partial<ThemeChoice> | null;
+      if (catalog.error || config.error || !choice || (choice.variant !== 'dark' && choice.variant !== 'light')
+        || (choice.id !== null && typeof choice.id !== 'string')) {
         setMessage('공유 화면 테마를 불러오지 못했어요.');
         return;
       }
-      const choice = config.data as ThemeChoice;
       setThemes(catalog.data ?? []);
       setSelected(choice.id ? choice.id + ':' + choice.variant : choice.variant);
       setReady(true);

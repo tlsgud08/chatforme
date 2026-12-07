@@ -7,7 +7,7 @@ import type { Message, Profile, Session, Work } from '@/types/db';
 
 type SceneMessage = Pick<Message, 'id' | 'content' | 'role' | 'turn_index' | 'generation_status'> & Partial<Pick<Message, 'is_active_variant' | 'is_hidden'>>;
 
-export function useSceneHistory(session: Session | null, work: Work | null, profile: Profile | null, themes: SavedTheme[], messages: SceneMessage[], hasOlder: boolean) {
+export function useSceneHistory(session: Session | null, work: Work | null, profile: Profile | null, themes: SavedTheme[], messages: SceneMessage[], hasOlder: boolean, withheldId?: string) {
   const variant = useSyncExternalStore(subscribeAppliedTheme, previewThemeVariant, () => 'light' as const);
   const fluid = session?.theme_override == null && !!session;
   const qualified = session ? activeThemeWorkIds(session).length > 1 : false;
@@ -45,16 +45,22 @@ export function useSceneHistory(session: Session | null, work: Work | null, prof
     return () => controller.abort();
   }, [base.themeId, baseTheme, resolve]);
   const initial = baseTheme ?? (personal?.id === base.themeId ? personal : null);
-  const fallback = (initial && paletteFor(initial, variant)?.palette) ?? (variant === 'dark' ? DEFAULT_DARK : DEFAULT_LIGHT);
+  const fallback = (initial && paletteFor(initial, base.variant)?.palette) ?? (base.variant === 'dark' ? DEFAULT_DARK : DEFAULT_LIGHT);
   return useMemo(() => {
     const result = new Map<string, ThemePalette>();
     if (!resolve) return result;
-    const inherited = prefix && prefix.sessionId === sessionId && prefix.first === first && prefix.resolve === resolve ? prefix.palette : null;
-    let palette = inherited ?? fallback;
-    let tagged = !!inherited;
+    const knownPrefix = first != null && prefix?.sessionId === sessionId && prefix?.resolve === resolve && prefix.first >= first ? prefix : undefined;
+    let palette = fallback;
+    let tagged = false;
     for (const message of messages) {
-      if (message.is_active_variant === false || message.is_hidden) continue;
-      if (message.role === 'assistant' && message.generation_status === 'complete') {
+      if (message.is_active_variant === false || message.id === withheldId) continue;
+      // While a prepended page is looking up its own prefix, keep the color
+      // already known at the old boundary until a more recent tag supersedes it.
+      if (!tagged && knownPrefix?.palette && message.turn_index >= knownPrefix.first) {
+        palette = knownPrefix.palette;
+        tagged = true;
+      }
+      if (!message.is_hidden && message.role === 'assistant' && message.generation_status === 'complete') {
         const choice = resolve(message.content);
         if (choice) { palette = choice; tagged = true; }
       }
@@ -63,5 +69,5 @@ export function useSceneHistory(session: Session | null, work: Work | null, prof
     // Rooms with no scene tags inherit the current room theme, including a manual selection.
     if (!tagged) result.clear();
     return result;
-  }, [resolve, messages, prefix, sessionId, first, fallback]);
+  }, [resolve, messages, prefix, sessionId, first, fallback, withheldId]);
 }

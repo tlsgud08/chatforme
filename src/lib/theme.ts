@@ -174,7 +174,7 @@ function beginThemeTransition() {
   if(transitionTimer)clearTimeout(transitionTimer);
   transitionTimer=setTimeout(()=>root.classList.remove('theme-transition'),450);
 }
-export function applyTheme(theme: ThemeVariant, preferredVariant:ThemeVariant=theme) {
+export function applyTheme(theme: ThemeVariant, preferredVariant:ThemeVariant=theme, persist = true) {
   const root=document.documentElement;
   if(root.dataset.theme!==theme)beginThemeTransition();
   vars.forEach(name => root.style.removeProperty(name));
@@ -184,7 +184,7 @@ export function applyTheme(theme: ThemeVariant, preferredVariant:ThemeVariant=th
   delete root.dataset.themeMode;
   delete root.dataset.themeName;
   root.style.colorScheme=theme;
-  window.localStorage.setItem(KEY,theme);
+  if (persist) window.localStorage.setItem(KEY,theme);
 }
 /** Missing opacity uses the default 65%; old palettes still inherit their chat foreground. */
 export function secondaryTextStyles(palette: ThemePalette) {

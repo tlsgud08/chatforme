@@ -318,7 +318,7 @@ export default function ChatPage() {
   const streamMessageId = useRef<string>();
   const [streamingContent, setStreamingContent] = useState('');
   const abortControllerRef = useRef<AbortController | null>(null);
-  const { scrollRef, rememberScroll } = useChatScroll(sessionId, !!session && !!work);
+  const { scrollRef, rememberScroll } = useChatScroll(sessionId, !!session && !!work, editingId !== null);
   const olderMessagesSentinelRef = useRef<HTMLDivElement>(null);
   const olderMessagesInFlightRef = useRef(false);
   const olderMessagesRevisionRef = useRef(0);
@@ -1431,7 +1431,7 @@ export default function ChatPage() {
   const hasLocalGeneration = !!sessionId && activeGenerations.has(sessionId);
   const live = activeGenerations.get(sessionId ?? '');
   const liveId = live ? live.messageId : streamMessageId.current;
-  const sceneHistory = useSceneHistory(session, work, profile, workThemes, messages, hasOlderServerMessages);
+  const sceneHistory = useSceneHistory(session, work, profile, workThemes, messages, hasOlderServerMessages, sending ? liveId : undefined);
   const sceneEdges = useSceneEdges(scrollRef, sceneHistory);
   const displayableMessages = messages.filter((m) => !(hasLocalGeneration && m.generation_status === 'streaming') && !(sending && m.id === liveId) && m.is_active_variant !== false && (!m.is_hidden || debugMode));
   const hasOlderDisplayMessages = hasOlderServerMessages;
@@ -1565,13 +1565,14 @@ export default function ChatPage() {
             </div>
           ))}
           {sending && (
-            <>
-            {visibleMessages.length > 0 && <hr className="chat-turn-divider" aria-label="메시지 구분" />}
             <div data-scroll-anchor={liveId ?? 'streaming-response'} data-scene-row={visibleMessages.at(-1)?.id}
-              data-scene-surface={sceneHistory.size ? true : undefined} style={sceneStyle(sceneHistory.get(visibleMessages.at(-1)?.id ?? ''))} className="chat-stream w-full min-w-0 max-w-full px-4 py-2.5 text-sm leading-relaxed text-slate-100">
-              <MessageContent content={streamingContent} role="assistant" status="streaming" showImages={showImages} generationProgress={generationProgress} />
+              data-scene-surface={sceneHistory.size ? true : undefined} style={sceneStyle(sceneHistory.get(visibleMessages.at(-1)?.id ?? ''))}
+              className="chat-stream flex w-full min-w-0 flex-col gap-1">
+              {visibleMessages.length > 0 && <hr className="chat-turn-divider" aria-label="메시지 구분" />}
+              <div className="w-full min-w-0 px-4 py-2.5 text-sm leading-relaxed text-slate-100">
+                <MessageContent content={streamingContent} role="assistant" status="streaming" showImages={showImages} generationProgress={generationProgress} />
+              </div>
             </div>
-            </>
           )}
         </div>
       </div>

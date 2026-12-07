@@ -19,7 +19,11 @@ export function useRoomThemeCatalog(session: Session | null | undefined, userId:
       pending = controller;
       try {
         const { themes } = await loadWorkThemeCatalog(session, userId, controller.signal);
-        if (!controller.signal.aborted) setCatalog({ scope, themes });
+        if (!controller.signal.aborted) {
+          setCatalog(current => current.scope === scope && current.themes.length === themes.length
+            && current.themes.every((theme, i) => theme.id === themes[i].id && theme.updated_at === themes[i].updated_at)
+            ? current : { scope, themes });
+        }
       } catch (error) { if (!controller.signal.aborted) report.current(error); }
     };
     void refresh();

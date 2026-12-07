@@ -27,7 +27,7 @@ begin
   with room as (
     select * from public.sessions where id = p_session and user_id = auth.uid()
   ), catalog as materialized (
-    select t.id, t.name, t.work_id, t.work_shared,
+    select t.id, btrim(t.name) as name,
       coalesce(t.dark_colors, t.light_colors) as colors
     from room s
     join public.works w on (w.id = s.work_id or

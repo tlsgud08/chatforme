@@ -86,7 +86,7 @@ export default function MultichatPage() {
   const lock = useRef(false), submitLock = useRef(false), summaryLock = useRef(false), combinationLock = useRef(false), mutationLock = useRef(false);
   const controller = useRef<AbortController | null>(null), autoAttempt = useRef(''), readSequence = useRef(0), mounted = useRef(true);
   const exchange = useUsdKrwRate();
-  const { scrollRef, rememberScroll } = useChatScroll(roomId, !!data);
+  const { scrollRef, rememberScroll } = useChatScroll(roomId, !!data, editing !== null);
   const me = data?.members.find(member => member.user_id === user?.id), isHost = data?.room.host_user_id === user?.id;
   const { others: otherEditors, connectedUserIds, presenceReady } = useMultichatEditing(me ? roomId : undefined, me ? user?.id : undefined, editing);
   const room = data?.room, session = data?.session;

@@ -13,7 +13,7 @@ function applyShareDisplay(scene: SharedScene) {
   const variant = scene.viewTheme?.variant === 'light' ? 'light' : 'dark';
   const palette = scene.viewTheme?.palette;
   if (validPalette(palette)) applyCustomTheme(palette, variant);
-  else applyTheme(variant);
+  else applyTheme(variant, variant, false);
 
   const display = scene.display;
   applyCodeBlockStyle(normalizeCodeBlockStyle(display?.codeBlockStyle));

@@ -120,6 +120,7 @@ async function setup(context) {
             data = { messages:snapshot, hasOlder: false, oldestTurn: 1, totalUserTurns: snapshot.filter(m=>m.role==='user'&&!m.is_hidden&&m.is_active_variant).length };
         }
         else if (path === 'rpc/semi_session_context') data = null;
+        else if (path === 'rpc/get_scene_share_theme') data = { id: null, variant: 'dark' };
         else if (path === 'rpc/session_generation_context') {
             if (holdGenerationContext) await new Promise(resolve => releaseGenerationContext = resolve);
             data = { messages, summary: '', summaryLastTurn: generationSummaryTurn };
@@ -235,6 +236,87 @@ async function setup(context) {
         return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'data: ' + JSON.stringify({ id: 'mock-generation', choices: [{ delta: { content: text } }], usage: { prompt_tokens: 20, completion_tokens: 40, cost: 0 } }) + '\n\ndata: [DONE]\n\n' });
     } await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
 }
+async function verifyFluidSceneReading() {
+    const context = await browser.newContext({ viewport: { width: 420, height: 620 }, serviceWorkers: 'block' });
+    const previous = { theme: session.theme_override, themes: themeRows, messages };
+    try {
+        await setup(context);
+        const page = await context.newPage();
+        page.on('pageerror', error => errors.push(error.message));
+        const palette = main => ({ main, mainText: '#ffffff', accent: '#baaacc', accentText: '#221122' });
+        const earlier = palette('#314256'), later = palette('#453854');
+        const descriptions = ['Earlier', 'Later'];
+        const paletteColor = (selector, color) => page.waitForFunction(([target, expected]) =>
+            document.querySelector(target)?.style.getPropertyValue('--page-bg') === expected, [selector, color]);
+        session.theme_override = null;
+        themeRows = [earlier, later].map((colors, index) => ({
+            id: 'scene-' + index, name: descriptions[index], work_id: workId,
+            work_shared: true, dark_colors: colors, light_colors: colors,
+        }));
+        messages = previous.messages.slice(0, 12).map((message, index) => ({
+            ...message, is_active_variant: true, is_hidden: false, generation_status: 'complete',
+            role: index % 2 ? 'assistant' : 'user', turn_index: Math.floor(index / 2) + 1,
+            content: 'A paragraph in the fixture.\n\n'.repeat(5) +
+                (index === 1 ? '{{theme::Earlier}}' : index === 9 ? '{{theme::Later}}' : ''),
+        }));
+        await page.goto(origin + '/chat/' + sessionId);
+        await paletteColor('.chat-composer', later.main);
+        const scroll = page.locator('.chat-scroll');
+        const boundary = page.locator('[data-scene-row="' + messages[9].id + '"]');
+        await boundary.evaluate(row => {
+            const viewport = row.closest('.chat-scroll');
+            viewport.scrollTop += row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - viewport.clientHeight / 2;
+        });
+        await paletteColor('.chat-header', earlier.main);
+        await paletteColor('.chat-composer', later.main);
+        assert((await boundary.evaluate(row => getComputedStyle(row, '::before').backgroundImage)).includes('49, 66, 86'));
+        const beforeResize = await scroll.evaluate(viewport => {
+            const placeholder = document.createElement('div');
+            placeholder.id = 'async-image-size';
+            placeholder.style.height = '140px';
+            viewport.querySelector('.chat-message').appendChild(placeholder);
+            return viewport.scrollTop;
+        });
+        await page.waitForFunction(expected => Math.abs(document.querySelector('.chat-scroll').scrollTop - expected) < 2, beforeResize + 140);
+        await page.locator('#async-image-size').evaluate(placeholder => placeholder.remove());
+        await page.waitForFunction(expected => Math.abs(document.querySelector('.chat-scroll').scrollTop - expected) < 2, beforeResize);
+        await scroll.evaluate(viewport => { viewport.scrollTop = 0; });
+        await paletteColor('.chat-composer', earlier.main);
+        assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+        for (const mode of ['custom', 'builtin']) {
+            session.theme_override = mode;
+            await page.reload();
+            await page.locator('.chat-message').first().waitFor();
+            assert.equal(await page.locator('[data-scene-surface]').count(), 0, mode + ' shows one theme');
+        }
+
+        const shared = { title: 'Shared scene regression', start: 1, end: 6, hideUser: true, messages: messages.map((message, index) => ({
+            role: message.role, turn: message.turn_index, text: message.role === 'user' ? null : 'A shared paragraph.\n\n'.repeat(12),
+            palette: index < 9 ? earlier : later,
+        })) };
+        await page.route('**/s/aaaa', async route => {
+            const response = await route.fetch();
+            const html = (await response.text()).replace('<div id="root">', '<script type="application/json" id="shared-scene-data">' +
+                JSON.stringify(shared) + '</script><div id="root">');
+            await route.fulfill({ response, body: html });
+        });
+        await page.evaluate(() => localStorage.setItem('inuchat.theme', 'light'));
+        await page.goto(origin + '/s/aaaa');
+        await paletteColor('.chat-header', earlier.main);
+        await scroll.evaluate(viewport => { viewport.scrollTop = viewport.scrollHeight; });
+        await paletteColor('.chat-header', later.main);
+        assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+        assert.equal(await page.evaluate(() => localStorage.getItem('inuchat.theme')), 'light');
+        assert.equal(await page.getByRole('img', { name: '가려진 유저 대사' }).count(), 6);
+        console.log(JSON.stringify({ independentSceneEdges: true, fixedRoomThemes: true, sharedDarkReader: true, localThemePreserved: true, asyncMessageResizePreserved: true }));
+    } finally {
+        session.theme_override = previous.theme;
+        themeRows = previous.themes;
+        messages = previous.messages;
+        await context.close();
+    }
+}
+
 try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await setup(context);
@@ -601,6 +683,8 @@ try {
         assert((await editorPage.evaluate(id=>localStorage.getItem('inuchat:work-editor-draft:'+id),workId)).includes('Newer unsaved title'));
         console.log(JSON.stringify({editorAtomicSave:true,newerEditorInputAndDraftPreserved:true}));
         await editorContext.close();
+        await verifyFluidSceneReading();
+
         // A failed settings read cannot offer an empty global-prompt save.
         const adminContext = await browser.newContext({serviceWorkers:'block'});
         await setup(adminContext);
@@ -617,6 +701,7 @@ try {
         await adminPage.goto(origin+'/settings');
         await adminPage.getByRole('button',{name:'운영자',exact:true}).click();
         await adminPage.getByText('configuration unavailable 입력은 유지했습니다. 다시 불러와 주세요.',{exact:true}).waitFor();
+        assert.equal(await adminPage.locator('#shared-scene-theme').inputValue(), 'dark');
         assert.equal(await adminPage.getByLabel('전역 시스템 프롬프트',{exact:true}).isDisabled(),true);
         assert.equal(await adminPage.getByRole('button',{name:'전체 설정 저장',exact:true}).isDisabled(),true);
         assert.equal(adminSaves,0);

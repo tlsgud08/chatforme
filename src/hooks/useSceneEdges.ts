@@ -7,8 +7,7 @@ export function useSceneEdges(scroll: RefObject<HTMLDivElement>, palettes: Map<s
   useLayoutEffect(() => {
     const viewport = scroll.current;
     if (!viewport || !palettes.size) { setEdges(previous => previous.top || previous.bottom ? {} : previous); return; }
-    const rows = Array.from(viewport.querySelectorAll<HTMLElement>('[data-scene-row]'));
-    function at(y: number) {
+    function at(rows: NodeListOf<HTMLElement>, y: number) {
       let lo = 0, hi = rows.length;
       while (lo < hi) {
         const mid = (lo + hi) >>> 1;
@@ -17,11 +16,12 @@ export function useSceneEdges(scroll: RefObject<HTMLDivElement>, palettes: Map<s
       }
       return palettes.get(rows[Math.min(lo, rows.length - 1)]?.dataset.sceneRow ?? '');
     }
-    function update() {
-      const rect = viewport!.getBoundingClientRect();
-      const top = at(rect.top + 12), bottom = at(rect.bottom - 12);
+    const update = () => {
+      const rect = viewport.getBoundingClientRect();
+      const rows = viewport.querySelectorAll<HTMLElement>('[data-scene-row]');
+      const top = at(rows, rect.top + 12), bottom = at(rows, rect.bottom - 12);
       setEdges(previous => previous.top === top && previous.bottom === bottom ? previous : { top, bottom });
-    }
+    };
     update();
     let frame = 0;
     function schedule() {
