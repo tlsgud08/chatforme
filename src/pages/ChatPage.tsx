@@ -1,3 +1,7 @@
+import { useRoomThemeCatalog } from '@/hooks/useRoomThemeCatalog';
+import { useSceneHistory } from '@/hooks/useSceneHistory';
+import { useSceneEdges } from '@/hooks/useSceneEdges';
+import { sceneStyle } from '@/lib/sceneStyles';
 import { summaryCompletionWarning, summaryResultMetadata } from '@/lib/summaryCompletion';
 import { prepareKnowledge, queueKnowledge, cancelKnowledge } from '@/lib/knowledge/runtime';
 import { applyKnowledge } from '@/lib/knowledge/core';
@@ -48,7 +52,7 @@ import CommandMenu from '@/components/CommandMenu';
 import RerollDialog from '@/components/RerollDialog';
 import { showConfirmDialog } from '@/lib/dialog';
 import { automaticThemeEnabled, availableWorkThemes, dayNightCatalogNames, dayNightModeEnabled, finalThemeDirective, normalizeThemePeriods, observeThemeDirective, resolveThemeDirectiveChoice, stripThemeDirectives, themeCatalogPrompt } from '@/lib/themeDirectives';
-import { paletteFor, preferredThemeVariant, requestThemeRefresh, type SavedTheme } from '@/lib/theme';
+import { paletteFor, preferredThemeVariant, requestThemeRefresh } from '@/lib/theme';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import { SameWorkFriends } from '@/components/Friends';
 import { usePlayingActivity } from '@/hooks/useFriends';
@@ -115,6 +119,7 @@ function loadSessionSettings(session: Session, profile: Profile | null): Session
 interface ActiveGeneration {
   controller: AbortController;
   content: string;
+  messageId?: string;
   progress: GenerationProgress;
   listeners: Set<(content: string | null) => void>;
 }
@@ -250,7 +255,7 @@ export default function ChatPage() {
   const [startConfig, setStartConfig] = useState<StartConfig | null>(null);
   const [keywordBooks, setKeywordBooks] = useState<KeywordBook[]>([]);
   const [themePrompt,setThemePrompt]=useState('');
-  const [workThemes,setWorkThemes]=useState<SavedTheme[]>([]);
+  const workThemes = useRoomThemeCatalog(session, user?.id, error => addError('작품 테마 목록 불러오기 실패: ' + describeUnknownError(error)));
   const themeSelectionKey=JSON.stringify([session?.work_id,session?.work_combination_enabled,session?.combined_work_ids??[]]);
   const themeMessageRef=useRef<{sessionId:string;fingerprint:string}|null>(null);
   const themeRequestScopeRef=useRef<{messageId:string;scope:string}|null>(null);
@@ -310,9 +315,10 @@ export default function ChatPage() {
   const [recoveringSave, setRecoveringSave] = useState(false);
   const pendingSaveLockRef = useRef(false);
 
+  const streamMessageId = useRef<string>();
   const [streamingContent, setStreamingContent] = useState('');
   const abortControllerRef = useRef<AbortController | null>(null);
-  const { scrollRef, rememberScroll } = useChatScroll(sessionId, !!session && !!work);
+  const { scrollRef, rememberScroll } = useChatScroll(sessionId, !!session && !!work, editingId !== null);
   const olderMessagesSentinelRef = useRef<HTMLDivElement>(null);
   const olderMessagesInFlightRef = useRef(false);
   const olderMessagesRevisionRef = useRef(0);
@@ -484,14 +490,21 @@ export default function ChatPage() {
     if (!active) return;
     setSending(true);
     setStreamingContent(active.content);
+    streamMessageId.current = active.messageId;
+    let subscribed = true;
     const listener = (content: string | null) => {
+      streamMessageId.current = active.messageId;
       if (content !== null) { setStreamingContent(content); return; }
-      setSending(false);
-      setStreamingContent('');
-      void loadLatestMessages().catch((error) => addError(`메시지 새로고침 실패: ${describeUnknownError(error)}`));
+      // On re-entry the producer lives in a different component. Keep its last
+      // frame mounted until the saved row is available to this reader.
+      void loadLatestMessages()
+        .catch(error => { if (subscribed) addError(`메시지 새로고침 실패: ${describeUnknownError(error)}`); })
+        .finally(() => {
+          if (subscribed) { setSending(false); setStreamingContent(''); }
+        });
     };
     active.listeners.add(listener);
-    return () => { active.listeners.delete(listener); };
+    return () => { subscribed = false; active.listeners.delete(listener); };
   }, [loadLatestMessages, sessionId]);
 
   useEffect(() => {
@@ -660,26 +673,6 @@ export default function ChatPage() {
     }, 200);
     return () => window.clearTimeout(timer);
   }, [sessionId, sessionModel, sessionReasoning]);
-
-  // Stable ordering keeps the theme catalog cacheable in the system core.
-  useEffect(()=>{
-    if(!session?.work_id||!user?.id){setWorkThemes([]);return;}
-    let controller:AbortController|undefined;
-    const refresh=async()=>{
-      controller?.abort();
-      const pending=new AbortController();
-      controller=pending;
-      try{
-        const catalog=await loadWorkThemeCatalog(session,user.id,pending.signal);
-        if(!pending.signal.aborted)setWorkThemes(catalog.themes);
-      }catch(error){
-        if(!pending.signal.aborted)addError('작품 테마 목록 불러오기 실패: '+describeUnknownError(error));
-      }
-    };
-    void refresh();
-    window.addEventListener('inuchat:theme-changed',refresh);
-    return ()=>{controller?.abort();window.removeEventListener('inuchat:theme-changed',refresh);};
-  },[session?.id,themeSelectionKey,user?.id]);
 
   async function readLiveThemeContext(withCatalog=true, signal?: AbortSignal){
     if(!session||!profile)throw new Error('테마 설정을 불러오지 못했습니다.');
@@ -1215,6 +1208,8 @@ export default function ChatPage() {
       const draft = claimed.draft;
       timing.mark('start-save');
       draftMessageId = draft.id;
+      const active = activeGenerations.get(session.id);
+      if (active) active.messageId = draft.id;
       // The server removes unselected answers only after a new turn is claimed.
       // Match that transaction locally, including continuation without user text.
       if (!options?.reroll && !reusedUserMessage) {
@@ -1434,7 +1429,11 @@ export default function ChatPage() {
   const currentSession = session;
 
   const hasLocalGeneration = !!sessionId && activeGenerations.has(sessionId);
-  const displayableMessages = messages.filter((m) => !(hasLocalGeneration && m.generation_status === 'streaming') && m.is_active_variant !== false && (!m.is_hidden || debugMode));
+  const live = activeGenerations.get(sessionId ?? '');
+  const liveId = live ? live.messageId : streamMessageId.current;
+  const sceneHistory = useSceneHistory(session, work, profile, workThemes, messages, hasOlderServerMessages, sending ? liveId : undefined);
+  const sceneEdges = useSceneEdges(scrollRef, sceneHistory);
+  const displayableMessages = messages.filter((m) => !(hasLocalGeneration && m.generation_status === 'streaming') && !(sending && m.id === liveId) && m.is_active_variant !== false && (!m.is_hidden || debugMode));
   const hasOlderDisplayMessages = hasOlderServerMessages;
   const visibleMessages = displayableMessages;
   const assistantTurnNumbers = new Map<string, number>();
@@ -1454,7 +1453,7 @@ export default function ChatPage() {
 
   return (
     <div className="chat-page mx-auto flex h-full min-h-0 max-w-app flex-col bg-bg">
-      <header className="chat-header flex items-center gap-2 border-b border-surface2 px-3 py-2.5">
+      <header data-scene-surface={sceneEdges.top ? true : undefined} style={sceneStyle(sceneEdges.top)} className="chat-header flex items-center gap-2 border-b border-surface2 px-3 py-2.5">
         <button onClick={() => navigate('/sessions')} aria-label="채팅방 목록으로" className="text-slate-400"><InterfaceIcon name="back" /></button>
         <div className="flex min-w-0 flex-1 items-center gap-2"><button onClick={() => navigate(`/works/${work.id}`)} className="min-w-0 text-left">
           <p className="truncate text-sm font-semibold text-white">{currentSession.title || work.title}</p>
@@ -1482,7 +1481,7 @@ export default function ChatPage() {
         </div>
       )}
       <div className="chat-scroll-container relative min-h-0 flex-1">
-      <div ref={scrollRef} onScroll={(event) => {
+      <div ref={scrollRef} data-scene-history={sceneHistory.size ? true : undefined} onScroll={(event) => {
         const element = event.currentTarget;
         rememberScroll();
         const distanceFromBottom = element.scrollHeight - element.clientHeight - element.scrollTop;
@@ -1502,7 +1501,8 @@ export default function ChatPage() {
             </div>
           )}
           {visibleMessages.map((m, index) => (
-            <div key={m.id} data-role={m.role} data-scroll-anchor={m.id} data-chat-turn-start={m.role === 'user' && !m.is_hidden ? m.turn_index : undefined} className="chat-message flex w-full min-w-0 flex-col gap-1">
+            <div key={m.id} data-scene-row={m.id} data-scene-surface={sceneHistory.has(m.id) ? true : undefined}
+              style={sceneStyle(sceneHistory.get(m.id), sceneHistory.get(visibleMessages[index - 1]?.id))} data-role={m.role} data-scroll-anchor={m.id} data-chat-turn-start={m.role === 'user' && !m.is_hidden ? m.turn_index : undefined} className="chat-message flex w-full min-w-0 flex-col gap-1">
               {index > 0 && (
                 <hr className="chat-turn-divider" aria-label="메시지 구분" />
               )}
@@ -1565,12 +1565,14 @@ export default function ChatPage() {
             </div>
           ))}
           {sending && (
-            <>
-            {visibleMessages.length > 0 && <hr className="chat-turn-divider" aria-label="메시지 구분" />}
-            <div data-scroll-anchor="streaming-response" className="chat-stream w-full min-w-0 max-w-full px-4 py-2.5 text-sm leading-relaxed text-slate-100">
-              <MessageContent content={streamingContent} role="assistant" status="streaming" showImages={showImages} generationProgress={generationProgress} />
+            <div data-scroll-anchor={liveId ?? 'streaming-response'} data-scene-row={visibleMessages.at(-1)?.id}
+              data-scene-surface={sceneHistory.size ? true : undefined} style={sceneStyle(sceneHistory.get(visibleMessages.at(-1)?.id ?? ''))}
+              className="chat-stream flex w-full min-w-0 flex-col gap-1">
+              {visibleMessages.length > 0 && <hr className="chat-turn-divider" aria-label="메시지 구분" />}
+              <div className="w-full min-w-0 px-4 py-2.5 text-sm leading-relaxed text-slate-100">
+                <MessageContent content={streamingContent} role="assistant" status="streaming" showImages={showImages} generationProgress={generationProgress} />
+              </div>
             </div>
-            </>
           )}
         </div>
       </div>
@@ -1590,7 +1592,7 @@ export default function ChatPage() {
         <span className="min-w-0 flex-1 truncate text-xs text-slate-400">{selectedCommand.description}</span>
         <button onClick={() => setSelectedCommand(null)} aria-label="선택한 명령어 해제" className="text-slate-500">×</button>
       </div>}
-      <div className="chat-composer flex shrink-0 items-end gap-2 border-t border-surface2 p-2">
+      <div data-scene-surface={sceneEdges.bottom ? true : undefined} style={sceneStyle(sceneEdges.bottom)} className="chat-composer flex shrink-0 items-end gap-2 border-t border-surface2 p-2">
         <button onClick={() => setCommandMenuOpen(true)} aria-label="명령어 메뉴 열기" className={`chat-command-button flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-semibold ${selectedCommand ? 'bg-brand text-white' : 'bg-surface text-slate-400'}`}>/</button>
         <textarea
           value={input}

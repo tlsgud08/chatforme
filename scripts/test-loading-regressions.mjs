@@ -78,14 +78,17 @@ const element = {
     });
   },
 };
-function render(id = 'one') {
+function render(id = 'one', editing = false) {
   const state = globalThis.__scroll; state.index = 0; state.effects = [];
-  const hook = useChatScroll(id, true); hook.scrollRef.current = element;
+  const hook = useChatScroll(id, true, editing); hook.scrollRef.current = element;
   state.effects.forEach(effect => effect()); return hook;
 }
 try {
   const hook = render();
   assert.equal(element.scrollTop, 800, 'first opening requests the latest turn');
+  element.scrollTop = 760; hook.rememberScroll();
+  element.scrollTop = 740; render();
+  assert.equal(element.scrollTop, 740, 'a render between a native gesture and its scroll event must not undo the gesture');
   element.scrollTop = 760; hook.rememberScroll();
   rows.push({ id: 'streaming-response', height: 500 }); render();
   assert.equal(element.scrollTop, 760, 'a new AI response cannot take over a near-bottom reader');
@@ -99,6 +102,11 @@ try {
   assert.equal(element.scrollTop, 1060, 'editing above the viewport preserves its visible anchor');
   element.scrollTop = 150; hook.rememberScroll(); render();
   assert.equal(element.scrollTop, 150, 'reader movement takes precedence over later renders');
+  render('one', true);
+  element.scrollTop = 600; hook.rememberScroll();
+  render('one', true);
+  render();
+  assert.equal(element.scrollTop, 150, 'editor focus and internal navigation do not replace the pre-edit viewport');
   render('two');
   assert.equal(element.scrollTop, element.scrollHeight - 400, 'opening another room initializes independently');
 } finally { delete globalThis.__scroll; }

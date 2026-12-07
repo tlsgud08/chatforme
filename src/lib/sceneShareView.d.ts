@@ -17,7 +17,7 @@ export interface SharedScene {
   start: number;
   end: number;
   hideUser: boolean;
-  messages: { turn: number; role: 'user' | 'assistant'; text: string | null }[];
+  messages: { turn: number; role: 'user' | 'assistant'; palette?: import('./theme').ThemePalette; text: string | null }[];
 }
 
 export function sceneTurnLabel(start: number, end: number): string;

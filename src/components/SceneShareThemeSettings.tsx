@@ -21,11 +21,12 @@ export default function SceneShareThemeSettings() {
       supabase.rpc('get_scene_share_theme').abortSignal(controller.signal),
     ]).then(([catalog, config]) => {
       if (controller.signal.aborted) return;
-      if (catalog.error || config.error) {
+      const choice = config.data as Partial<ThemeChoice> | null;
+      if (catalog.error || config.error || !choice || (choice.variant !== 'dark' && choice.variant !== 'light')
+        || (choice.id !== null && typeof choice.id !== 'string')) {
         setMessage('공유 화면 테마를 불러오지 못했어요.');
         return;
       }
-      const choice = config.data as ThemeChoice;
       setThemes(catalog.data ?? []);
       setSelected(choice.id ? choice.id + ':' + choice.variant : choice.variant);
       setReady(true);
@@ -61,7 +62,7 @@ export default function SceneShareThemeSettings() {
     <div className="mt-2 flex flex-wrap gap-2">
       <select id="shared-scene-theme" className="min-w-0 flex-1 rounded-lg border border-surface2 bg-surface px-3 py-2 text-sm"
         value={visibleSelected} disabled={!ready || saving} onChange={event => setSelected(event.target.value)}>
-        <option value="dark">이누챗 기본 다크</option>
+        <option value="dark">유동적 · 다크 선호</option>
         <option value="light">이누챗 기본 라이트</option>
         {choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
       </select>

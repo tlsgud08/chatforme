@@ -100,3 +100,26 @@
 .reroll-dialog-actions button[type='submit'] { background: rgb(var(--color-brand)); color: var(--custom-accent-text, #fff); }
 .reroll-dialog-actions button:disabled { opacity: .5; }
 .reroll-dialog :focus-visible { outline-color: rgb(var(--color-brand)); }
+
+.chat-scroll[data-scene-history] { container-type: inline-size; padding-inline: 0; }
+.chat-scroll[data-scene-history] .chat-message-list { padding-inline: .75rem; }
+.chat-scroll[data-scene-history] [data-scene-surface] { position: relative; isolation: isolate; }
+.chat-scroll[data-scene-history] [data-scene-surface]::before {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  width: 100cqw; left: 50%; transform: translateX(-50%); top: -.75rem; bottom: 0;
+  background: linear-gradient(to bottom, var(--scene-from, var(--page-bg)), var(--page-bg) 38px);
+}
+.chat-scroll[data-scene-history] [data-scene-surface]:first-child::before { top: -1rem; }
+.chat-scroll[data-scene-history] [data-scene-surface]:last-child::before { bottom: -1rem; }
+.chat-page :is(.chat-header,.chat-composer)[data-scene-surface] { background: rgb(var(--color-bg)); }
+.chat-page :is(.chat-header,.chat-composer), .chat-page :is(.chat-header,.chat-composer) :is(button,textarea,p) {
+  transition: background-color .18s ease, color .18s ease, border-color .18s ease;
+}
+.chat-page [data-scene-surface] { color: var(--page-text); }
+.chat-page [data-scene-surface] :is(.text-white,.text-slate-100,.text-slate-200,.text-slate-300) { color: var(--page-text); }
+.chat-page [data-scene-surface] .bg-brand.text-white { color: var(--custom-accent-text); }
+.chat-page [data-scene-surface] :is(.text-slate-400,.text-slate-500) { color: var(--secondary-text-muted); }
+.chat-page [data-scene-surface] .chat-muted-text { color: var(--chat-secondary-color); opacity: var(--chat-secondary-opacity); }
+@media (prefers-reduced-motion: reduce) {
+  .chat-page :is(.chat-header,.chat-composer), .chat-page :is(.chat-header,.chat-composer) :is(button,textarea,p) { transition: none; }
+}
