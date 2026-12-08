@@ -3,7 +3,7 @@
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
 import { registerQuotaErrorCallback, clientsClaim } from 'workbox-core';
 import { CacheExpiration, ExpirationPlugin } from 'workbox-expiration';
-import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
 import { CacheFirst } from 'workbox-strategies';
 import {
@@ -34,6 +34,16 @@ const supabaseOrigin = (() => {
 // Keep the old worker and its precached route chunks alive for existing tabs.
 // Immediate activation deletes those chunks while React still references them.
 clientsClaim();
+// An installed app opens at `/`. Prefer the current entry document online,
+// even while a new worker is waiting for an older, still-open tab to close.
+registerRoute(
+  ({ request, sameOrigin, url }) => request.mode === 'navigate' && sameOrigin && (url.pathname === '/' || url.pathname === '/index.html'),
+  async ({ request }) => {
+    const response = await fetch(request, { cache: 'no-cache' }).catch(() => undefined);
+    if (response && response.status < 500) return response;
+    return (await matchPrecache('/index.html')) ?? response ?? Response.error();
+  },
+);
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 

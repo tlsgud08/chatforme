@@ -21,10 +21,15 @@ for (const version of ['v1', 'v2']) {
                     return code + `\nconsole.info('deployment fixture ${version}');`; } }] });
 }
 let version = 'v1';
+let appEntryUnavailable = false;
 const failedAssets = [];
 const server = httpServer(async (req, res) => {
     try {
         let path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+        if (appEntryUnavailable && path === '/') {
+            res.writeHead(503).end();
+            return;
+        }
         if (path === '/')
             path = '/index.html';
         let file = base + '/' + label + '/' + version + path;
@@ -230,9 +235,12 @@ async function setup(context) {
     await context.route('https://**/*', async (route) => { const url = new URL(route.request().url()); if (url.hostname === 'loading-check.test')
         return route.fallback(); if (url.pathname.endsWith('/chat/completions')) {
         modelRequests++;
-        modelPayloads.push(route.request().postDataJSON());
+        const payload = route.request().postDataJSON();
+        modelPayloads.push(payload);
         if (modelDelay) await new Promise(resolve=>setTimeout(resolve,modelDelay));
-        const text = ('Generated AI story paragraph.\n\n').repeat(40);
+        const formattingFixture = JSON.stringify(payload).includes('Generate a test response');
+        const text = ('Generated AI story paragraph.\n\n').repeat(40)
+            + (formattingFixture ? '~~||streamed nested spoiler~~' : '');
         return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'data: ' + JSON.stringify({ id: 'mock-generation', choices: [{ delta: { content: text } }], usage: { prompt_tokens: 20, completion_tokens: 40, cost: 0 } }) + '\n\ndata: [DONE]\n\n' });
     } await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
 }
@@ -386,6 +394,29 @@ async function verifyFluidSceneReading() {
     }
 }
 
+async function verifyFailedRouteReload() {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+        await setup(context);
+        const page = await context.newPage();
+        const chatUrl = origin + '/chat/' + sessionId + '?source=fixture#turn';
+        let failChatAsset = true;
+        await page.route('**/assets/ChatPage-*.js', route => failChatAsset ? route.abort() : route.continue());
+        await page.goto(chatUrl);
+        await page.getByText(/오류 코드 .* 빌드/).waitFor();
+        failChatAsset = false;
+        await page.getByRole('button', { name: '다시 불러오기', exact: true }).click();
+        await page.locator('.chat-scroll').waitFor();
+        const recovered = new URL(page.url());
+        assert.equal(recovered.pathname, '/chat/' + sessionId);
+        assert.equal(recovered.hash, '#turn');
+        assert.equal(recovered.searchParams.get('source'), 'fixture');
+        assert(recovered.searchParams.has('__inuchat_reload'));
+    } finally {
+        await context.close();
+    }
+}
+
 try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await setup(context);
@@ -418,6 +449,23 @@ try {
             return 'activated';
         await new Promise(resolve => setTimeout(resolve, 50));
     } return 'timeout'; });
+    if (!baseline) {
+        const entry = await context.newPage();
+        try {
+            const online = await entry.goto(origin + '/');
+            assert.equal(await online.text(), await readFile(base + '/' + label + '/v2/index.html', 'utf8'),
+                'an online installed launch must use the current build while the old worker is active');
+            appEntryUnavailable = true;
+            const offline = await entry.goto(origin + '/');
+            assert.equal(await offline.text(), await readFile(base + '/' + label + '/v1/index.html', 'utf8'),
+                'the active worker must still have a compatible entry when the network fails');
+        } finally {
+            appEntryUnavailable = false;
+            await entry.close();
+        }
+        await verifyFailedRouteReload();
+        console.log(JSON.stringify({ onlineInstalledAppUsesLatestEntry: true, offlineEntryFallback: true, failedRouteReloadRecovery: true }));
+    }
     await page.getByRole('link', { name: '채팅방', exact: true }).first().click();
     await page.locator('.session-list').getByText('Test room', { exact: true }).waitFor();
     if (!baseline) failMessagePageRequests = 1;
@@ -482,6 +530,8 @@ try {
         const modelsBefore = modelRequests;
         await page.getByRole('button', { name: '메시지 전송', exact: true }).click();
         await page.locator('.chat-message').last().getByText(/Generated AI story paragraph/).first().waitFor({ timeout: 15000 });
+        await page.locator('.chat-message').last().getByText(/streamed nested spoiler/).waitFor();
+        assert.equal(await page.getByText('서식을 표시할 수 없어 원문을 보여드려요.').count(), 0);
         await page.waitForFunction(() => !document.querySelector('.chat-stream'));
         await page.waitForTimeout(100);
         const afterGeneration = await scroller.evaluate(e => e.scrollTop);
@@ -833,6 +883,7 @@ try {
         try {
             await parallelPage.getByPlaceholder('메시지 입력…').fill('Parallel preparation fixture');
             await parallelPage.getByRole('button',{name:'메시지 전송',exact:true}).click();
+            await parallelPage.locator('.chat-stream').getByText('대화 준비 중…', { exact: true }).waitFor();
             const until=Date.now()+3000;
             while((!releaseGenerationContext||!requests.slice(parallelStart).some(r=>r.path==='themes'))&&Date.now()<until)await parallelPage.waitForTimeout(10);
             assert(releaseGenerationContext,'dialogue request was held');

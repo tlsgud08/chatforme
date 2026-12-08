@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { Component, memo, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkSpoiler from '@/lib/remarkSpoiler';
@@ -13,6 +13,28 @@ import GenerationStatus from './GenerationStatus';
 
 const remarkPlugins = [remarkGfm, remarkSpoiler];
 const streamingRemarkPlugins = [remarkGfm, [remarkSpoiler, { streaming: true }] as [typeof remarkSpoiler, { streaming: boolean }]];
+
+type MarkdownBoundaryProps = { text: string; streaming: boolean; children: ReactNode };
+
+class MarkdownBoundary extends Component<MarkdownBoundaryProps, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+
+  componentDidUpdate(previous: MarkdownBoundaryProps) {
+    if (this.state.failed && !this.props.streaming && (previous.streaming || previous.text !== this.props.text)) {
+      this.setState({ failed: false });
+    }
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    const text = <p className="whitespace-pre-wrap break-words">{this.props.text}</p>;
+    return <>
+      <p className="mb-1 text-xs text-slate-400">서식을 표시할 수 없어 원문을 보여드려요.</p>
+      {this.props.text.includes('||') ? <Spoiler block>{text}</Spoiler> : text}
+    </>;
+  }
+}
 
 /** Memoize only the body; actions, variants and costs remain live in ChatPage. */
 const MessageContent = memo(function MessageContent({ content, role, status, showImages, generationProgress }: {
@@ -61,12 +83,14 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
   const visibleContent = role === 'assistant' ? stripSyncDateTags(stripThemeDirectives(content, status === 'streaming'), status === 'streaming') : content;
   if (generationProgress && !visibleContent.trim()) return <GenerationStatus progress={generationProgress} />;
   return (<div className="chat-message-content">
-    <ReactMarkdown
-      remarkPlugins={status === 'streaming' ? streamingRemarkPlugins : remarkPlugins}
-      components={components}
-    >
-      {visibleContent || (status === 'streaming' ? '다른 창에서 응답을 생성하고 있습니다…' : status === 'interrupted' ? '응답이 중단되었습니다.' : '')}
-    </ReactMarkdown>
+    <MarkdownBoundary text={visibleContent} streaming={status === 'streaming'}>
+      <ReactMarkdown
+        remarkPlugins={status === 'streaming' ? streamingRemarkPlugins : remarkPlugins}
+        components={components}
+      >
+        {visibleContent || (status === 'streaming' ? '다른 창에서 응답을 생성하고 있습니다…' : status === 'interrupted' ? '응답이 중단되었습니다.' : '')}
+      </ReactMarkdown>
+    </MarkdownBoundary>
     {generationProgress && <GenerationStatus progress={generationProgress} savingOnly />}
   </div>);
 });
