@@ -27,11 +27,23 @@ export function useSceneEdges(scroll: RefObject<HTMLDivElement>, palettes: Map<s
     function schedule() {
       if (!frame) frame = requestAnimationFrame(() => { frame = 0; update(); });
     }
-    const observer = new ResizeObserver(schedule);
-    observer.observe(viewport);
-    if (viewport.firstElementChild) observer.observe(viewport.firstElementChild);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+    observer?.observe(viewport);
+    if (viewport.firstElementChild) observer?.observe(viewport.firstElementChild);
+    if (!observer) {
+      window.addEventListener('resize', schedule);
+      viewport.addEventListener('load', schedule, true);
+    }
     viewport.addEventListener('scroll', schedule, { passive: true });
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); viewport.removeEventListener('scroll', schedule); };
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      if (!observer) {
+        window.removeEventListener('resize', schedule);
+        viewport.removeEventListener('load', schedule, true);
+      }
+      viewport.removeEventListener('scroll', schedule);
+    };
   }, [scroll, palettes]);
   return edges;
 }

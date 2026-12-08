@@ -24,7 +24,7 @@ export function resolvePromptCache(
   if (!enabled) return { systemOnly: false, unavailable: false };
   if (autoLatest) {
     const latest = history.filter((m) => m.role === 'assistant' && !m.is_hidden &&
-      m.is_active_variant !== false && m.generation_status !== 'streaming' && m.generation_status !== 'interrupted').at(-1);
+      m.is_active_variant !== false && m.generation_status !== 'streaming' && m.generation_status !== 'interrupted').pop();
     return latest ? { systemOnly: false, messageId: latest.id, unavailable: false }
       : { systemOnly: true, unavailable: false };
   }
@@ -52,7 +52,7 @@ export function buildOpenRouterMessages(opts: Pick<GenerateOptions, 'model' | 's
   // A pinned final history answer is still history, never the current user input.
   const lastIsBoundary = breakpoint >= 0 && breakpoint === opts.messages.length - 1;
   const history = lastIsBoundary ? opts.messages : opts.messages.slice(0, -1);
-  const current = lastIsBoundary ? undefined : opts.messages.at(-1);
+  const current = lastIsBoundary ? undefined : opts.messages[opts.messages.length - 1];
   const result: WireMessage[] = system
     ? [{ role: 'system', content: opts.cacheSystemOnly ? markedContent(system) : system }]
     : [];

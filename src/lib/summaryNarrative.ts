@@ -30,7 +30,7 @@ export function extractCoreNarrative(text: string): string | null {
   const wrapper = /^\s*(`{3,}|~{3,})[^`~]*$/.exec(lines[0] ?? '');
   if (wrapper && lines.length > 1) {
     const closing = new RegExp(`^\\s*${wrapper[1][0]}{${wrapper[1].length},}\\s*$`);
-    if (closing.test(lines.at(-1)!) && !lines.slice(1, -1).some(line => closing.test(line))) lines = lines.slice(1, -1);
+    if (closing.test(lines[lines.length - 1]) && !lines.slice(1, -1).some(line => closing.test(line))) lines = lines.slice(1, -1);
   }
   const body: string[] = [];
   let found = false, finished = false;

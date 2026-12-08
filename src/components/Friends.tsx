@@ -71,7 +71,7 @@ function FriendModal({ label, close, children }: { label: string; close: () => v
       if (event.key === 'Escape') { event.stopPropagation(); closeRef.current(); }
       if (event.key === 'Tab') {
         const controls = [...(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),a[href]') ?? [])];
-        const first = controls[0], last = controls.at(-1);
+        const first = controls[0], last = controls[controls.length - 1];
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
       }
