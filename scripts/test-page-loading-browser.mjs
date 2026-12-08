@@ -236,6 +236,75 @@ async function setup(context) {
         return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'data: ' + JSON.stringify({ id: 'mock-generation', choices: [{ delta: { content: text } }], usage: { prompt_tokens: 20, completion_tokens: 40, cost: 0 } }) + '\n\ndata: [DONE]\n\n' });
     } await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
 }
+async function verifyLegacyBrowserTurns() {
+    const previous = {
+        messages, themes: themeRows,
+        settings: {
+            theme_override: session.theme_override,
+            prompt_cache_enabled: session.prompt_cache_enabled,
+            prompt_cache_auto_latest: session.prompt_cache_auto_latest,
+        },
+    };
+    const context = await browser.newContext({ viewport: { width: 412, height: 820 }, hasTouch: true, serviceWorkers: 'block' });
+    try {
+        await setup(context);
+        await context.addInitScript(() => {
+            delete Array.prototype.at;
+            delete window.ResizeObserver;
+        });
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        page.on('console', message => {
+            if (message.text().includes('[Inuchat] Page rendering failed')) pageErrors.push(message.text());
+        });
+        const palette = main => ({ main, mainText: '#ffffff', accent: '#baaacc', accentText: '#221122' });
+        themeRows = ['#314256', '#453854'].map((main, index) => ({
+            id: 'legacy-scene-' + index, name: 'Legacy scene ' + index, work_id: workId,
+            work_shared: true, dark_colors: palette(main), light_colors: palette(main),
+        }));
+        for (const mode of ['builtin', null]) {
+            Object.assign(session, { theme_override: mode, prompt_cache_enabled: true, prompt_cache_auto_latest: true });
+            messages = previous.messages.slice(0, 4).map((message, index) => ({
+                ...message, is_active_variant: true, is_hidden: false, generation_status: 'complete', reroll_group_id: null,
+                role: index % 2 ? 'assistant' : 'user', turn_index: Math.floor(index / 2) + 1,
+                content: 'A legacy browser turn fixture.\n\n'.repeat(5) + (index === 1 ? '{{theme::Legacy scene 0}}' : ''),
+            }));
+            await page.goto(origin + '/chat/' + sessionId);
+            try {
+                const composer = page.getByRole('textbox', { name: '메시지 입력', exact: true });
+                await composer.waitFor({ timeout: 8000 });
+                assert.equal(await page.evaluate(() => typeof Array.prototype.at), 'undefined');
+                assert.equal(await page.evaluate(() => typeof ResizeObserver), 'undefined');
+                if (mode === null) {
+                    await page.waitForFunction(() => document.querySelector('.chat-composer')?.style.getPropertyValue('--page-bg') === '#314256');
+                }
+                const initialCount = modelRequests;
+                await composer.fill('Send a turn from the legacy browser');
+                await page.getByRole('button', { name: '메시지 전송', exact: true }).click();
+                await page.locator('.chat-message').last().getByText(/Generated AI story paragraph/).first().waitFor({ timeout: 9000 });
+                await page.getByRole('button', { name: '계속', exact: true }).click();
+                await page.waitForFunction(() => [...document.querySelectorAll('.chat-message-body')].filter(body =>
+                    body.textContent?.includes('Generated AI story paragraph')).length === 2 && !document.querySelector('.chat-stream'));
+                assert.equal(modelRequests - initialCount, 2, 'both turns call the model once');
+                assert.equal(messages.filter(message => message.content?.startsWith('Generated AI story paragraph')
+                    && message.generation_status === 'complete').length, 2, 'both responses become completed turns');
+                await page.getByRole('button', { name: '세션 메뉴 열기', exact: true }).click();
+                await page.getByRole('dialog', { name: '세션 메뉴', exact: true }).waitFor();
+                assert.deepEqual(pageErrors, []);
+            } catch (error) {
+                throw new Error(`Legacy browser failure (${mode ?? 'fluid'}): ${pageErrors.join(' | ')}`, { cause: error });
+            }
+        }
+        console.log(JSON.stringify({ legacyBrowserSend: true, legacyBrowserContinue: true, missingResizeObserver: true }));
+    } finally {
+        Object.assign(session, previous.settings);
+        messages = previous.messages;
+        themeRows = previous.themes;
+        await context.close();
+    }
+}
+
 async function verifyFluidSceneReading() {
     const context = await browser.newContext({ viewport: { width: 420, height: 620 }, serviceWorkers: 'block' });
     const previous = { theme: session.theme_override, themes: themeRows, messages };
@@ -684,6 +753,7 @@ try {
         console.log(JSON.stringify({editorAtomicSave:true,newerEditorInputAndDraftPreserved:true}));
         await editorContext.close();
         await verifyFluidSceneReading();
+        await verifyLegacyBrowserTurns();
 
         // A failed settings read cannot offer an empty global-prompt save.
         const adminContext = await browser.newContext({serviceWorkers:'block'});

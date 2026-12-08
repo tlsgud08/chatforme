@@ -85,7 +85,7 @@ export default function SessionInformationSettings({ session, busy, onUpdate }: 
   }
   async function correct() {
     if (!inspect || !context || busy || lock.current || !session.knowledge_enabled) return;
-    const row = context.entries.at(-1);
+    const row = context.entries[context.entries.length - 1];
     if (!row?.patch || replay.pending.length) { setMessage('정보 정리를 마친 뒤 수정해 주세요.'); return; }
     if (status !== 'unknown' && !reason.trim()) { setMessage('인지 경위 또는 의심·오해의 내용을 입력해 주세요.'); return; }
     lock.current = true; setSaving(true); setMessage('');

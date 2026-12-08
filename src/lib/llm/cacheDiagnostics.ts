@@ -35,7 +35,7 @@ export function diagnosticSources(
     label: `${message.role === 'user' ? 'User' : 'Assistant'} History #${Math.floor(index / 2) + 1}`,
     content: message.content,
   }));
-  const current = messages.at(-1);
+  const current = messages[messages.length - 1];
   return [
     ...stable,
     ...history,

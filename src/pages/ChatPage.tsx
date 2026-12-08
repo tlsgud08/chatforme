@@ -1436,6 +1436,7 @@ export default function ChatPage() {
   const displayableMessages = messages.filter((m) => !(hasLocalGeneration && m.generation_status === 'streaming') && !(sending && m.id === liveId) && m.is_active_variant !== false && (!m.is_hidden || debugMode));
   const hasOlderDisplayMessages = hasOlderServerMessages;
   const visibleMessages = displayableMessages;
+  const lastVisibleMessage = visibleMessages[visibleMessages.length - 1];
   const assistantTurnNumbers = new Map<string, number>();
   const loadedActiveUserTurns = messages.filter((message) => message.role === 'user' && !message.is_hidden && message.is_active_variant !== false).length;
   let countedUserTurns = Math.max(0, totalUserTurnCount - loadedActiveUserTurns);
@@ -1565,8 +1566,8 @@ export default function ChatPage() {
             </div>
           ))}
           {sending && (
-            <div data-scroll-anchor={liveId ?? 'streaming-response'} data-scene-row={visibleMessages.at(-1)?.id}
-              data-scene-surface={sceneHistory.size ? true : undefined} style={sceneStyle(sceneHistory.get(visibleMessages.at(-1)?.id ?? ''))}
+            <div data-scroll-anchor={liveId ?? 'streaming-response'} data-scene-row={lastVisibleMessage?.id}
+              data-scene-surface={sceneHistory.size ? true : undefined} style={sceneStyle(sceneHistory.get(lastVisibleMessage?.id ?? ''))}
               className="chat-stream flex w-full min-w-0 flex-col gap-1">
               {visibleMessages.length > 0 && <hr className="chat-turn-divider" aria-label="메시지 구분" />}
               <div className="w-full min-w-0 px-4 py-2.5 text-sm leading-relaxed text-slate-100">

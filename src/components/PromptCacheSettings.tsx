@@ -29,7 +29,8 @@ export default function PromptCacheSettings({ session, turnCount, busy, onUpdate
   const selected = choices.find((choice) => choice.id === savedTarget);
   const unavailable = !loading && !loadError && !!savedTarget && !selected;
 
-  const latestTurn = choices.at(-1)?.turn ?? 0;
+  const latestChoice = choices[choices.length - 1];
+  const latestTurn = latestChoice?.turn ?? 0;
   const savedTurn = selected?.turn;
   useEffect(() => {
     setTarget(savedTarget ? (savedTurn === undefined ? '' : String(savedTurn)) : '0');
@@ -50,7 +51,7 @@ export default function PromptCacheSettings({ session, turnCount, busy, onUpdate
   function saveTarget() {
     const turn = normalizeTarget();
     if (turn === null) return;
-    const choice = choices.filter((item) => item.turn === turn).at(-1);
+    const choice = choices.filter((item) => item.turn === turn).pop();
     if (turn !== 0 && !choice) {
       setStatus('요약에 포함되었거나 완료된 AI 답변이 없는 턴입니다. 0 또는 요약 이후의 완료된 턴을 입력해 주세요.');
       return;
@@ -146,7 +147,7 @@ export default function PromptCacheSettings({ session, turnCount, busy, onUpdate
         <button type="button" disabled={autoLatest || loading || saving || busy || !!loadError || !target.trim()}
           onClick={saveTarget} className="flex-1 rounded-lg bg-brand py-2 text-xs font-semibold text-white disabled:opacity-50">{saving ? '저장 중…' : '기준 저장'}</button>
         <button type="button" disabled={autoLatest || loading || saving || busy || !!loadError || !choices.length}
-          onClick={() => { const latest = choices.at(-1); if (latest) { setTarget(String(latest.turn)); void save(enabled, latest.id); } }}
+          onClick={() => { if (latestChoice) { setTarget(String(latestChoice.turn)); void save(enabled, latestChoice.id); } }}
           className="flex-1 rounded-lg bg-surface2 py-2 text-xs text-slate-200 disabled:opacity-50">최신 완료 턴으로 갱신</button>
       </div>
       <p className="mt-2 text-[11px] leading-relaxed text-slate-500">자동 갱신을 끄면 저장한 기준을 사용합니다. 시스템 프롬프트에는 작품 설정·페르소나·노트·요약도 포함됩니다. 기준이나 앞의 내용을 바꾸면 새 캐시 생성 비용이 발생할 수 있어요. 캐시는 만료될 수 있으며, 실제 적중은 응답의 캐시 읽기 토큰으로 확인해 주세요. 모델 및 제공업체에 따라 명시적 캐싱이 지원되지 않을 수 있어요.</p>

@@ -50,8 +50,8 @@ export function awarenessPatch(state: KnowledgeState, entries: KnowledgeEntry[])
       for (const actor of actors.filter(a => a.name !== pc)) {
         if (protectedCell(fact.id, actor.name)) continue;
         const names = [actor.name, ...actor.aliases];
-        const short = actor.name.split(' ').at(-1)!;
-        if (actors.filter(a => a.name.split(' ').at(-1) === short).length === 1) names.push(short);
+        const short = actor.name.split(' ').pop()!;
+        if (actors.filter(a => a.name.split(' ').pop() === short).length === 1) names.push(short);
         const witness = entry.content.split(/\n\s*\n/).find(p => p.includes(pc) && names.some(n => p.includes(n)) && /응시|바라보|마주\s*보|올려다보|내려다보/.test(p) && !/통신|스피커|전화|홀로그램|영상|사진|실명|장님|가면|변장|보이지|못\s*보/.test(p));
         if (witness) patch.knowledge.push({ fact: fact.id, actor: actor.name, status: 'knows', reason: `${pc}를 직접 바라본 장면에서 겉으로 보이는 외모를 확인했다. 숨겨진 신분·목적은 포함하지 않는다.`, quote: witness, source: entry.id });
       }
