@@ -237,7 +237,14 @@ async function setup(context) {
     } await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
 }
 async function verifyLegacyBrowserTurns() {
-    const previous = { messages, themes: themeRows, session: { ...session } };
+    const previous = {
+        messages, themes: themeRows,
+        settings: {
+            theme_override: session.theme_override,
+            prompt_cache_enabled: session.prompt_cache_enabled,
+            prompt_cache_auto_latest: session.prompt_cache_auto_latest,
+        },
+    };
     const context = await browser.newContext({ viewport: { width: 412, height: 820 }, hasTouch: true, serviceWorkers: 'block' });
     try {
         await setup(context);
@@ -291,7 +298,7 @@ async function verifyLegacyBrowserTurns() {
         }
         console.log(JSON.stringify({ legacyBrowserSend: true, legacyBrowserContinue: true, missingResizeObserver: true }));
     } finally {
-        Object.assign(session, previous.session);
+        Object.assign(session, previous.settings);
         messages = previous.messages;
         themeRows = previous.themes;
         await context.close();
