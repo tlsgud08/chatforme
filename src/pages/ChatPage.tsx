@@ -260,7 +260,14 @@ export default function ChatPage() {
   const themeMessageRef=useRef<{sessionId:string;fingerprint:string}|null>(null);
   const themeRequestScopeRef=useRef<{messageId:string;scope:string}|null>(null);
   const [systemPrompt, setSystemPrompt] = useState('');
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [history, setHistory] = useState({ messages: [] as Message[], hasOlder: false, oldestTurn: null as number | null, collapsedToLatest: false });
+  const { messages, hasOlder: hasOlderServerMessages, oldestTurn: oldestLoadedAt, collapsedToLatest } = history;
+  const setMessages = useCallback((update: (current: Message[]) => Message[]) => {
+    setHistory(current => {
+      const next = update(current.messages);
+      return next === current.messages ? current : { ...current, messages: next };
+    });
+  }, []);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [generationProgress] = useState(() => activeGenerations.get(sessionId ?? '')?.progress ?? createGenerationProgress());
@@ -302,8 +309,6 @@ export default function ChatPage() {
   const [storyNotes, setStoryNotes] = useState<StoryNote[]>([]);
   const [deletingMessageId, setDeletingMessageId] = useState<string | null>(null);
   const [selectingVariantId, setSelectingVariantId] = useState<string | null>(null);
-  const [hasOlderServerMessages, setHasOlderServerMessages] = useState(false);
-  const [oldestLoadedAt, setOldestLoadedAt] = useState<number | null>(null);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [jumpingToStart, setJumpingToStart] = useState(false);
   const [jumpLoadedPages, setJumpLoadedPages] = useState(0);
@@ -322,7 +327,7 @@ export default function ChatPage() {
   const olderMessagesSentinelRef = useRef<HTMLDivElement>(null);
   const olderMessagesInFlightRef = useRef(false);
   const olderMessagesRevisionRef = useRef(0);
-  const collapsedToLatestRef = useRef(false);
+  const scrollUpdateFrame = useRef(0);
   const jumpToStartControllerRef = useRef<AbortController | null>(null);
   const jumpAfterRenderRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -332,7 +337,6 @@ export default function ChatPage() {
   const branchInFlightRef = useRef(false);
   const exportInFlightRef = useRef(false);
   const settingsSessionIdRef = useRef<string | null>(null);
-  const messageBoundaryRef = useRef({ hasOlder: false, oldestTurn: null as number | null });
   const messageReadControllerRef = useRef(new AbortController());
   const latestReadSequenceRef = useRef(0);
   const appliedReadSequenceRef = useRef(0);
@@ -344,10 +348,11 @@ export default function ChatPage() {
 
   useEffect(() => {
     setRerollSessionId(null);
-    setHasOlderServerMessages(false);
-    setOldestLoadedAt(null);
     setTotalUserTurnCount(0);
-    collapsedToLatestRef.current = false;
+    return () => {
+      cancelAnimationFrame(scrollUpdateFrame.current);
+      scrollUpdateFrame.current = 0;
+    };
   }, [sessionId]);
 
   const loadLatestMessages = useCallback(async () => {
@@ -358,12 +363,9 @@ export default function ChatPage() {
     if (signal.aborted || sequence !== latestReadSequenceRef.current) return;
     appliedReadSequenceRef.current = sequence;
     // A background completion must not discard older turns the reader opened.
-    setMessages(current => {
-      const merged = mergeLatestPage(current, page, messageBoundaryRef.current);
-      messageBoundaryRef.current = { hasOlder: merged.hasOlder, oldestTurn: merged.oldestTurn };
-      setHasOlderServerMessages(merged.hasOlder);
-      setOldestLoadedAt(merged.oldestTurn);
-      return merged.messages;
+    setHistory(current => {
+      const { messages, hasOlder, oldestTurn } = mergeLatestPage(current.messages, page, current);
+      return { ...current, messages, hasOlder, oldestTurn };
     });
     setTotalUserTurnCount(page.totalUserTurns);
   }, [sessionId]);
@@ -371,20 +373,19 @@ export default function ChatPage() {
   const loadOlderMessages = useCallback(async () => {
     if (!sessionId || oldestLoadedAt === null || !hasOlderServerMessages || olderMessagesInFlightRef.current) return;
     olderMessagesInFlightRef.current = true;
-    collapsedToLatestRef.current = false;
     const revision = olderMessagesRevisionRef.current;
     setLoadingOlderMessages(true);
     try {
       const signal = messageReadControllerRef.current.signal;
       const page = await fetchMessagePage(sessionId, oldestLoadedAt, signal);
       if (signal.aborted || revision !== olderMessagesRevisionRef.current) return;
-      setMessages((current) => {
-        const loadedIds = new Set(current.map((message) => message.id));
-        return orderMessagesByTurn([...page.messages.filter((message) => !loadedIds.has(message.id)), ...current]);
+      setHistory(current => {
+        const loadedIds = new Set(current.messages.map((message) => message.id));
+        return {
+          messages: orderMessagesByTurn([...page.messages.filter(message => !loadedIds.has(message.id)), ...current.messages]),
+          hasOlder: page.hasOlder, oldestTurn: page.oldestTurn, collapsedToLatest: false,
+        };
       });
-      setHasOlderServerMessages(page.hasOlder);
-      setOldestLoadedAt(page.oldestTurn);
-      messageBoundaryRef.current = { hasOlder: page.hasOlder, oldestTurn: page.oldestTurn };
     } catch (error) {
       if (!messageReadControllerRef.current.signal.aborted) addError(`이전 대화 불러오기 실패: ${describeUnknownError(error)}`);
     } finally {
@@ -397,15 +398,10 @@ export default function ChatPage() {
     if (editingId || editInFlightRef.current || deleteInFlightRef.current) return;
     jumpToStartControllerRef.current?.abort();
     olderMessagesRevisionRef.current++;
-    setMessages(current => {
-      const latest = latestChatMessageWindow(current);
-      if (latest === current) return current;
-      const boundary = { hasOlder: true, oldestTurn: latest[0].turn_index };
-      collapsedToLatestRef.current = true;
-      messageBoundaryRef.current = boundary;
-      setHasOlderServerMessages(boundary.hasOlder);
-      setOldestLoadedAt(boundary.oldestTurn);
-      return latest;
+    setHistory(current => {
+      const latest = latestChatMessageWindow(current.messages);
+      if (latest === current.messages) return current;
+      return { messages: latest, hasOlder: true, oldestTurn: latest[0].turn_index, collapsedToLatest: true };
     });
   }, [editingId]);
 
@@ -428,7 +424,6 @@ export default function ChatPage() {
     if (!hasOlderServerMessages || oldestLoadedAt === null) { scrollToEdge('start'); return; }
     const controller = new AbortController();
     jumpToStartControllerRef.current = controller;
-    collapsedToLatestRef.current = false;
     olderMessagesInFlightRef.current = true;
     setJumpingToStart(true);
     setJumpLoadedPages(0);
@@ -445,14 +440,11 @@ export default function ChatPage() {
         if (hasOlder && (page.oldestTurn === null || page.oldestTurn >= before)) throw new Error('이전 대화의 위치를 확인하지 못했습니다.');
         if (page.oldestTurn !== null) before = page.oldestTurn;
       }
-      messageBoundaryRef.current = { hasOlder: false, oldestTurn: null };
       jumpAfterRenderRef.current = true;
-      setMessages(current => {
-        const loadedIds = new Set(current.map(message => message.id));
-        return orderMessagesByTurn([...older.filter(message => !loadedIds.has(message.id)), ...current]);
+      setHistory(current => {
+        const loadedIds = new Set(current.messages.map(message => message.id));
+        return { messages: orderMessagesByTurn([...older.filter(message => !loadedIds.has(message.id)), ...current.messages]), hasOlder: false, oldestTurn: null, collapsedToLatest: false };
       });
-      setHasOlderServerMessages(false);
-      setOldestLoadedAt(null);
     } catch (error) {
       if (!controller.signal.aborted) addError(`처음으로 이동 실패: ${describeUnknownError(error)}`);
     } finally {
@@ -476,13 +468,13 @@ export default function ChatPage() {
   useEffect(() => {
     const root = scrollRef.current;
     const sentinel = olderMessagesSentinelRef.current;
-    if (!root || !sentinel || !hasOlderMessagesToReveal) return;
+    if (!root || !sentinel || !hasOlderMessagesToReveal || typeof IntersectionObserver !== 'function') return;
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !(collapsedToLatestRef.current && root.scrollHeight <= root.clientHeight)) revealOlderMessages();
+      if (entry.isIntersecting && !(collapsedToLatest && root.scrollHeight <= root.clientHeight)) revealOlderMessages();
     }, { root, rootMargin: '80px 0px 0px' });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasOlderMessagesToReveal, revealOlderMessages]);
+  }, [collapsedToLatest, hasOlderMessagesToReveal, revealOlderMessages]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -625,10 +617,7 @@ export default function ChatPage() {
         setWork(loadedWork);
         if (initialSequence >= appliedReadSequenceRef.current) {
           appliedReadSequenceRef.current = initialSequence;
-          setMessages(page.messages);
-          setHasOlderServerMessages(page.hasOlder);
-          setOldestLoadedAt(page.oldestTurn);
-          messageBoundaryRef.current = { hasOlder: page.hasOlder, oldestTurn: page.oldestTurn };
+          setHistory({ messages: page.messages, hasOlder: page.hasOlder, oldestTurn: page.oldestTurn, collapsedToLatest: false });
           setTotalUserTurnCount(page.totalUserTurns);
         }
       },
@@ -1485,10 +1474,17 @@ export default function ChatPage() {
       <div ref={scrollRef} data-scene-history={sceneHistory.size ? true : undefined} onScroll={(event) => {
         const element = event.currentTarget;
         rememberScroll();
-        const distanceFromBottom = element.scrollHeight - element.clientHeight - element.scrollTop;
-        setAwayFromLatest(hasPassedLatestChatTurn(element));
-        if (distanceFromBottom <= 2) collapseOlderMessages();
-        else if (element.scrollTop <= 80) revealOlderMessages();
+        if (scrollUpdateFrame.current) return;
+        // A scroll caused by restoring the viewport during a commit must not
+        // trigger another synchronous React update in that same commit.
+        scrollUpdateFrame.current = requestAnimationFrame(() => {
+          scrollUpdateFrame.current = 0;
+          if (scrollRef.current !== element) return;
+          const distanceFromBottom = element.scrollHeight - element.clientHeight - element.scrollTop;
+          setAwayFromLatest(hasPassedLatestChatTurn(element));
+          if (distanceFromBottom <= 2) collapseOlderMessages();
+          else if (element.scrollTop <= 80) revealOlderMessages();
+        });
       }} className="chat-scroll h-full w-full min-h-0 overflow-y-auto overflow-x-hidden px-3 py-4 [overflow-anchor:none]">
         {visibleMessages.length === 0 && (
           <p className="mt-8 text-center text-sm text-slate-500">메시지를 입력해 시작하세요.</p>

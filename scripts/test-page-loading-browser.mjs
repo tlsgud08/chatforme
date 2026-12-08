@@ -6,19 +6,28 @@ import { readFile, stat, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
 import { build } from 'vite';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const base = await mkdtemp(join(tmpdir(), 'inuchat-loading-'));
 const baseline = process.argv.includes('--baseline');
+const sceneLoopOnly = process.argv.includes('--scene-loop-only');
 const label = baseline ? 'before' : 'after';
 process.env.VITE_SUPABASE_URL = 'https://loading-check.test';
 process.env.VITE_SUPABASE_ANON_KEY = 'mock-anon-key';
 process.env.VITE_ADMIN_EMAIL = 'admin@example.test';
-for (const version of ['v1', 'v2']) {
-    await build({ root, configFile: root + '/vite.config.ts', logLevel: 'error', build: { outDir: base + '/' + label + '/' + version, emptyOutDir: true }, plugins: [{ name: 'deployment-fixture', transform(code, id) { if (id.endsWith('/pages/ChatPage.tsx') || id.endsWith('/pages/SessionsPage.tsx'))
-                    return code + `\nconsole.info('deployment fixture ${version}');`; } }] });
+for (const version of sceneLoopOnly ? ['v1'] : ['v1', 'v2']) {
+    await build({ root, configFile: root + '/vite.config.ts', logLevel: 'error', build: { outDir: base + '/' + label + '/' + version, emptyOutDir: true }, plugins: [{ name: 'deployment-fixture', transform(code, id) {
+        if (id.endsWith('/pages/ChatPage.tsx')) {
+            // Use equivalent, freshly allocated palette snapshots during the
+            // preparing render. Only the browser test build injects this fixture.
+            code = code.replace('const sceneEdges = useSceneEdges(scrollRef, sceneHistory);', `
+                const sceneEdges = useSceneEdges(scrollRef, sending && location.search === '?scene-layout-loop-fixture'
+                    ? new Map([...sceneHistory].map(([id, palette]) => [id, { ...palette }])) : sceneHistory);`);
+        }
+        if (id.endsWith('/pages/ChatPage.tsx') || id.endsWith('/pages/SessionsPage.tsx')) return code + `\nconsole.info('deployment fixture ${version}');`;
+    } }] });
 }
 let version = 'v1';
 let appEntryUnavailable = false;
@@ -57,7 +66,9 @@ const server = httpServer(async (req, res) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = 'http://127.0.0.1:' + server.address().port;
-const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}), headless: true, args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--no-zygote', '--disable-software-rasterizer'] });
+const launchOptions = { headless: true, executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH };
+const browser = sceneLoopOnly && process.argv.includes('--webkit') ? await webkit.launch(launchOptions)
+    : await chromium.launch({ ...launchOptions, args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--no-zygote', '--disable-software-rasterizer'] });
 const userId = '10000000-0000-0000-0000-000000000001', workId = '20000000-0000-0000-0000-000000000001', sessionId = '30000000-0000-0000-0000-000000000001';
 const work = { id: workId, creator_id: userId, title: 'Test work', description: 'Description', visibility: 'public', thumbnail_url: null, main_prompt: 'story', default_theme_id: null, default_theme_variant: null };
 const session = { id: sessionId, user_id: userId, work_id: workId, title: 'Test room', total_cost: 0, persona_id: null, start_config_id: null, summary: '', summary_last_turn: 0, active_plugins: [], combined_work_ids: [], work_combination_enabled: true, theme_override: 'builtin', theme_id: null, model_override: 'test/model', user_note: '', theme_variant: 'light', is_archived: false };
@@ -415,6 +426,64 @@ async function verifyFailedRouteReload() {
     } finally {
         await context.close();
     }
+}
+
+async function verifySceneLayoutDuringSend() {
+    const context = await browser.newContext({ viewport: { width: 412, height: 820 }, hasTouch: true, serviceWorkers: 'block' });
+    const previous = { theme: session.theme_override, themes: themeRows, messages };
+    try {
+        await setup(context);
+        session.theme_override = null;
+        const palette = { main: '#291b40', mainText: '#ffffff', accent: '#ffe19b', accentText: '#221122' };
+        themeRows = [{ id: 'scene-layout-loop', name: 'Current scene', work_id: workId, work_shared: true, dark_colors: palette, light_colors: palette }];
+        messages = previous.messages.slice(0, 4).map((message, index) => ({ ...message, content: index === 3 ? 'Current scene. {{theme::Current scene}}' : message.content }));
+        const page = await context.newPage();
+        const renderErrors = [];
+        page.on('pageerror', error => renderErrors.push(error.message));
+        page.on('console', message => { if (message.text().includes('[Inuchat] Page rendering failed')) renderErrors.push(message.text()); });
+        await page.goto(origin + '/chat/' + sessionId + '?scene-layout-loop-fixture');
+        await page.waitForFunction(color => document.querySelector('.chat-composer')?.style.getPropertyValue('--page-bg') === color, palette.main);
+        const composer = page.getByPlaceholder('메시지 입력…');
+        for (const [turn, button] of ['메시지 전송', '계속'].entries()) {
+            if (!turn) await composer.fill('Start the next turn');
+            await page.setViewportSize({ width: 412, height: 470 });
+            holdGenerationContext = true;
+            releaseGenerationContext = undefined;
+            const modelsBefore = modelRequests;
+            try {
+                await page.getByRole('button', { name: button, exact: true }).click();
+                const preparing = page.locator('.chat-stream').getByText('대화 준비 중…', { exact: true });
+                const failure = page.getByText('화면을 불러오지 못했습니다', { exact: false });
+                await preparing.or(failure).first().waitFor({ timeout: 8000 });
+                assert.equal(await failure.count(), 0, renderErrors.join('\n'));
+                await page.setViewportSize({ width: 412, height: 820 });
+                await page.waitForFunction(color => document.querySelector('.chat-composer')?.style.getPropertyValue('--page-bg') === color, palette.main);
+                const deadline = Date.now() + 3000;
+                while (!releaseGenerationContext && Date.now() < deadline) await page.waitForTimeout(10);
+                assert(releaseGenerationContext);
+                assert.equal(modelRequests, modelsBefore);
+            } finally {
+                holdGenerationContext = false;
+                releaseGenerationContext?.();
+            }
+            await page.waitForFunction(count => [...document.querySelectorAll('.chat-message-body')].filter(body =>
+                body.textContent?.includes('Generated AI story paragraph')).length === count && !document.querySelector('.chat-stream'), turn + 1);
+            assert.equal(modelRequests, modelsBefore + 1);
+            assert.deepEqual(renderErrors, []);
+        }
+        console.log(JSON.stringify({ mobilePreparingLayout: true, identicalSceneColors: true, sentAndContinued: true }));
+    } finally {
+        session.theme_override = previous.theme;
+        themeRows = previous.themes;
+        messages = previous.messages;
+        await context.close();
+    }
+}
+
+if (sceneLoopOnly) {
+    try { await verifySceneLayoutDuringSend(); }
+    finally { await browser.close(); await new Promise(resolve => server.close(resolve)); await rm(base, { recursive: true, force: true }); }
+    process.exit(0);
 }
 
 try {
@@ -803,6 +872,7 @@ try {
         console.log(JSON.stringify({editorAtomicSave:true,newerEditorInputAndDraftPreserved:true}));
         await editorContext.close();
         await verifyFluidSceneReading();
+        await verifySceneLayoutDuringSend();
         await verifyLegacyBrowserTurns();
 
         // A failed settings read cannot offer an empty global-prompt save.
