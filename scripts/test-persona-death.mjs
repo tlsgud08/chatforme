@@ -355,15 +355,20 @@ try {
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { buildTimeline } = await server.ssrLoadModule('/src/lib/sessionTimeline.ts');
+  const { buildTimeline, sideTimeline, timelineRows } = await server.ssrLoadModule('/src/lib/sessionTimeline.ts');
   const initialTree = buildTimeline(timelineFixture);
-  assert.equal(initialTree.points.find(point => point.roomId === timelineNestedId && point.end).depth, 2);
+  const parent = initialTree.parents.get(timelineNestedId);
+  const { lanes } = sideTimeline(initialTree.points, initialTree.parents);
+  assert.ok(parent && lanes.get(timelineNestedId) > lanes.get(parent.id), 'a nested branch has its own lane');
   const advanced = structuredClone(timelineFixture);
   advanced.rooms.find(item => item.id === timelineNestedId).last_turn += 10;
   const advancedTree = buildTimeline(advanced);
   const newEnd = advancedTree.points.find(point => point.roomId === timelineNestedId && point.end);
-  assert.ok(newEnd.gap > 0, 'growing a branch extends the visible time between its last note and its endpoint');
-  assert.ok(advancedTree.points.some(point => point.roomId === timelineNestedId && point.note && !point.end));
+  const note = advancedTree.points.find(point => point.roomId === timelineNestedId && point.note && !point.end);
+  const { rows, gaps } = timelineRows(advancedTree.points);
+  const endRow = rows.findIndex(row => row.includes(newEnd));
+  assert.ok(note && endRow > rows.findIndex(row => row.includes(note)) && gaps[endRow] > 0,
+    'growing a branch extends the visible time between its last note and its endpoint');
   assert.deepEqual(advancedTree.parents, initialTree.parents, 'advancing a branch preserves nested ancestry');
   const { applyPersonaArchives, applyPersonaDeaths, DEFAULT_PERSONA_DEATH_PROMPT, statusTurnLabel } = await server.ssrLoadModule('/src/lib/personaDeathPrompt.ts');
   const { appendPersonaTransition } = await server.ssrLoadModule('/src/lib/personaTransition.ts');
