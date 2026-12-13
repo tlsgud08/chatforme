@@ -675,7 +675,18 @@ try {
         await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
         const centered = page.locator('.inu-timeline-graph[data-layout="center"]');
         await centered.getByText('Shared branch memo', { exact: false }).waitFor();
-        await centered.getByRole('button', { name: 'Timeline branch 시간선', exact: true }).waitFor();
+        const centeredLine = centered.getByRole('button', { name: 'Timeline branch 시간선', exact: true });
+        await centeredLine.waitFor();
+        const hit = await centeredLine.evaluate(path => {
+            for (let offset = 4; offset < path.getTotalLength() - 4; offset += 4) {
+                const p = path.getPointAtLength(offset).matrixTransform(path.getScreenCTM());
+                if (document.elementFromPoint(p.x, p.y) === path) return { x: p.x, y: p.y };
+            }
+            return null;
+        });
+        assert.ok(hit, 'the center rail is tappable between turn markers');
+        await page.mouse.click(hit.x, hit.y);
+        await timeline.locator('.inu-timeline-detail').getByText('Timeline branch', { exact: true }).waitFor();
         assert.equal(await centered.locator('.inu-timeline-center-row').count() > 0, true);
         console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true }));
     }

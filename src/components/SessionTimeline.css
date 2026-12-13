@@ -48,12 +48,13 @@
   grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr);
   min-height: 44px;
 }
-.session-menu .inu-timeline-center-rail { position: relative; }
+.session-menu .inu-timeline-center-rail { position: relative; pointer-events: none; }
 .session-menu .inu-timeline-center-dot {
   inset-inline-start: auto;
   top: 17px;
   transform: translateX(-50%);
   cursor: pointer;
+  pointer-events: auto;
 }
 .session-menu .inu-timeline-center-dot[data-main=true] { border-color: var(--inu-brand); }
 .session-menu .inu-timeline-center-dot[data-main=true][data-end=true] { background: var(--inu-brand); }
