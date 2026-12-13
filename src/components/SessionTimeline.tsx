@@ -259,9 +259,9 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
       <div><strong>{selectedRoom.title || '채팅방'}</strong>{selectedRoom.id === data?.main_id && <small> · 메인</small>}</div>
       <div className="inu-timeline-actions">
         {selectedTurn != null && !opensOtherSession
-          ? <button type="button" className="inu-button" onClick={() => onNavigate(selectedRoom.id, selectedTurn, data?.group_id)}>메시지로 이동</button>
+          ? <button type="button" className="inu-button" onClick={() => onNavigate(selectedRoom.id, selectedTurn, data?.group_id)}>턴으로 이동</button>
           : selectedRoom.id !== sessionId && <button type="button" className="inu-button" onClick={() => onNavigate(selectedRoom.id, undefined, data?.group_id)}>
-            {opensOtherSession ? '세션으로 이동' : '채팅방 열기'}
+            시간선 이동
           </button>}
         {selectedTurn != null
           && <button type="button" className="inu-button" disabled={saving} onClick={() => openEditor(selectedRoom.id, selectedTurn)}>메모</button>}

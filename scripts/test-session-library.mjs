@@ -191,13 +191,13 @@ assert.deepEqual(roomIds(tree), ['a', 'b', 'c'], 'main stays first inside the gr
 assert.deepEqual(nodes(tree, n => n.props.to === '/chat/b')[0].props.state, { branchGroupId: 'group' });
 byAria(tree, 'Tokyo NIGHT 메뉴').props.onClick(); tree = render();
 assert.deepEqual(nodes(nodes(tree, n => n.props['data-popup-menu'] !== undefined)[1], n => n.type === 'button').slice(1).map(label),
-  ['이름 바꾸기', '폴더에 추가', '북마크', '메인으로 지정', '분기에서 제외', '삭제']);
+  ['이름 바꾸기', '폴더에 추가', '북마크', '메인으로 지정', '시간선 제외', '삭제']);
 button(tree, '메인으로 지정').props.onClick();
 await new Promise(resolve => setImmediate(resolve)); tree = render();
 assert.deepEqual(roomIds(tree), ['b', 'a', 'c']);
 assert.equal(nodes(tree, n => n.type === 'h2').map(label).at(-1), 'Tokyo NIGHT');
 byAria(tree, '밤의 요코하마 메뉴').props.onClick(); tree = render();
-button(tree, '분기에서 제외').props.onClick();
+button(tree, '시간선 제외').props.onClick();
 await new Promise(resolve => setImmediate(resolve)); tree = render();
 assert.deepEqual(roomIds(tree), ['b', 'c']);
 byAria(tree, '활성 채팅방 목록으로').props.onClick(); tree = render();
@@ -205,10 +205,10 @@ assert.deepEqual(roomIds(tree), ['b', 'a']);
 assert.equal(byAria(tree, 'Tokyo NIGHT 바로 열기').props.to, '/chat/b');
 button(tree, '선택').props.onClick(); tree = render();
 byAria(tree, '미분류 선택').props.onClick(); tree = render();
-assert(button(tree, '분기로 묶기').props.disabled, 'manual groups require at least two selections');
+assert(button(tree, '시간선 묶기').props.disabled, 'manual groups require at least two selections');
 byAria(tree, '밤의 요코하마 선택').props.onClick(); tree = render();
 assert(label(nodes(tree, n => n.type === 'li' && n.key === 'c')[0]).includes('메인'));
-await button(tree, '분기로 묶기').props.onClick();
+await button(tree, '시간선 묶기').props.onClick();
 assert.deepEqual(calls.at(-1), { name: 'group_session_branches', args: { session_ids: ['c', 'a'] } });
 const mockRpc = globalThis.__libraryDB.rpc;
 globalThis.__libraryDB.rpc = async (name, args) => {
@@ -223,7 +223,7 @@ tree = render();
 button(tree, '선택').props.onClick(); tree = render();
 byAria(tree, '미분류 선택').props.onClick(); tree = render();
 byAria(tree, '밤의 요코하마 선택').props.onClick(); tree = render();
-await button(tree, '분기로 묶기').props.onClick();
+await button(tree, '시간선 묶기').props.onClick();
 assert.deepEqual(calls.at(-1), { name: 'group_session_branches_with_origins', args: {
   session_ids: ['c', 'a'], origins: [{ session_id: 'a', parent_session_id: 'c', fork_turn: 2 }],
 } });

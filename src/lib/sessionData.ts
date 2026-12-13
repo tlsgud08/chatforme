@@ -74,12 +74,14 @@ export async function mutateSummary(sessionId: string, operation: 'edit' | 'dele
   return data as Session;
 }
 
-export async function branchSession(message: Message): Promise<string> {
+export async function branchSession(message: Message, title = ''): Promise<string> {
   if (!Number.isSafeInteger(message.content_version)) throw new Error('메시지 버전을 확인하지 못했습니다. 대화를 다시 불러와 주세요.');
   const id = crypto.randomUUID();
+  const branchTitle = title.trim();
   for (let attempt = 0; attempt < 2; attempt++) {
     const { data, error } = await supabase.rpc('branch_session_at_message', {
       target_session: message.session_id, target_message: message.id, branch_id: id, expected_version: message.content_version!,
+      ...(branchTitle ? { branch_title: branchTitle } : {}),
     });
     if (!error && data === id) return id;
     if (!/load failed|failed to fetch|networkerror|network request failed/i.test(error?.message ?? '')) throw error ?? new Error('분기 결과를 확인하지 못했습니다.');

@@ -277,6 +277,7 @@ export default function ChatPage() {
   const [sending, setSending] = useState(false);
   const [generationProgress] = useState(() => activeGenerations.get(sessionId ?? '')?.progress ?? createGenerationProgress());
   const [rerollSessionId, setRerollSessionId] = useState<string | null>(null);
+  const [branchMessage, setBranchMessage] = useState<Message | null>(null);
   const [workCombinationSaving, setWorkCombinationSaving] = useState(false);
   const workCombinationSavingRef = useRef(false);
   const onWorkCombinationSavingChange = useCallback((saving: boolean) => {
@@ -357,6 +358,7 @@ export default function ChatPage() {
 
   useEffect(() => {
     setRerollSessionId(null);
+    setBranchMessage(null);
     setTotalUserTurnCount(0);
     setPendingTimelineJump(request => request?.sessionId === sessionId ? request : null);
     return () => {
@@ -1400,17 +1402,25 @@ export default function ChatPage() {
     }
   }
 
-  async function branchFrom(message: Message) {
+  function canBranch() {
+    return contextReady && !!session && !!user && !sendInFlightRef.current && !editInFlightRef.current
+      && !deleteInFlightRef.current && !branchInFlightRef.current && !summaryGenerating && !workCombinationSavingRef.current;
+  }
+
+  function openBranchDialog(message: Message) {
     if (workCombinationSavingRef.current) { showToast('채팅방 설정을 저장한 뒤 분기해 주세요.'); return; }
-    if (!contextReady || !session || !user || sendInFlightRef.current || editInFlightRef.current || deleteInFlightRef.current || branchInFlightRef.current || summaryGenerating) return;
+    if (canBranch()) setBranchMessage(message);
+  }
+
+  async function branchFrom(message: Message, title: string) {
+    if (!user || message.session_id !== sessionId || !canBranch()) return;
     branchInFlightRef.current = true;
     const routeSignal = messageReadControllerRef.current.signal;
     try {
-      if (!await showConfirmDialog('새 채팅방으로 분기할까요?', '이 메시지 시점까지의 대화로 새 채팅방을 만듭니다.', '분기')) return;
-      if (routeSignal.aborted) return;
-      const id = await branchSession(message);
+      const id = await branchSession(message, title);
       showToast('새 채팅방으로 분기했습니다.');
       void queryClient.invalidateQueries({ queryKey: ['sessions', user.id] });
+      void queryClient.invalidateQueries({ queryKey: ['session-timeline'] });
       if (!routeSignal.aborted) navigate(`/chat/${id}`, { state: branchGroupId ? { branchGroupId } : undefined });
     } catch (error) { if (!routeSignal.aborted) addError('분기 채팅방 생성 실패: ' + describeUnknownError(error)); }
     finally { branchInFlightRef.current = false; }
@@ -1601,7 +1611,7 @@ export default function ChatPage() {
                   {!m.is_hidden && (
                     <div className={`chat-message-actions flex min-w-0 items-center gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                       <button disabled={sending || !contextReady || summaryGenerating || !!deletingMessageId} onClick={() => { setEditingId(m.id); setEditingContent(m.content); setEditingCommandName(m.command_name); }} aria-label="메시지 편집" title="편집" className="chat-message-action text-slate-500 disabled:opacity-50"><InterfaceIcon name="edit" /></button>
-                      <button onClick={() => void branchFrom(m)} aria-label="여기서 분기" title="분기" className="chat-message-action text-slate-500"><InterfaceIcon name="branch" /></button>
+                      <button onClick={() => openBranchDialog(m)} aria-label="여기서 분기" title="분기" className="chat-message-action text-slate-500"><InterfaceIcon name="branch" /></button>
                       <button disabled={sending || !contextReady || summaryGenerating || !!editingSavingId || deletingMessageId === m.id} onClick={() => void deleteMsg(m.id)} aria-label="메시지 삭제" title="삭제" className="chat-message-action text-[#DA7F88] disabled:opacity-50"><InterfaceIcon name="delete" /></button>
                       {m.role === 'assistant' && <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5">
                         {showCost && <span className="text-right text-[10px] text-slate-500"><span className={isTurnPriceWarning(m.cost, turnPriceWarning, exchange.rate) ? 'text-yellow-400' : undefined}>{showCostKrw ? formatKrw(m.cost, exchange.rate) : `$${m.cost.toFixed(6)}`}</span> {showCostKrw && exchange.fallback ? '(폴백 환율)' : ''} · 출력 {m.output_tokens.toLocaleString()} tokens</span>}
@@ -1684,6 +1694,17 @@ export default function ChatPage() {
         onSubmit={direction => {
           setRerollSessionId(null);
           void send({ reroll: true, rerollDirection: direction });
+        }}
+      />}
+
+      {branchMessage && branchMessage.session_id === sessionId && session?.id === sessionId && <RerollDialog
+        key={branchMessage.id}
+        mode="branch"
+        disabled={sending || !canBranch()}
+        onCancel={() => setBranchMessage(null)}
+        onSubmit={title => {
+          setBranchMessage(null);
+          void branchFrom(branchMessage, title);
         }}
       />}
 
