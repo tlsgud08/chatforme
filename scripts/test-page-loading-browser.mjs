@@ -137,6 +137,9 @@ async function setup(context) {
         }
         else if (path === 'rpc/session_message_page') {
             const snapshot = structuredClone(messages), delay = nextPageSnapshotDelay;
+            if (branchResult && url.searchParams.get('target_session') === branchResult.id) {
+                for (const message of snapshot) message.session_id = branchResult.id;
+            }
             nextPageSnapshotDelay = 0;
             if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
             data = { messages:snapshot, hasOlder: false, oldestTurn: 1, totalUserTurns: snapshot.filter(m=>m.role==='user'&&!m.is_hidden&&m.is_active_variant).length };
