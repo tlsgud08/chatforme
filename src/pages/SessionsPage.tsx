@@ -12,7 +12,7 @@ import { useAuth } from '@/hooks/useAuth';
 import SessionSortDropdown from '@/components/SessionSortDropdown';
 import SessionFolderPicker from '@/components/SessionFolderPicker';
 import SessionFolderDialog from '@/components/SessionFolderDialog';
-import { sortLibrarySessions, type SessionSort, folderPath, groupLibrarySessions, matchesSessionSearch, sessionsInLocation, type LibrarySession, type LibraryLocation, type SessionFolder } from '@/lib/sessionLibrary';
+import { sortLibrarySessions, type SessionSort, folderPath, groupLibrarySessions, matchesSessionSearch, sessionBranchMains, sessionsInLocation, type LibrarySession, type LibraryLocation, type SessionFolder } from '@/lib/sessionLibrary';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { showToast } from '@/lib/toast';
 import { showConfirmDialog } from '@/lib/dialog';
@@ -41,8 +41,10 @@ export default function SessionsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
-  const [searchParams] = useSearchParams();
-  const [viewTab, setViewTab] = useState<ViewTab>(searchParams.get('tab') === 'multichat' ? 'multichat' : 'active');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const branchParam = searchParams.get('branch');
+  const [selectedTab, setViewTab] = useState<ViewTab>(searchParams.get('tab') === 'multichat' ? 'multichat' : 'active');
+  const viewTab = branchParam ? 'active' : selectedTab;
   const [selectMode, setSelectMode] = useState<SelectMode>('none');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [turnLimitInput, setTurnLimitInput] = useState(loadTurnLimit);
@@ -72,7 +74,7 @@ export default function SessionsPage() {
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from('sessions')
-        .select('id,title,work_id,is_archived,works(title,thumbnail_url),personas(name)')
+        .select('id,title,work_id,is_archived,works(title,thumbnail_url),personas(name),session_branch_members(group_id,is_main,position)')
         .eq('user_id', user!.id).is('multichat_room_id', null)
         .order('updated_at', { ascending: false }).abortSignal(signal);
       if (error) throw error;
@@ -98,11 +100,23 @@ export default function SessionsPage() {
     refetchOnMount: 'always',
   });
   const currentFolder = location.kind === 'custom' ? folders.find(folder => folder.id === location.id) : undefined;
+  const branchMains = sessionBranchMains(list);
+  const branchMain = branchParam ? branchMains.get(branchParam) : undefined;
+  const currentBranchId = branchMain?.session_branch_members?.group_id;
   const searching = searchOpen && search.trim().length > 0;
   const folderList = viewTab === 'archived' && !searching && ['root', 'works', 'personas'].includes(location.kind);
   const filteredList = (viewTab === 'active' || searching ? list : sessionsInLocation(list, location, folders))
+    .filter(session => !currentBranchId || session.session_branch_members?.group_id === currentBranchId)
     .filter(session => matchesSessionSearch(session, searchOpen ? search : ''));
   const groups = location.kind === 'works' || location.kind === 'personas' ? groupLibrarySessions(list, location.kind) : [];
+
+  function navigateBranch(groupId?: string) {
+    setViewTab('active');
+    setSearchParams(groupId ? { branch: groupId } : {});
+    setMenuId(null);
+    setSearch('');
+    cancelSelect();
+  }
 
   function navigateFolder(next: LibraryLocation) {
     setLocation(next);
@@ -135,7 +149,21 @@ export default function SessionsPage() {
     staleTime: 30_000,
   });
 
-  const visibleList = sortLibrarySessions(filteredList, turnCountMap, sortOrder);
+  const sortedList = sortLibrarySessions(filteredList, turnCountMap, sortOrder);
+  const visibleList = branchMain
+    ? [...sortedList.filter(session => session.id === branchMain.id), ...sortedList.filter(session => session.id !== branchMain.id)]
+    : sortedList;
+  const showBranchEntries = viewTab === 'active' && !branchMain && !searching && selectMode === 'none';
+  const displayedGroups = new Set<string>();
+  const displayedList = showBranchEntries ? visibleList.flatMap(session => {
+    const groupId = session.session_branch_members?.group_id;
+    const main = groupId ? branchMains.get(groupId) : undefined;
+    if (!groupId || !main) return [session];
+    if (sortOrder !== 'latest') return session.id === main.id ? [session] : [];
+    if (displayedGroups.has(groupId)) return [];
+    displayedGroups.add(groupId);
+    return [main];
+  }) : visibleList;
 
   const { data: multichats, isLoading: multichatsLoading, isError: multichatsError, refetch: refetchMultichats } = useQuery({
     queryKey: ['multichats', user?.id],
@@ -188,7 +216,7 @@ export default function SessionsPage() {
   function toggleAll() {
     const ids = visibleList.map((s) => s.id);
     if (selected.size === ids.length) setSelected(new Set());
-    else setSelected(new Set(ids));
+    else setSelected(new Set([...selected, ...ids]));
   }
 
   function updateTurnLimit(value: string) {
@@ -204,7 +232,34 @@ export default function SessionsPage() {
 
   function selectByTurnLimit() {
     if (!countsReady || turnLimit === null) return;
-    setSelected(new Set(visibleList.filter(session => turnCountMap[session.id] <= turnLimit).map(session => session.id)));
+    const eligible = new Set(visibleList.filter(session => turnCountMap[session.id] <= turnLimit).map(session => session.id));
+    setSelected(new Set([...Array.from(selected).filter(id => eligible.has(id)), ...eligible]));
+  }
+
+  async function groupSelectedBranches() {
+    if (selected.size < 2 || actionBusy || bookmarkBusy) return;
+    setActionBusy(true);
+    try {
+      const { error } = await supabase.rpc('group_session_branches', { session_ids: [...selected] });
+      if (error) { showToast('분기로 묶지 못했습니다: ' + error.message); return; }
+      await queryClient.invalidateQueries({ queryKey: ['sessions', user?.id] });
+      cancelSelect();
+      showToast('선택한 채팅방을 분기로 묶었습니다.');
+    } finally { setActionBusy(false); }
+  }
+
+  async function changeBranchMembership(sessionId: string, operation: 'promote' | 'exclude') {
+    if (!currentBranchId || actionBusy) return;
+    setMenuId(null);
+    setActionBusy(true);
+    try {
+      const { error } = await supabase.rpc('mutate_session_branch_group', {
+        target_group: currentBranchId, target_session: sessionId, operation,
+      });
+      if (error) { showToast('분기 목록을 변경하지 못했습니다: ' + error.message); return; }
+      await queryClient.invalidateQueries({ queryKey: ['sessions', user?.id] });
+      showToast(operation === 'promote' ? '메인 채팅방으로 지정했습니다.' : '분기에서 제외했습니다.');
+    } finally { setActionBusy(false); }
   }
 
   async function toggleBookmark(session: SessionRow) {
@@ -269,7 +324,7 @@ export default function SessionsPage() {
     showToast('채팅방을 삭제했습니다.');
   }
 
-  function rowMenu(target: RoomActionTarget, canDelete = true) {
+  function rowMenu(target: RoomActionTarget, canDelete = true, branchMember = false) {
     return (
       <div data-popup-menu className="relative pr-2">
         <button
@@ -282,10 +337,14 @@ export default function SessionsPage() {
           <InterfaceIcon name="more" />
         </button>
         {menuId === target.id && (
-          <div className="absolute right-2 top-11 z-20 w-32 overflow-hidden rounded-lg border border-surface2 bg-surface shadow-xl">
+          <div className={`absolute right-2 top-11 z-20 ${branchMember ? 'w-40' : 'w-32'} overflow-hidden rounded-lg border border-surface2 bg-surface shadow-xl`}>
             <button type="button" onClick={() => openRename(target)} className="w-full px-4 py-3 text-left text-sm text-slate-200 active:bg-surface2">이름 바꾸기</button>
             {!target.multichat && <button type="button" onClick={() => { setMenuId(null); setFolderTargets([target.id]); }} className="w-full px-4 py-3 text-left text-sm text-slate-200 active:bg-surface2">폴더에 추가</button>}
             {!target.multichat && <button type="button" onClick={() => { setMenuId(null); const session = list.find(item => item.id === target.id); if (session) void toggleBookmark(session); }} className="w-full px-4 py-3 text-left text-sm text-slate-200 active:bg-surface2">{list.find(item => item.id === target.id)?.is_archived ? '북마크 해제' : '북마크'}</button>}
+            {branchMember && <>
+              <button type="button" disabled={actionBusy} onClick={() => void changeBranchMembership(target.id, 'promote')} className="w-full px-4 py-3 text-left text-sm text-slate-200 active:bg-surface2">메인으로 지정</button>
+              <button type="button" disabled={actionBusy} onClick={() => void changeBranchMembership(target.id, 'exclude')} className="w-full px-4 py-3 text-left text-sm text-slate-200 active:bg-surface2">분기에서 제외</button>
+            </>}
             {canDelete && <button type="button" onClick={() => { setMenuId(null); if (target.multichat) void deleteMultichat(target); else setDeleteTarget(target); }} className="w-full px-4 py-3 text-left text-sm text-red-400 active:bg-surface2">삭제</button>}
           </div>
         )}
@@ -322,6 +381,8 @@ export default function SessionsPage() {
   }
 
   const allSelected = visibleList.length > 0 && visibleList.every(session => selected.has(session.id));
+  const canGroupBranches = viewTab === 'active' && !currentBranchId;
+  const firstSelectedId = canGroupBranches ? selected.values().next().value : undefined;
 
   return (
     <div className="sessions-page flex flex-col h-full">
@@ -331,19 +392,19 @@ export default function SessionsPage() {
       {selectMode === 'none' ? (
         <div className="sessions-tabs flex flex-wrap items-center border-b border-surface2">
           <button
-            onClick={() => { setViewTab('active'); cancelSelect(); }}
+            onClick={() => { setViewTab('active'); if (branchParam) navigateBranch(); else cancelSelect(); }}
             className={`flex-1 py-2.5 text-sm ${viewTab === 'active' ? 'border-b-2 border-brand text-white' : 'text-slate-400'}`}
           >
             활성
           </button>
           <button
-            onClick={() => { setViewTab('archived'); navigateFolder({ kind: 'root' }); }}
+            onClick={() => { setViewTab('archived'); if (branchParam) setSearchParams({}); navigateFolder({ kind: 'root' }); }}
             className={`flex-1 py-2.5 text-sm ${viewTab === 'archived' ? 'border-b-2 border-brand text-white' : 'text-slate-400'}`}
           >
             보관함
           </button>
           <button
-            onClick={() => { setViewTab('multichat'); cancelSelect(); }}
+            onClick={() => { setViewTab('multichat'); if (branchParam) setSearchParams({}); cancelSelect(); }}
             className={`flex-1 py-2.5 text-sm ${viewTab === 'multichat' ? 'border-b-2 border-brand text-white' : 'text-slate-400'}`}
           >
             멀티챗
@@ -379,6 +440,7 @@ export default function SessionsPage() {
             </button>
           )}
           <button type="button" disabled={selected.size === 0 || actionBusy || bookmarkBusy} onClick={() => setFolderTargets([...selected])} className="rounded-lg bg-surface px-3 py-1.5 text-sm text-slate-300 disabled:opacity-40">폴더에 추가</button>
+          {canGroupBranches && <button type="button" disabled={selected.size < 2 || actionBusy || bookmarkBusy} onClick={groupSelectedBranches} className="rounded-lg bg-surface px-3 py-1.5 text-sm text-slate-300 disabled:opacity-40">분기로 묶기</button>}
           <button disabled={actionBusy || bookmarkBusy} onClick={cancelSelect} className="text-sm text-slate-500">
             취소
           </button>
@@ -408,6 +470,10 @@ export default function SessionsPage() {
         </div>
       )}
 
+      {branchMain && <div className="flex items-center gap-2 border-b border-surface2 px-4 py-3">
+        <button type="button" onClick={() => navigateBranch()} aria-label="활성 채팅방 목록으로" className="shrink-0 p-1 text-slate-400"><InterfaceIcon name="back" /></button>
+        <h2 className="min-w-0 truncate text-sm font-semibold text-white">{branchMain.title || branchMain.works?.title || '채팅방'}</h2>
+      </div>}
       {searchOpen && viewTab !== 'multichat' && <div className="flex items-center gap-2 border-b border-surface2 px-4 py-3">
         <InterfaceIcon name="search" /><input autoFocus type="search" aria-label="채팅방·페르소나 이름 검색" placeholder="채팅방·페르소나 이름 검색" value={search} onChange={event => { setSearch(event.target.value); cancelSelect(); }} className="min-w-0 flex-1 rounded-lg bg-surface px-3 py-2 text-base text-white outline-none focus:ring-1 focus:ring-brand" />
         <button type="button" aria-label="검색 닫기" onClick={() => { setSearchOpen(false); setSearch(''); cancelSelect(); }} className="p-2 text-slate-400"><InterfaceIcon name="close" /></button>
@@ -467,10 +533,37 @@ export default function SessionsPage() {
         </nav>}
         {viewTab === 'archived' && location.kind === 'custom' && !searching && <nav aria-label="하위 폴더">{folders.filter(folder => folder.parent_id === location.id).map(folder => folderRow(folder.name, sessionsInLocation(list, { kind: 'custom', id: folder.id, name: folder.name }, folders).length, { kind: 'custom', id: folder.id, name: folder.name }))}</nav>}
         <ul className="session-list divide-y divide-surface2">
-          {visibleList.map((s) => (
-            <li key={s.id} className="flex items-center">
+          {displayedList.map(s => {
+            const title = s.title || s.works?.title || '채팅방';
+            const groupId = s.session_branch_members?.group_id;
+            const opensBranch = showBranchEntries && groupId && branchMains.has(groupId);
+            const isMain = s.id === branchMain?.id || s.id === firstSelectedId;
+            const rowClass = 'flex min-w-0 flex-1 items-center gap-3 p-4 active:bg-surface';
+            const thumbnail = <div className="session-list-thumb h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-surface2">
+              {s.works?.thumbnail_url && (
+                <WorkThumbnail src={s.works.thumbnail_url} alt="" className="h-full w-full object-cover" />
+              )}
+            </div>;
+            const details = <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1 font-semibold text-white">
+                {s.is_archived && <span className="inline-flex shrink-0 text-brand" title="북마크"><InterfaceIcon name="bookmark" filled /></span>}
+                <span className="truncate">{title}</span>
+                {isMain && <span className="shrink-0 text-xs text-brand">메인</span>}
+              </p>
+              <p className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
+                <span className="shrink-0">{turnCountMap[s.id] ?? (countsError ? '—' : '…')}턴</span>
+                <span aria-hidden="true" className="shrink-0">|</span>
+                <span className="truncate" title={s.personas?.name.trim() || '없음'}>
+                  {s.personas?.name.trim() || '없음'}
+                </span>
+              </p>
+            </div>;
+            return <li key={s.id} className="flex items-center">
               {selectMode !== 'none' && (
                 <button
+                  type="button"
+                  aria-label={`${title} 선택`}
+                  aria-pressed={selected.has(s.id)}
                   onClick={() => toggleSelect(s.id)}
                   className="flex h-full items-center pl-4 pr-2"
                 >
@@ -483,32 +576,30 @@ export default function SessionsPage() {
                   </span>
                 </button>
               )}
-              <Link
-                to={selectMode !== 'none' ? '#' : `/chat/${s.id}`}
-                onClick={selectMode !== 'none' ? (e) => { e.preventDefault(); toggleSelect(s.id); } : undefined}
-                className="flex min-w-0 flex-1 items-center gap-3 p-4 active:bg-surface"
-              >
-                <div className="session-list-thumb h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-surface2">
-                  {s.works?.thumbnail_url && (
-                    <WorkThumbnail src={s.works.thumbnail_url} alt="" className="h-full w-full object-cover" />
-                  )}
+              {opensBranch ? (
+                <div className="session-branch-entry flex min-w-0 flex-1 items-stretch gap-3 pl-4">
+                  <Link to={`/chat/${s.id}`} aria-label={`${title} 바로 열기`} className="shrink-0 self-center">{thumbnail}</Link>
+                  <button type="button" aria-label={`${title} 분기 목록 열기`} onClick={() => navigateBranch(groupId)} className="flex min-w-0 flex-1 items-center gap-3 py-4 text-left active:bg-surface">
+                    {details}
+                    <span aria-hidden="true" className="px-5 py-3 text-slate-400"><InterfaceIcon name="next" /></span>
+                  </button>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold text-white">
-                    {s.is_archived && <span className="mr-1 inline-flex align-middle text-brand" title="북마크"><InterfaceIcon name="bookmark" filled /></span>}{s.title || s.works?.title || '채팅방'}
-                  </p>
-                  <p className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
-                    <span className="shrink-0">{turnCountMap[s.id] ?? (countsError ? '—' : '…')}턴</span>
-                    <span aria-hidden="true" className="shrink-0">|</span>
-                    <span className="truncate" title={s.personas?.name.trim() || '없음'}>
-                      {s.personas?.name.trim() || '없음'}
-                    </span>
-                  </p>
-                </div>
-              </Link>
-              {selectMode === 'none' && rowMenu({ id: s.id, title: s.title || s.works?.title || '채팅방' })}
-            </li>
-          ))}
+              ) : (
+                <>
+                  <Link
+                    to={selectMode !== 'none' ? '#' : `/chat/${s.id}`}
+                    state={currentBranchId ? { branchGroupId: currentBranchId } : undefined}
+                    onClick={selectMode !== 'none' ? (e) => { e.preventDefault(); toggleSelect(s.id); } : undefined}
+                    className={rowClass}
+                  >
+                    {thumbnail}
+                    {details}
+                  </Link>
+                  {selectMode === 'none' && rowMenu({ id: s.id, title }, true, !!branchMain && !isMain)}
+                </>
+              )}
+            </li>;
+          })}
         </ul>
         </>}
       </div>

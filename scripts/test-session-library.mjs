@@ -90,6 +90,7 @@ const hooks = uri(`export const useEffect=()=>{};export function useState(initia
 const empty = uri('export default ()=>null;export const FriendActivityStrip=()=>null;');
 const calls = [], invalidated = [];
 globalThis.__libraryUI = { index: 0, values: [] };
+globalThis.__libraryParams = new URLSearchParams();
 globalThis.__librarySessions = sessions;
 globalThis.__libraryFolders = [custom];
 globalThis.__libraryCounts = { a: 1, b: 5, c: 0 };
@@ -98,7 +99,7 @@ globalThis.__libraryInvalidated = invalidated;
 const imports = {
   react: hooks, '@/components/InterfaceIcon': empty, '@/components/ModernPageHeading': empty, '@/components/Friends': empty, '@/components/ConfirmDialog': empty, '@/components/WorkThumbnail':uri('export default "img";'),'@/components/SessionFolderDialog': empty, '@/components/SessionFolderPicker': empty, '@/components/SessionSortDropdown': empty, '@/lib/sessionLibrary': libraryUri,
   '@tanstack/react-query': uri(`export const useQueryClient=()=>({invalidateQueries:async value=>globalThis.__libraryInvalidated.push(value)});export const useQuery=args=>({data:args.queryKey[0]==='sessions'?globalThis.__librarySessions:args.queryKey[0]==='session-folders'?globalThis.__libraryFolders:args.queryKey[0]==='counts'?globalThis.__libraryCounts:[],isSuccess:true,isLoading:false,isError:false});`),
-  'react-router-dom': uri(`export const Link=()=>null;export const useSearchParams=()=>[new URLSearchParams()];`),
+  'react-router-dom': uri(`export const Link=()=>null;export const useSearchParams=()=>[globalThis.__libraryParams, params=>{globalThis.__libraryParams=new URLSearchParams(params)}];`),
   '@/lib/supabase': uri('export const supabase=globalThis.__libraryDB;'), '@/lib/sessionCounts': uri("export const fetchSessionConversationCounts=()=>({});export const sessionCountsKey=()=>['counts'];"),
   '@/lib/operationTiming': uri('export const measureOperation=(_,fn)=>fn();'), '@/hooks/useAuth': uri("export const useAuth=()=>({user:{id:'owner'}});"),
   '@/lib/toast': uri('export const showToast=()=>{};'), '@/lib/dialog': uri('export const showConfirmDialog=async()=>globalThis.__confirmDelete ?? false;'),
@@ -159,6 +160,55 @@ await button(tree, '북마크하기').props.onClick();
 assert.deepEqual(calls.at(-1), { table: 'sessions', value: { is_archived: true }, ids: ['a'] });
 assert(invalidated.some(key => key.queryKey[0] === 'sessions'));
 console.log('Session library: grouping, search, retained bookmarks, folder editing, atomic saves, account isolation, cascade cleanup, protected built-ins, scoped bulk selection and bookmark UI passed');
+
+globalThis.__libraryUI = { index: 0, values: [] };
+globalThis.__libraryDB.rpc = async (name, args) => {
+  calls.push({ name, args });
+  if (args.operation === 'promote' || args.operation === 'exclude') {
+    globalThis.__librarySessions = globalThis.__librarySessions.map(session => ({
+      ...session,
+      session_branch_members: args.operation === 'promote'
+        ? { ...session.session_branch_members, is_main: session.id === args.target_session }
+        : session.id === args.target_session ? null : session.session_branch_members,
+    }));
+  }
+  return { data: 'group', error: null };
+};
+globalThis.__librarySessions = [sessions[1], sessions[0], sessions[2]].map((session, index) => ({
+  ...session, session_branch_members: { group_id: 'group', is_main: session.id === 'a', position: index + 1 },
+}));
+const byAria = (tree, text) => nodes(tree, n => n.props['aria-label'] === text)[0];
+const roomIds = tree => nodes(tree, n => n.type === 'li').map(item => item.key);
+tree = render();
+assert.deepEqual(roomIds(tree), ['a'], 'the most recently played branch is represented by the main room');
+assert.equal(byAria(tree, '밤의 요코하마 바로 열기').props.to, '/chat/a', 'thumbnail opens the main chat');
+const groupButton = byAria(tree, '밤의 요코하마 분기 목록 열기');
+assert(nodes(groupButton, n => n.props.name === 'next').length, 'the title and chevron share a single button');
+groupButton.props.onClick(); tree = render();
+assert.deepEqual(roomIds(tree), ['a', 'b', 'c'], 'main stays first inside the group');
+assert.deepEqual(nodes(tree, n => n.props.to === '/chat/b')[0].props.state, { branchGroupId: 'group' });
+byAria(tree, 'Tokyo NIGHT 메뉴').props.onClick(); tree = render();
+assert.deepEqual(nodes(nodes(tree, n => n.props['data-popup-menu'] !== undefined)[1], n => n.type === 'button').slice(1).map(label),
+  ['이름 바꾸기', '폴더에 추가', '북마크', '메인으로 지정', '분기에서 제외', '삭제']);
+button(tree, '메인으로 지정').props.onClick();
+await new Promise(resolve => setImmediate(resolve)); tree = render();
+assert.deepEqual(roomIds(tree), ['b', 'a', 'c']);
+assert.equal(nodes(tree, n => n.type === 'h2').map(label).at(-1), 'Tokyo NIGHT');
+byAria(tree, '밤의 요코하마 메뉴').props.onClick(); tree = render();
+button(tree, '분기에서 제외').props.onClick();
+await new Promise(resolve => setImmediate(resolve)); tree = render();
+assert.deepEqual(roomIds(tree), ['b', 'c']);
+byAria(tree, '활성 채팅방 목록으로').props.onClick(); tree = render();
+assert.deepEqual(roomIds(tree), ['b', 'a']);
+assert.equal(byAria(tree, 'Tokyo NIGHT 바로 열기').props.to, '/chat/b');
+button(tree, '선택').props.onClick(); tree = render();
+byAria(tree, '미분류 선택').props.onClick(); tree = render();
+assert(button(tree, '분기로 묶기').props.disabled, 'manual groups require at least two selections');
+byAria(tree, '밤의 요코하마 선택').props.onClick(); tree = render();
+assert(label(nodes(tree, n => n.type === 'li' && n.key === 'c')[0]).includes('메인'));
+await button(tree, '분기로 묶기').props.onClick();
+assert.deepEqual(calls.at(-1), { name: 'group_session_branches', args: { session_ids: ['c', 'a'] } });
+console.log('Branch groups: split click areas, pinned main, promotion, exclusion and first-selected grouping passed');
 
 // Folder paths distinguish nested destinations with matching names.
 assert.deepEqual(folderPath({ id: 'child', parent_id: 'f', name: '하위' }, [custom]).map(item => item.name), ['모험', '하위']);

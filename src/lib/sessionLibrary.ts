@@ -5,7 +5,27 @@ export type LibrarySession = {
   is_archived: boolean; // Existing archive flags now represent bookmarks.
   works: { title: string; thumbnail_url: string | null } | null;
   personas: { name: string } | null;
+  session_branch_members: { group_id: string; is_main: boolean; position: number } | null;
 };
+
+export function sessionBranchMains(sessions: LibrarySession[]) {
+  const mains = new Map<string, LibrarySession>();
+  const counts = new Map<string, number>();
+  for (const session of sessions) {
+    const membership = session.session_branch_members;
+    if (!membership) continue;
+    const groupId = membership.group_id;
+    const current = mains.get(groupId)?.session_branch_members;
+    if (!current || membership.is_main || (!current.is_main && membership.position < current.position)) {
+      mains.set(groupId, session);
+    }
+    counts.set(groupId, (counts.get(groupId) ?? 0) + 1);
+  }
+  for (const [groupId, count] of counts) {
+    if (count < 2) mains.delete(groupId);
+  }
+  return mains;
+}
 
 export type SessionFolder = { id: string; name: string; parent_id?: string | null; session_folder_items: { session_id: string }[] };
 export type LibraryLocation =

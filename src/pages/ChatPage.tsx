@@ -7,7 +7,7 @@ import { prepareKnowledge, queueKnowledge, cancelKnowledge } from '@/lib/knowled
 import { applyKnowledge } from '@/lib/knowledge/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import MessageContent from '@/components/MessageContent';
 import Spoiler from '@/components/Spoiler';
 import { supabase } from '@/lib/supabase';
@@ -232,6 +232,9 @@ function CacheDiagnosticPanel({ diagnostic }: { diagnostic: CacheDiagnostic }) {
 export default function ChatPage() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
+  const { state: navigationState } = useLocation();
+  const branchGroupId = typeof navigationState?.branchGroupId === 'string' ? navigationState.branchGroupId : null;
+  const sessionListPath = branchGroupId ? `/sessions?branch=${encodeURIComponent(branchGroupId)}` : '/sessions';
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -1356,7 +1359,7 @@ export default function ChatPage() {
       const id = await branchSession(message);
       showToast('새 채팅방으로 분기했습니다.');
       void queryClient.invalidateQueries({ queryKey: ['sessions', user.id] });
-      if (!routeSignal.aborted) navigate(`/chat/${id}`);
+      if (!routeSignal.aborted) navigate(`/chat/${id}`, { state: branchGroupId ? { branchGroupId } : undefined });
     } catch (error) { if (!routeSignal.aborted) addError('분기 채팅방 생성 실패: ' + describeUnknownError(error)); }
     finally { branchInFlightRef.current = false; }
   }
@@ -1435,7 +1438,7 @@ export default function ChatPage() {
   }
   const sessionTurnCount = totalUserTurnCount;
 
-  if (loadError) return <div role="alert" className="p-6 text-amber-400">채팅방을 불러오지 못했습니다: {loadError}<button type="button" className="ml-3 underline" onClick={() => setLoadAttempt(attempt => attempt + 1)}>다시 불러오기</button><button type="button" className="ml-3 underline" onClick={() => navigate('/sessions')}>채팅방 목록</button></div>;
+  if (loadError) return <div role="alert" className="p-6 text-amber-400">채팅방을 불러오지 못했습니다: {loadError}<button type="button" className="ml-3 underline" onClick={() => setLoadAttempt(attempt => attempt + 1)}>다시 불러오기</button><button type="button" className="ml-3 underline" onClick={() => navigate(sessionListPath)}>채팅방 목록</button></div>;
 
   if (!currentSession || !work) {
     return <div className="flex h-full items-center justify-center text-slate-400">불러오는 중…</div>;
@@ -1444,7 +1447,7 @@ export default function ChatPage() {
   return (
     <div className="chat-page mx-auto flex h-full min-h-0 max-w-app flex-col bg-bg">
       <header data-scene-surface={sceneEdges.top ? true : undefined} style={sceneStyle(sceneEdges.top)} className="chat-header flex items-center gap-2 border-b border-surface2 px-3 py-2.5">
-        <button onClick={() => navigate('/sessions')} aria-label="채팅방 목록으로" className="text-slate-400"><InterfaceIcon name="back" /></button>
+        <button onClick={() => navigate(sessionListPath)} aria-label="채팅방 목록으로" className="text-slate-400"><InterfaceIcon name="back" /></button>
         <div className="flex min-w-0 flex-1 items-center gap-2"><button onClick={() => navigate(`/works/${work.id}`)} className="min-w-0 text-left">
           <p className="truncate text-sm font-semibold text-white">{currentSession.title || work.title}</p>
         </button><SameWorkFriends workId={work.id} /></div>

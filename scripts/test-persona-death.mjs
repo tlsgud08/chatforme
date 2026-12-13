@@ -104,6 +104,7 @@ try {
     .find(filename => filename.endsWith('_persona_archive_recent_turns.sql'));
   assert.ok(recentTurnsMigration);
   await db.exec(migration(recentTurnsMigration));
+  await db.exec(migration('20261213074305_session_branch_groups.sql'));
   const [fourth, nextUser, nextAnswer, livingId, earlyFork, fullFork, nestedFork, editId, deleteId] =
     Array.from({ length: 9 }, () => crypto.randomUUID());
   await query("insert into personas values($1,$2,'Next','Next PC')", [fourth, owner]);
@@ -150,6 +151,34 @@ try {
   assert.notEqual(ref.status_message_id, nextAnswer);
   assert.equal(await rpc('branch_session_at_message', [fullFork, ref.status_message_id, nestedFork, 0]), nestedFork);
   assert.deepEqual((await rpc('session_persona_archive_context', [nestedFork, true])).archives, fork.archives);
+
+  const members = groupId => query('select session_id,is_main from session_branch_members where group_id=$1 order by is_main desc,position', [groupId]);
+  const [{ group_id: groupId }] = await query('select group_id from session_branch_members where session_id=$1', [room]);
+  assert.deepEqual((await members(groupId)).map(member => member.session_id), [room, earlyFork, fullFork, nestedFork]);
+  await assert.rejects(() => query('update session_branch_members set is_main=false'), /permission denied/);
+  await assert.rejects(() => rpc('mutate_session_branch_group', [groupId, room, 'exclude']), /메인/);
+  const rejectedFork = crypto.randomUUID();
+  await assert.rejects(() => rpc('branch_session_at_message', [room, nextAnswer, rejectedFork, 999]), /changed/);
+  assert.equal((await query('select id from sessions where id=$1', [rejectedFork])).length, 0);
+  await rpc('mutate_session_branch_group', [groupId, fullFork, 'promote']);
+  assert.deepEqual((await members(groupId))[0], { session_id: fullFork, is_main: true });
+  await rpc('mutate_session_branch_group', [groupId, earlyFork, 'exclude']);
+  await rpc('branch_session_at_message', [room, message, earlyFork, 0]);
+  assert(!(await members(groupId)).some(member => member.session_id === earlyFork), 'retry leaves an excluded room independent');
+  assert.deepEqual(await rpc('session_persona_archive_context', [earlyFork]), early, 'membership changes preserve the copied chat content');
+
+  await login(outsider);
+  assert.deepEqual(await members(groupId), []);
+  await assert.rejects(() => rpc('mutate_session_branch_group', [groupId, nestedFork, 'promote']), /채팅방/);
+  await assert.rejects(() => rpc('group_session_branches', [[earlyFork, nestedFork]]), /채팅방/);
+  await login(owner);
+  const manualGroup = await rpc('group_session_branches', [[nestedFork, earlyFork]]);
+  assert.deepEqual(await members(manualGroup), [{ session_id: nestedFork, is_main: true }, { session_id: earlyFork, is_main: false }]);
+  assert.deepEqual((await members(groupId)).map(member => member.session_id), [fullFork, room], 'only selected rooms leave the previous group');
+  await assert.rejects(() => rpc('mutate_session_branch_group', [groupId, nestedFork, 'exclude']), /채팅방/);
+  const regrouped = await rpc('group_session_branches', [[earlyFork, fullFork]]);
+  assert.deepEqual((await members(regrouped))[0], { session_id: earlyFork, is_main: true });
+  assert.deepEqual(await members(groupId), [{ session_id: room, is_main: false }], 'moving a main leaves the remaining room available');
 
   const edit = [fullFork, third, 'edit', editId, livingId, null,
     { ...patch, is_living: false, note: 'Corrected to deceased', status_action: 'keep' }];

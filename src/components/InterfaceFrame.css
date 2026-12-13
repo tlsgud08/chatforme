@@ -242,6 +242,8 @@
 /* Keep the legacy spacing between the two existing appearance sections. */
 .interface-frame[data-interface='legacy'] [data-settings-section='appearance'] { display: flex; flex-direction: column; gap: 24px; }
 .interface-frame[data-interface='modern'] .session-list > li > a { padding: 0; min-width: 0; }
+.interface-frame[data-interface='modern'] .session-branch-entry { padding-inline-start: 0; }
+.interface-frame[data-interface='modern'] .session-branch-entry > button { padding-block: 0; }
 
 .interface-frame[data-interface='modern'] .work-detail-title h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: normal; }
 .interface-frame[data-interface='modern'] .search-page { padding: 27px 30px 0; }
