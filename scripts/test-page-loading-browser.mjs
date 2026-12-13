@@ -152,6 +152,7 @@ async function setup(context) {
             ],
             notes: timelineHasBranch ? [
                 { session_id: timelineBranch, turn_index: 65, content: 'Right fork memo' },
+                { session_id: sessionId, turn_index: 69, content: 'Shared main turn memo' },
                 { session_id: timelineBranch, turn_index: 69, content: 'Shared branch memo' },
                 { session_id: timelineLeftBranch, turn_index: 68, content: 'Left fork memo' },
                 ...timelineNotes,
@@ -721,6 +722,23 @@ try {
         await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
         const centered = page.locator('.inu-timeline-graph[data-layout="center"]');
         await centered.getByText('Shared branch memo', { exact: false }).waitFor();
+        const mainMemo = centered.getByRole('button', { name: 'Test room · 69턴 · Shared main turn memo', exact: true });
+        const branchMemo = centered.getByRole('button', { name: 'Timeline branch · 69턴 · Shared branch memo', exact: true });
+        const viewport = page.viewportSize();
+        await page.setViewportSize({ width: 390, height: 844 });
+        const sharedTurn = await mainMemo.evaluate((main, branchName) => {
+            const row = main.closest('.inu-timeline-center-row');
+            const branch = [...row.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === branchName);
+            if (!branch) return false;
+            const markers = [...row.querySelectorAll('[data-timeline-dot]')].map(dot => dot.getBoundingClientRect());
+            return main.getBoundingClientRect().right < Math.min(...markers.map(dot => dot.left))
+                && branch.getBoundingClientRect().left > Math.max(...markers.map(dot => dot.right));
+        }, await branchMemo.getAttribute('aria-label'));
+        assert(sharedTurn, 'same-turn notes use opposite columns outside the rails');
+        await mainMemo.click();
+        await timeline.locator('.inu-timeline-detail').getByText('Test room', { exact: true }).waitFor();
+        await mainMemo.click();
+        await page.setViewportSize(viewport);
         for (const [id, title, turn, side] of [
             [timelineBranch, 'Timeline branch', 65, 'right'],
             [timelineLeftBranch, 'Timeline left branch', 68, 'left'],
@@ -799,7 +817,7 @@ try {
             });
             assert(markers.gap >= 48 && markers.aligned && markers.sameSize && markers.sameColor, JSON.stringify({ layout, markers }));
         }
-        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true, timelineFollowsTurnOrder: true, centeredForksCurveBesideMemos: true, promotedMainStaysStraight: true, savedBranchNoteDeletion: true }));
+        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true, timelineFollowsTurnOrder: true, centeredForksCurveBesideMemos: true, promotedMainStaysStraight: true, savedBranchNoteDeletion: true, centeredMemosShareRows: true }));
     }
     await context.close();
     if (!baseline) {

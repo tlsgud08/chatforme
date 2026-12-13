@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { showConfirmDialog } from '@/lib/dialog';
 import { supabase } from '@/lib/supabase';
-import { buildTimeline, timelineLanes, timelinePointKey, timelineRows, type SessionTimelineData, type TimelineNote, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
+import { buildTimeline, centerTimelineLabels, timelineLanes, timelinePointKey, timelineRows, type SessionTimelineData, type TimelineNote, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
 import { loadTimelineLayout, subscribeInterfaceDesign } from '@/lib/interfacePreference';
 import './SessionTimeline.css';
 
@@ -29,9 +29,15 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
   const model = useMemo(() => data ? buildTimeline(data) : null, [data]);
   const layout = useSyncExternalStore(subscribeInterfaceDesign, loadTimelineLayout, () => 'side' as const);
   const lanes = useMemo(() => model ? timelineLanes(model.routes, layout === 'center') : null, [layout, model]);
-  const rows = useMemo(() => model && lanes
-    ? timelineRows(model.routes, layout === 'center' ? lanes.lanes : undefined)
-    : null, [lanes, layout, model]);
+  const rows = useMemo(() => model ? timelineRows(model.routes, layout === 'center') : null, [layout, model]);
+  const [graphWidth, setGraphWidth] = useState(320);
+  const step = Math.min(17, (layout === 'center' ? 52 : 84) / (lanes?.laneCount ?? 1));
+  const offsets = useMemo(() => new Map(
+    lanes ? [...lanes.lanes].map(([point, lane]) => [point, lane * step]) : [],
+  ), [lanes, step]);
+  const centerLabels = useMemo(() => layout === 'center' && model && rows
+    ? centerTimelineLabels(model.routes, rows.rows, offsets, graphWidth)
+    : null, [graphWidth, layout, model, offsets, rows]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<{ id: string; turn: string; note: string; savedNote?: TimelineNote } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -46,6 +52,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     function measure() {
       if (!element) return;
       const bounds = element.getBoundingClientRect();
+      if (bounds.width > 0) setGraphWidth(bounds.width);
       const markers = [...element.querySelectorAll<HTMLElement>('[data-timeline-dot]')];
       const next = Object.fromEntries(markers.map(marker => {
         const rect = marker.getBoundingClientRect();
@@ -63,7 +70,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     observer.observe(element);
     for (const row of element.querySelectorAll('.inu-timeline-point')) observer.observe(row);
     return () => observer.disconnect();
-  }, [rows]);
+  }, [centerLabels, rows]);
 
   const currentRoom = data?.rooms.find(room => room.id === sessionId);
   const selectedRoom = data?.rooms.find(room => room.id === selection?.id);
@@ -191,6 +198,16 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
       onClick={() => { if (!saving) toggle({ kind: 'point', id: point.roomId, turn: point.turn }); }} />;
   }
 
+  function renderLabelLeader(point: TimelinePoint | undefined, direction: -1 | 1, gutter: number) {
+    if (!point) return null;
+    const dot = offsets.get(point) ?? 0;
+    const label = direction * gutter;
+    const width = Math.abs(dot - label);
+    if (width < 16) return null;
+    return <span className="inu-timeline-label-leader" aria-hidden="true"
+      style={{ left: `calc(50% + ${Math.min(dot, label)}px)`, width }} />;
+  }
+
   function renderPoint(point: TimelinePoint) {
     const key = timelinePointKey(point.roomId, point.turn);
     const selected = selection?.kind === 'point' && selection.id === point.roomId && selection.turn === point.turn;
@@ -210,29 +227,28 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     </div>
     {query.isPending && <p className="inu-help" role="status">시간선을 불러오는 중…</p>}
     {query.isError && !data && <button type="button" className="inu-button" onClick={() => void query.refetch()}>시간선 다시 불러오기</button>}
-    {data && rows && lanes && <div className="inu-timeline-graph" data-layout={layout} data-single-timeline={singleTimeline} ref={graph}>
+    {data && rows && <div className="inu-timeline-graph" data-layout={layout} data-single-timeline={singleTimeline} ref={graph}>
       <svg className="inu-timeline-paths" width="100%" height="100%" aria-label="채팅방 시간선 경로">
         {model?.routes.map(renderRoute)}
       </svg>
       {rows.rows.map((row, index) => {
         const key = timelinePointKey(row[0].roomId, row[0].turn);
         const marginTop = rows.gaps[index];
-        const step = Math.min(17, (layout === 'center' ? 52 : 84) / lanes.laneCount);
-        const offset = (point: TimelinePoint) => (lanes.lanes.get(point) ?? 0) * step;
-        if (layout === 'center') {
-          const left = row.filter(point => offset(point) < 0);
-          const right = row.filter(point => offset(point) >= 0);
+        const labels = centerLabels?.[index];
+        if (labels) {
           return <div className="inu-timeline-row inu-timeline-center-row" key={key} style={{ marginTop }}>
-            <div className="inu-timeline-side-labels" data-side="left" style={{ paddingInlineEnd: 8 - Math.min(0, ...left.map(offset)) }}>
-              {left.map(renderPoint)}
+            <div className="inu-timeline-side-labels" data-side="left" style={{ paddingInlineEnd: labels.leftGutter }}>
+              {labels.left && renderPoint(labels.left)}
             </div>
-            <div className="inu-timeline-side-labels" style={{ paddingInlineStart: 8 + Math.max(0, ...right.map(offset)) }}>
-              {right.map(renderPoint)}
+            <div className="inu-timeline-side-labels" data-side="right" style={{ paddingInlineStart: labels.rightGutter }}>
+              {labels.right && renderPoint(labels.right)}
             </div>
-            {row.map(point => renderDot(point, `calc(50% + ${offset(point)}px)`))}
+            {renderLabelLeader(labels.left, -1, labels.leftGutter)}
+            {renderLabelLeader(labels.right, 1, labels.rightGutter)}
+            {row.map(point => renderDot(point, `calc(50% + ${offsets.get(point) ?? 0}px)`))}
           </div>;
         }
-        const x = (point: TimelinePoint) => 9 + offset(point);
+        const x = (point: TimelinePoint) => 9 + (offsets.get(point) ?? 0);
         return <div key={key} className="inu-timeline-row" style={{ paddingInlineStart: Math.max(...row.map(x)) - 8, marginTop }}>
           {row.map(renderPoint)}
           {row.map(point => renderDot(point, x(point)))}
