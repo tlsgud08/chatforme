@@ -1,0 +1,62 @@
+.session-menu .inu-timeline-graph { position: relative; display: flex; flex-direction: column; }
+.session-menu .inu-timeline-paths { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.session-menu .inu-timeline-paths path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.session-menu .inu-timeline-rail { stroke: var(--inu-muted); stroke-width: 1.6; }
+.session-menu .inu-timeline-main { stroke: var(--inu-brand); stroke-width: 2.6; }
+.session-menu .inu-timeline-route-target { stroke: transparent; stroke-width: 20; pointer-events: stroke; cursor: pointer; }
+.session-menu .inu-timeline-route[data-selected=true] .inu-timeline-rail,
+.session-menu .inu-timeline-route:focus-within .inu-timeline-rail { stroke: var(--inu-text); stroke-width: 3; }
+.session-menu .inu-timeline-point {
+  position: relative;
+  width: 100%;
+  min-height: 42px;
+  display: flex;
+  align-items: flex-start;
+  padding: 10px 7px 10px 22px;
+  border-radius: 6px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  font-size: 13px;
+}
+.session-menu .inu-timeline-point[aria-pressed=true] { background: var(--inu-soft); }
+.session-menu .inu-timeline-dot {
+  position: absolute;
+  inset-inline-start: 3px;
+  top: 17px;
+  height: 10px;
+  width: 10px;
+  border: 2px solid var(--inu-muted);
+  background: var(--inu-bg);
+  border-radius: 50%;
+}
+.session-menu .inu-timeline-point[data-main=true] :is(b,.inu-timeline-dot) { color: var(--inu-brand); }
+.session-menu .inu-timeline-point[data-main=true] .inu-timeline-dot { border-color: var(--inu-brand); }
+.session-menu .inu-timeline-point[data-main=true][data-end=true] .inu-timeline-dot { background: var(--inu-brand); }
+.session-menu .inu-timeline-note { color: var(--inu-muted); white-space: pre-wrap; }
+.session-menu .inu-timeline-detail {
+  display: grid;
+  gap: 8px;
+  padding-block: 10px 2px;
+  border-top: 1px solid var(--inu-line);
+}
+.session-menu .inu-timeline-detail + .inu-timeline-detail { margin-top: 9px; }
+.session-menu .inu-timeline-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.session-menu .inu-timeline-align { stroke: var(--inu-muted); stroke-width: 1; stroke-dasharray: 2 4; opacity: .55; }
+.session-menu .inu-timeline-center-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr);
+  min-height: 44px;
+}
+.session-menu .inu-timeline-center-rail { position: relative; pointer-events: none; }
+.session-menu .inu-timeline-center-dot {
+  inset-inline-start: auto;
+  top: 17px;
+  transform: translateX(-50%);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.session-menu .inu-timeline-center-dot[data-main=true] { border-color: var(--inu-brand); }
+.session-menu .inu-timeline-center-dot[data-main=true][data-end=true] { background: var(--inu-brand); }
+.session-menu .inu-timeline-side-labels .inu-timeline-point { min-height: 44px; padding: 10px 4px; }
+.session-menu .inu-timeline-side-labels[data-side=left] .inu-timeline-point { justify-content: flex-end; text-align: right; }

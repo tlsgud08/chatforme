@@ -1,7 +1,27 @@
 export type InterfaceDesign = 'modern' | 'legacy';
 
 const KEY = 'inuchat.interface-design.v1';
+const TIMELINE_KEY = 'inuchat.timeline-layout.v1';
 const CHANGE_EVENT = 'inuchat:interface-design-changed';
+export type TimelineLayout = 'center' | 'side';
+
+export function loadTimelineLayout(): TimelineLayout {
+  try {
+    return window.localStorage.getItem(TIMELINE_KEY) === 'center' ? 'center' : 'side';
+  } catch {
+    return 'side';
+  }
+}
+
+export function saveTimelineLayout(layout: TimelineLayout): boolean {
+  try {
+    window.localStorage.setItem(TIMELINE_KEY, layout);
+  } catch {
+    return false;
+  }
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+  return true;
+}
 
 /** Layout is a device preference, independent of account and scene colors. */
 export function loadInterfaceDesign(): InterfaceDesign {
@@ -24,7 +44,7 @@ export function saveInterfaceDesign(design: InterfaceDesign): boolean {
 
 export function subscribeInterfaceDesign(listener: () => void): () => void {
   const storageChanged = (event: StorageEvent) => {
-    if (event.key === KEY || event.key === null) listener();
+    if (event.key === KEY || event.key === TIMELINE_KEY || event.key === null) listener();
   };
   window.addEventListener(CHANGE_EVENT, listener);
   window.addEventListener('storage', storageChanged);

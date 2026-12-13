@@ -89,6 +89,8 @@ let failRerollSummary = false, failRerollCommand = false;
 let failFinalCommits = 0, loseBeginReply = false;
 const modelPayloads = [];
 let branchCalls = 0, failBranchReply = false, branchResult = null, branchDelay = 0;
+const timelineNotes = [];
+const timelineBranch = '30000000-0000-0000-0000-000000000002';
 messages = messages.map(message => ({ ...message, content_version: 0 }));
 const errors = [];
 async function setup(context) {
@@ -134,6 +136,19 @@ async function setup(context) {
             nextPageSnapshotDelay = 0;
             if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
             data = { messages:snapshot, hasOlder: false, oldestTurn: 1, totalUserTurns: snapshot.filter(m=>m.role==='user'&&!m.is_hidden&&m.is_active_variant).length };
+        }
+        else if (path === 'rpc/get_session_timeline') data = {
+            group_id: '30000000-0000-0000-0000-000000000003', main_id: sessionId,
+            rooms: [
+                { id: sessionId, title: session.title, parent_session_id: null, fork_turn: null, last_turn: Math.max(...messages.map(message => message.turn_index)) },
+                { id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 2, last_turn: 4 },
+            ],
+            notes: [{ session_id: timelineBranch, turn_index: 3, content: 'Shared branch memo' }, ...timelineNotes],
+        };
+        else if (path === 'rpc/save_session_timeline_note') {
+            const input = request.postDataJSON();
+            timelineNotes.push({ session_id: input.target_session, turn_index: input.target_turn, content: input.note_text });
+            data = null;
         }
         else if (path === 'rpc/semi_session_context') data = null;
         else if (path === 'rpc/get_scene_share_theme') data = { id: null, variant: 'dark' };
@@ -628,11 +643,52 @@ try {
         failContextRequests = 0;
         console.log(JSON.stringify({ messageReadRecovery: true, contextReadRecovery: true, singleModelCall: true, boundedOutageDraftRestore: true }));
         await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
+        const timeline = page.locator('.inu-timeline');
+        await timeline.getByText('Shared branch memo', { exact: false }).waitFor();
+        const branchLine = timeline.getByRole('button', { name: 'Timeline branch 시간선', exact: true });
+        await branchLine.focus();
+        await branchLine.press('Enter');
+        await timeline.locator('.inu-timeline-detail').getByText('Timeline branch', { exact: true }).waitFor();
+        await branchLine.press('Enter');
+        assert.equal(await timeline.locator('.inu-timeline-detail').count(), 0);
+        await timeline.getByRole('button', { name: '턴 메모', exact: true }).click();
+        await timeline.getByLabel('턴', { exact: true }).fill('1');
+        await timeline.getByLabel('메모', { exact: true }).fill('Jump to turn one');
+        await timeline.getByRole('button', { name: '메모 저장', exact: true }).click();
+        await timeline.getByRole('button', { name: '메시지로 이동', exact: true }).click();
+        await page.locator('.session-menu').waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => {
+            const chat = document.querySelector('.chat-scroll'), turn = chat?.querySelector('[data-timeline-turn="1"]');
+            return turn && Math.abs(turn.getBoundingClientRect().top - chat.getBoundingClientRect().top) < 20;
+        });
+        await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
         await page.getByLabel('추가할 작품 검색', { exact: true }).fill('明治ロマン');
         await page.getByText('Japanese unlisted work', { exact: true }).waitFor();
         const searchRequest = requests.findLast(r => r.path === 'works' && new URLSearchParams(r.search).has('title'));
         assert(!new URLSearchParams(searchRequest.search).has('or'), 'actual admin drawer must include unlisted titles');
         console.log(JSON.stringify({ multilingualAdminSearch: true }));
+        await page.goto(origin + '/settings');
+        await page.getByRole('button', { name: /^중앙형/ }).click();
+        await page.reload();
+        assert.equal(await page.getByRole('button', { name: /^중앙형/ }).getAttribute('aria-pressed'), 'true');
+        await page.goto(origin + '/chat/' + sessionId);
+        await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
+        const centered = page.locator('.inu-timeline-graph[data-layout="center"]');
+        await centered.getByText('Shared branch memo', { exact: false }).waitFor();
+        const centeredLine = centered.getByRole('button', { name: 'Timeline branch 시간선', exact: true });
+        await centeredLine.waitFor();
+        const hit = await centeredLine.evaluate(path => {
+            for (let offset = 4; offset < path.getTotalLength() - 4; offset += 4) {
+                const p = path.getPointAtLength(offset).matrixTransform(path.getScreenCTM());
+                if (document.elementFromPoint(p.x, p.y) === path) return { x: p.x, y: p.y };
+            }
+            return null;
+        });
+        assert.ok(hit, 'the center rail is tappable between turn markers');
+        await page.mouse.click(hit.x, hit.y);
+        await timeline.locator('.inu-timeline-detail').getByText('Timeline branch', { exact: true }).waitFor();
+        assert.equal(await centered.locator('.inu-timeline-center-row').count() > 0, true);
+        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true }));
     }
     await context.close();
     if (!baseline) {

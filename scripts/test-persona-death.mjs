@@ -21,7 +21,7 @@ const description = '  First PC\n{{sync_date::preserve}}  \n';
 const fence = String.fromCharCode(96).repeat(3);
 const status = fence + 'status\nHealth: 0\n~~~\n' + fence;
 const content = '회상\n\n' + status + '\n\n' + fence + '\nAnother block\n' + fence;
-let recorded, livingContext, playingContext;
+let recorded, livingContext, playingContext, timelineFixture, timelineNestedId;
 
 try {
   await db.exec(
@@ -105,6 +105,10 @@ try {
   assert.ok(recentTurnsMigration);
   await db.exec(migration(recentTurnsMigration));
   await db.exec(migration('20261213074305_session_branch_groups.sql'));
+  const timelineMigration = readdirSync(new URL('../supabase/migrations/', import.meta.url))
+    .find(filename => filename.endsWith('_session_timeline.sql'));
+  assert.ok(timelineMigration);
+  await db.exec(migration(timelineMigration));
   const [fourth, nextUser, nextAnswer, livingId, earlyFork, fullFork, nestedFork, editId, deleteId] =
     Array.from({ length: 9 }, () => crypto.randomUUID());
   await query("insert into personas values($1,$2,'Next','Next PC')", [fourth, owner]);
@@ -151,6 +155,17 @@ try {
   assert.notEqual(ref.status_message_id, nextAnswer);
   assert.equal(await rpc('branch_session_at_message', [fullFork, ref.status_message_id, nestedFork, 0]), nestedFork);
   assert.deepEqual((await rpc('session_persona_archive_context', [nestedFork, true])).archives, fork.archives);
+  await rpc('save_session_timeline_note', [nestedFork, 1, '분기의 분기에 남긴 기록']);
+  const timeline = await rpc('get_session_timeline', [room]);
+  timelineFixture = timeline;
+  timelineNestedId = nestedFork;
+  assert.deepEqual(await rpc('get_session_timeline', [nestedFork]), timeline);
+  assert.deepEqual(timeline.rooms.filter(item => item.parent_session_id).map(item => [item.id, item.parent_session_id, item.fork_turn]), [
+    [earlyFork, room, 0], [fullFork, room, 1], [nestedFork, fullFork, 1],
+  ]);
+  assert.equal(timeline.main_id, room);
+  assert.equal(timeline.notes[0].content, '분기의 분기에 남긴 기록');
+  await assert.rejects(() => rpc('save_session_timeline_note', [room, 999, '없는 턴']), /메시지를 찾을 수/);
 
   const members = groupId => query('select session_id,is_main from session_branch_members where group_id=$1 order by is_main desc,position', [groupId]);
   const [{ group_id: groupId }] = await query('select group_id from session_branch_members where session_id=$1', [room]);
@@ -162,6 +177,7 @@ try {
   assert.equal((await query('select id from sessions where id=$1', [rejectedFork])).length, 0);
   await rpc('mutate_session_branch_group', [groupId, fullFork, 'promote']);
   assert.deepEqual((await members(groupId))[0], { session_id: fullFork, is_main: true });
+  assert.equal((await rpc('get_session_timeline', [nestedFork])).main_id, fullFork);
   await rpc('mutate_session_branch_group', [groupId, earlyFork, 'exclude']);
   await rpc('branch_session_at_message', [room, message, earlyFork, 0]);
   assert(!(await members(groupId)).some(member => member.session_id === earlyFork), 'retry leaves an excluded room independent');
@@ -169,6 +185,9 @@ try {
 
   await login(outsider);
   assert.deepEqual(await members(groupId), []);
+  assert.deepEqual((await rpc('get_session_timeline', [room])).rooms, []);
+  assert.deepEqual(await query('select * from session_timeline_notes'), []);
+  await assert.rejects(() => rpc('save_session_timeline_note', [nestedFork, 1, '권한 없음']), /채팅방/);
   await assert.rejects(() => rpc('mutate_session_branch_group', [groupId, nestedFork, 'promote']), /채팅방/);
   await assert.rejects(() => rpc('group_session_branches', [[earlyFork, nestedFork]]), /채팅방/);
   await login(owner);
@@ -283,6 +302,16 @@ try {
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
+  const { buildTimeline } = await server.ssrLoadModule('/src/lib/sessionTimeline.ts');
+  const initialTree = buildTimeline(timelineFixture);
+  assert.equal(initialTree.points.find(point => point.roomId === timelineNestedId && point.end).depth, 2);
+  const advanced = structuredClone(timelineFixture);
+  advanced.rooms.find(item => item.id === timelineNestedId).last_turn += 10;
+  const advancedTree = buildTimeline(advanced);
+  const newEnd = advancedTree.points.find(point => point.roomId === timelineNestedId && point.end);
+  assert.ok(newEnd.gap > 0, 'growing a branch extends the visible time between its last note and its endpoint');
+  assert.ok(advancedTree.points.some(point => point.roomId === timelineNestedId && point.note && !point.end));
+  assert.deepEqual(advancedTree.parents, initialTree.parents, 'advancing a branch preserves nested ancestry');
   const { applyPersonaArchives, applyPersonaDeaths, DEFAULT_PERSONA_DEATH_PROMPT, statusTurnLabel } = await server.ssrLoadModule('/src/lib/personaDeathPrompt.ts');
   const { appendPersonaTransition } = await server.ssrLoadModule('/src/lib/personaTransition.ts');
   const { deathStatusChoices } = await server.ssrLoadModule('/src/lib/personaDeath.ts');

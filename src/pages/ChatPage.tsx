@@ -232,8 +232,10 @@ function CacheDiagnosticPanel({ diagnostic }: { diagnostic: CacheDiagnostic }) {
 export default function ChatPage() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
-  const { state: navigationState } = useLocation();
+  const { state: navigationState, key: navigationKey } = useLocation();
   const branchGroupId = typeof navigationState?.branchGroupId === 'string' ? navigationState.branchGroupId : null;
+  const timelineTurn = typeof navigationState?.timelineTurn === 'number' && Number.isSafeInteger(navigationState.timelineTurn)
+    && navigationState.timelineTurn >= 0 ? navigationState.timelineTurn : undefined;
   const sessionListPath = branchGroupId ? `/sessions?branch=${encodeURIComponent(branchGroupId)}` : '/sessions';
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -332,7 +334,10 @@ export default function ChatPage() {
   const olderMessagesRevisionRef = useRef(0);
   const scrollUpdateFrame = useRef(0);
   const jumpToStartControllerRef = useRef<AbortController | null>(null);
-  const jumpAfterRenderRef = useRef(false);
+  const jumpAfterRenderRef = useRef<number | 'start' | null>(null);
+  const handledTimelineNavigationRef = useRef<string>();
+  const [jumpingToTurn, setJumpingToTurn] = useState<number>();
+  const [pendingTimelineJump, setPendingTimelineJump] = useState<{ sessionId: string; turn: number } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sendInFlightRef = useRef(false);
   const editInFlightRef = useRef(false);
@@ -346,12 +351,14 @@ export default function ChatPage() {
 
   useEffect(() => {
     messageReadControllerRef.current = new AbortController();
+    jumpAfterRenderRef.current = null;
     return () => { messageReadControllerRef.current.abort(); jumpToStartControllerRef.current?.abort(); latestReadSequenceRef.current++; };
   }, [sessionId]);
 
   useEffect(() => {
     setRerollSessionId(null);
     setTotalUserTurnCount(0);
+    setPendingTimelineJump(request => request?.sessionId === sessionId ? request : null);
     return () => {
       cancelAnimationFrame(scrollUpdateFrame.current);
       scrollUpdateFrame.current = 0;
@@ -416,48 +423,93 @@ export default function ChatPage() {
     if (edge === 'end') collapseOlderMessages();
   }, [collapseOlderMessages, rememberScroll, scrollRef]);
 
-  useLayoutEffect(() => {
-    if (!jumpAfterRenderRef.current) return;
-    jumpAfterRenderRef.current = false;
-    scrollToEdge('start');
-  }, [messages, scrollToEdge]);
+  const revealTimelineTurn = useCallback((turn: number) => {
+    const element = scrollRef.current;
+    const target = element?.querySelector<HTMLElement>(`[data-timeline-turn="${turn}"]`);
+    if (!element || !target) return false;
+    element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - 8;
+    rememberScroll();
+    return true;
+  }, [rememberScroll, scrollRef]);
 
-  const jumpToStart = useCallback(async () => {
+  useLayoutEffect(() => {
+    const target = jumpAfterRenderRef.current;
+    if (target === null) return;
+    jumpAfterRenderRef.current = null;
+    if (target === 'start') scrollToEdge('start');
+    else revealTimelineTurn(target);
+  }, [messages, revealTimelineTurn, scrollToEdge]);
+
+  const jumpToHistory = useCallback(async (turn?: number) => {
+    if (turn !== undefined && revealTimelineTurn(turn)) return;
     if (!sessionId || olderMessagesInFlightRef.current || editInFlightRef.current || deleteInFlightRef.current) return;
-    if (!hasOlderServerMessages || oldestLoadedAt === null) { scrollToEdge('start'); return; }
+    if (!hasOlderServerMessages || oldestLoadedAt === null || (turn !== undefined && turn >= oldestLoadedAt)) {
+      if (turn === undefined) scrollToEdge('start');
+      else showToast('해당 턴의 메시지를 찾을 수 없습니다.');
+      return;
+    }
     const controller = new AbortController();
     jumpToStartControllerRef.current = controller;
     olderMessagesInFlightRef.current = true;
     setJumpingToStart(true);
+    setJumpingToTurn(turn);
     setJumpLoadedPages(0);
     let before = oldestLoadedAt;
     let hasOlder = true;
     const older: Message[] = [];
     try {
-      while (hasOlder) {
+      let found = false;
+      while (hasOlder && !found) {
         const page = await fetchMessagePage(sessionId, before, controller.signal);
         if (controller.signal.aborted) return;
         older.push(...page.messages);
+        found = turn !== undefined && page.messages.some(message =>
+          message.turn_index === turn && !message.is_hidden && message.is_active_variant !== false);
         hasOlder = page.hasOlder;
         setJumpLoadedPages(count => count + 1);
         if (hasOlder && (page.oldestTurn === null || page.oldestTurn >= before)) throw new Error('이전 대화의 위치를 확인하지 못했습니다.');
         if (page.oldestTurn !== null) before = page.oldestTurn;
       }
-      jumpAfterRenderRef.current = true;
+      if (turn !== undefined && !found) showToast('해당 턴의 메시지를 찾을 수 없습니다.');
+      else jumpAfterRenderRef.current = turn ?? 'start';
       setHistory(current => {
         const loadedIds = new Set(current.messages.map(message => message.id));
-        return { messages: orderMessagesByTurn([...older.filter(message => !loadedIds.has(message.id)), ...current.messages]), hasOlder: false, oldestTurn: null, collapsedToLatest: false };
+        return { messages: orderMessagesByTurn([...older.filter(message => !loadedIds.has(message.id)), ...current.messages]), hasOlder, oldestTurn: hasOlder ? before : null, collapsedToLatest: false };
       });
     } catch (error) {
-      if (!controller.signal.aborted) addError(`처음으로 이동 실패: ${describeUnknownError(error)}`);
+      if (!controller.signal.aborted) addError(`대화로 이동 실패: ${describeUnknownError(error)}`);
     } finally {
       if (jumpToStartControllerRef.current === controller) {
         jumpToStartControllerRef.current = null;
         olderMessagesInFlightRef.current = false;
         setJumpingToStart(false);
+        setJumpingToTurn(undefined);
       }
     }
-  }, [hasOlderServerMessages, oldestLoadedAt, scrollToEdge, sessionId]);
+  }, [hasOlderServerMessages, oldestLoadedAt, revealTimelineTurn, scrollToEdge, sessionId]);
+
+  useEffect(() => {
+    if (!sessionId || session?.id !== sessionId || !contextReady || loadingOlderMessages
+      || jumpingToStart || editingSavingId || deletingMessageId || olderMessagesInFlightRef.current) return;
+    if (pendingTimelineJump?.sessionId === sessionId) {
+      setPendingTimelineJump(null);
+      void jumpToHistory(pendingTimelineJump.turn);
+      return;
+    }
+    if (timelineTurn === undefined || handledTimelineNavigationRef.current === navigationKey) return;
+    handledTimelineNavigationRef.current = navigationKey;
+    void jumpToHistory(timelineTurn);
+  }, [contextReady, deletingMessageId, editingSavingId, jumpToHistory, jumpingToStart, loadingOlderMessages,
+    navigationKey, pendingTimelineJump, session?.id, sessionId, timelineTurn]);
+
+  function navigateFromTimeline(targetSession: string, turn?: number, groupId?: string | null) {
+    setMenuOpen(false);
+    if (targetSession === sessionId) {
+      if (turn !== undefined) setPendingTimelineJump({ sessionId: targetSession, turn });
+      return;
+    }
+    navigate(`/chat/${targetSession}`, { state: { branchGroupId: groupId, timelineTurn: turn } });
+  }
 
   const hasOlderMessagesToReveal = hasOlderServerMessages;
 
@@ -1502,7 +1554,7 @@ export default function ChatPage() {
           )}
           {visibleMessages.map((m, index) => (
             <div key={m.id} data-scene-row={m.id} data-scene-surface={sceneHistory.has(m.id) ? true : undefined}
-              style={sceneStyle(sceneHistory.get(m.id), sceneHistory.get(visibleMessages[index - 1]?.id))} data-role={m.role} data-scroll-anchor={m.id} data-chat-turn-start={m.role === 'user' && !m.is_hidden ? m.turn_index : undefined} className="chat-message flex w-full min-w-0 flex-col gap-1">
+              style={sceneStyle(sceneHistory.get(m.id), sceneHistory.get(visibleMessages[index - 1]?.id))} data-role={m.role} data-scroll-anchor={m.id} data-timeline-turn={!m.is_hidden ? m.turn_index : undefined} data-chat-turn-start={m.role === 'user' && !m.is_hidden ? m.turn_index : undefined} className="chat-message flex w-full min-w-0 flex-col gap-1">
               {index > 0 && (
                 <hr className="chat-turn-divider" aria-label="메시지 구분" />
               )}
@@ -1577,8 +1629,8 @@ export default function ChatPage() {
         </div>
       </div>
       {totalUserTurnCount >= 6 && (awayFromLatest || jumpingToStart) && <div className="chat-scroll-navigation" aria-label="대화 이동">
-        {jumpingToStart && <span className="chat-scroll-navigation-status" role="status">처음으로 이동 중 · {jumpLoadedPages}묶음 불러옴</span>}
-        <button type="button" aria-label="대화 맨 처음으로 이동" title="대화 맨 처음으로 이동" disabled={loadingOlderMessages || jumpingToStart} onClick={() => void jumpToStart()}>
+        {jumpingToStart && <span className="chat-scroll-navigation-status" role="status">{jumpingToTurn === undefined ? '처음' : `${jumpingToTurn}턴`}으로 이동 중 · {jumpLoadedPages}묶음 불러옴</span>}
+        <button type="button" aria-label="대화 맨 처음으로 이동" title="대화 맨 처음으로 이동" disabled={loadingOlderMessages || jumpingToStart} onClick={() => void jumpToHistory()}>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6" /></svg>
         </button>
         <button type="button" aria-label="대화 맨 아래로 이동" title="대화 맨 아래로 이동" onClick={() => { jumpToStartControllerRef.current?.abort(); scrollToEdge('end'); }}>
@@ -1642,6 +1694,7 @@ export default function ChatPage() {
           session={session}
           profile={profile}
           onClose={() => setMenuOpen(false)}
+          onTimelineNavigate={navigateFromTimeline}
           onUpdate={(patch) => setSession((s) => (s?.id === session.id ? { ...s, ...patch } : s))}
           onWorkCombinationSavingChange={onWorkCombinationSavingChange}
           onPersonaChange={(p) => { if (personaSessionIdRef.current === session.id) setPersona(p); }}
