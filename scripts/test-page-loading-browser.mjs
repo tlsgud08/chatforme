@@ -94,6 +94,7 @@ const timelineBranch = '30000000-0000-0000-0000-000000000002';
 const timelineLeftBranch = '30000000-0000-0000-0000-000000000004';
 let timelineHasBranch = true;
 let timelineBranchTurn = 70;
+let timelineMainId = sessionId;
 messages = messages.map(message => ({ ...message, content_version: 0 }));
 const errors = [];
 async function setup(context) {
@@ -141,7 +142,7 @@ async function setup(context) {
             data = { messages:snapshot, hasOlder: false, oldestTurn: 1, totalUserTurns: snapshot.filter(m=>m.role==='user'&&!m.is_hidden&&m.is_active_variant).length };
         }
         else if (path === 'rpc/get_session_timeline') data = {
-            group_id: timelineHasBranch ? '30000000-0000-0000-0000-000000000003' : null, main_id: sessionId,
+            group_id: timelineHasBranch ? '30000000-0000-0000-0000-000000000003' : null, main_id: timelineHasBranch ? timelineMainId : sessionId,
             rooms: [
                 { id: sessionId, title: session.title, parent_session_id: null, fork_turn: null, last_turn: timelineHasBranch ? 70 : 54 },
                 ...(timelineHasBranch ? [
@@ -733,12 +734,34 @@ try {
         await page.waitForURL(origin + '/chat/' + timelineBranch);
         assert.equal(await page.evaluate(() => history.state.usr.timelineTurn), undefined);
 
-        timelineHasBranch = false;
         for (const layout of ['center', 'side']) {
             if (layout === 'side') {
                 await page.goto(origin + '/settings');
                 await page.getByRole('button', { name: /^측면형/ }).click();
             }
+            timelineHasBranch = true;
+            timelineMainId = layout === 'center' ? timelineBranch : timelineLeftBranch;
+            const newMainTurn = layout === 'center' ? 71 : 68;
+            const splitTurn = layout === 'center' ? 65 : 68;
+            await page.goto(origin + '/chat/' + sessionId);
+            await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
+            const mainMarker = await dot(timelineMainId, newMainTurn).boundingBox();
+            const splitMarker = await dot(sessionId, splitTurn).boundingBox();
+            const formerEnd = await mainEnd.boundingBox();
+            assert.equal(mainMarker.x, splitMarker.x, 'the chosen main continues straight past the fork');
+            assert.notEqual(formerEnd.x, mainMarker.x, 'the former main continues on a side track');
+            const formerRoute = timeline.getByRole('button', { name: 'Test room 분기 이후 시간선', exact: true });
+            const formerOrigin = await formerRoute.evaluate(path => {
+                const origin = path.getPointAtLength(0).matrixTransform(path.getScreenCTM());
+                return { x: origin.x, y: origin.y };
+            });
+            assert(Math.abs(formerOrigin.x - splitMarker.x - splitMarker.width / 2) < 1);
+            assert(Math.abs(formerOrigin.y - splitMarker.y - splitMarker.height / 2) < 1);
+            assert.equal(await timeline.locator('.inu-timeline-main').count(), 2);
+            const straight = await timeline.locator('.inu-timeline-main').evaluateAll(paths => paths.every(path => !path.getAttribute('d').includes(' C')));
+            assert(straight, 'every segment of the main line is straight');
+
+            timelineHasBranch = false;
             await page.goto(origin + '/chat/' + sessionId);
             await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
             const graph = timeline.locator(`.inu-timeline-graph[data-layout="${layout}"]`);
@@ -755,7 +778,7 @@ try {
             });
             assert(markers.gap >= 48 && markers.aligned && markers.sameSize && markers.sameColor, JSON.stringify({ layout, markers }));
         }
-        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true, timelineFollowsTurnOrder: true, centeredForksCurveBesideMemos: true }));
+        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true, timelineFollowsTurnOrder: true, centeredForksCurveBesideMemos: true, promotedMainStaysStraight: true }));
     }
     await context.close();
     if (!baseline) {

@@ -355,21 +355,43 @@ try {
 
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { buildTimeline, sideTimeline, timelineRows } = await server.ssrLoadModule('/src/lib/sessionTimeline.ts');
+  const { buildTimeline, timelineLanes, timelineRows } = await server.ssrLoadModule('/src/lib/sessionTimeline.ts');
   const initialTree = buildTimeline(timelineFixture);
   const parent = initialTree.parents.get(timelineNestedId);
-  const { lanes } = sideTimeline(initialTree.points, initialTree.parents);
-  assert.ok(parent && lanes.get(timelineNestedId) > lanes.get(parent.id), 'a nested branch has its own lane');
+  const { lanes } = timelineLanes(initialTree.routes, false);
+  const nestedEnd = initialTree.points.find(point => point.roomId === timelineNestedId && point.end);
+  const parentFork = initialTree.points.find(point => point.roomId === parent?.id && point.turn === parent.turn);
+  assert.ok(lanes.get(nestedEnd) > lanes.get(parentFork), 'a nested branch has its own lane');
   const advanced = structuredClone(timelineFixture);
   advanced.rooms.find(item => item.id === timelineNestedId).last_turn += 10;
   const advancedTree = buildTimeline(advanced);
   const newEnd = advancedTree.points.find(point => point.roomId === timelineNestedId && point.end);
   const note = advancedTree.points.find(point => point.roomId === timelineNestedId && point.note && !point.end);
-  const { rows, gaps } = timelineRows(advancedTree.points, advancedTree.parents);
+  const { rows, gaps } = timelineRows(advancedTree.routes);
   const endRow = rows.findIndex(row => row.includes(newEnd));
   assert.ok(note && endRow > rows.findIndex(row => row.includes(note)) && gaps[endRow] > 0,
     'growing a branch extends the visible time between its last note and its endpoint');
   assert.deepEqual(advancedTree.parents, initialTree.parents, 'advancing a branch preserves nested ancestry');
+  const promoted = buildTimeline({
+    group_id: 'group', main_id: 'nested', notes: [],
+    rooms: [
+      { id: 'original', title: 'Original', last_turn: 101, parent_session_id: null, fork_turn: null },
+      { id: 'branch', title: 'Branch', last_turn: 95, parent_session_id: 'original', fork_turn: 70 },
+      { id: 'nested', title: 'Nested', last_turn: 45, parent_session_id: 'branch', fork_turn: 29 },
+    ],
+  });
+  assert.equal(promoted.mainThrough.get('original'), 29, 'a nested fork from inherited history moves the main split earlier');
+  const originalContinuation = promoted.routes.find(route => route.roomId === 'original' && route.continuation);
+  const branchPrefix = promoted.routes.find(route => route.roomId === 'branch' && route.main);
+  assert.deepEqual(originalContinuation.anchor, { id: 'original', turn: 29 });
+  assert.deepEqual(branchPrefix.anchor, originalContinuation.anchor);
+  assert.deepEqual(promoted.routes.find(route => route.roomId === 'branch' && route.continuation).anchor,
+    { id: 'original', turn: 70 }, 'branches that continue later retain their own fork');
+  for (const centered of [false, true]) {
+    const { lanes } = timelineLanes(promoted.routes, centered);
+    assert(promoted.routes.filter(route => route.main).every(route => route.points.every(point => lanes.get(point) === 0)));
+    assert(originalContinuation.points.every(point => lanes.get(point) !== 0));
+  }
   const { applyPersonaArchives, applyPersonaDeaths, DEFAULT_PERSONA_DEATH_PROMPT, statusTurnLabel } = await server.ssrLoadModule('/src/lib/personaDeathPrompt.ts');
   const { appendPersonaTransition } = await server.ssrLoadModule('/src/lib/personaTransition.ts');
   const { deathStatusChoices } = await server.ssrLoadModule('/src/lib/personaDeath.ts');
