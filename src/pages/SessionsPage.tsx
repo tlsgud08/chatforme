@@ -13,6 +13,7 @@ import SessionSortDropdown from '@/components/SessionSortDropdown';
 import SessionFolderPicker from '@/components/SessionFolderPicker';
 import SessionFolderDialog from '@/components/SessionFolderDialog';
 import { sortLibrarySessions, type SessionSort, folderPath, groupLibrarySessions, matchesSessionSearch, sessionBranchMains, sessionsInLocation, type LibrarySession, type LibraryLocation, type SessionFolder } from '@/lib/sessionLibrary';
+import { inferSessionBranches } from '@/lib/branchInference';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { showToast } from '@/lib/toast';
 import { showConfirmDialog } from '@/lib/dialog';
@@ -240,11 +241,21 @@ export default function SessionsPage() {
     if (selected.size < 2 || actionBusy || bookmarkBusy) return;
     setActionBusy(true);
     try {
-      const { error } = await supabase.rpc('group_session_branches', { session_ids: [...selected] });
+      const sessionIds = [...selected];
+      const comparison = sessionIds.length <= 12
+        ? await supabase.rpc('compare_session_branch_histories', { session_ids: sessionIds })
+        : null;
+      const compared = !comparison?.error && Array.isArray(comparison?.data) && comparison.data.length === sessionIds.length;
+      const origins = compared ? inferSessionBranches(comparison.data) : [];
+      const { error } = origins.length > 0
+        ? await supabase.rpc('group_session_branches_with_origins', { session_ids: sessionIds, origins })
+        : await supabase.rpc('group_session_branches', { session_ids: sessionIds });
       if (error) { showToast('분기로 묶지 못했습니다: ' + error.message); return; }
       await queryClient.invalidateQueries({ queryKey: ['sessions', user?.id] });
+      await queryClient.invalidateQueries({ queryKey: ['session-timeline'] });
       cancelSelect();
-      showToast('선택한 채팅방을 분기로 묶었습니다.');
+      showToast(origins.length > 0 ? `채팅방을 묶고 ${origins.length}개의 분기점을 연결했습니다.`
+        : '선택한 채팅방을 분기로 묶었습니다.');
     } finally { setActionBusy(false); }
   }
 

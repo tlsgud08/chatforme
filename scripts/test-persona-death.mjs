@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { createServer } from 'vite';
+import ts from 'typescript';
 
 const db = new PGlite();
 const migration = file => readFileSync(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8');
@@ -109,6 +110,7 @@ try {
     .find(filename => filename.endsWith('_session_timeline.sql'));
   assert.ok(timelineMigration);
   await db.exec(migration(timelineMigration));
+  await db.exec(migration('20261213170101_infer_session_branches.sql'));
   const [fourth, nextUser, nextAnswer, livingId, earlyFork, fullFork, nestedFork, editId, deleteId] =
     Array.from({ length: 9 }, () => crypto.randomUUID());
   await query("insert into personas values($1,$2,'Next','Next PC')", [fourth, owner]);
@@ -190,6 +192,57 @@ try {
   await assert.rejects(() => rpc('save_session_timeline_note', [nestedFork, 1, '권한 없음']), /채팅방/);
   await assert.rejects(() => rpc('mutate_session_branch_group', [groupId, nestedFork, 'promote']), /채팅방/);
   await assert.rejects(() => rpc('group_session_branches', [[earlyFork, nestedFork]]), /채팅방/);
+  await login(owner);
+  const manualRooms = Array.from({ length: 4 }, () => crypto.randomUUID());
+  await db.exec('reset role');
+  const common = ['터미널 너머에는 아무도 관리하지 않는 오래된 정원이 남아 있었다.', '주머니에서 역무원이 건네준 작은 종이 열쇠를 확인했다.'];
+  const midway = '정원 끝의 문은 새벽에만 열려 그때 다시 돌아오기로 했다.';
+  const transcripts = [
+    [...common, '기차를 타고 이제부터 도시 북쪽으로 멀리 떠나기로 했다.'],
+    [common[0].replace('관리하지', '관리하디'), common[1], midway, '문 앞에 기다리던 낯선 손님에게 먼저 인사했다.'],
+    [...common, midway, '근처 카페에서 동생과 만나기로 한 약속을 기억했다.'],
+    ['완전히 별개의 작품 속에서 항구에 작은 배를 띄워 출발했다.', '소금기 섞인 바람이 수평선 가까이서 빠르게 불어왔다.'],
+  ];
+  for (const [index, id] of manualRooms.entries()) {
+    await query('insert into sessions(id,user_id) values($1,$2)', [id, owner]);
+    for (const [turn, line] of transcripts[index].entries()) {
+      await query("insert into messages(id,session_id,role,content,turn_index) values(gen_random_uuid(),$1,'user',$2,$3)", [id, line, turn + 1]);
+    }
+  }
+  await login(owner);
+  const comparable = await rpc('compare_session_branch_histories', [manualRooms]);
+  assert.deepEqual(comparable.map(item => item.id), manualRooms);
+  const { inferSessionBranches } = await import('data:text/javascript;base64,' + Buffer.from(
+    ts.transpileModule(
+      readFileSync(new URL('../src/lib/branchInference.ts', import.meta.url), 'utf8'),
+      { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 } },
+    ).outputText,
+  ).toString('base64'));
+  const inferred = inferSessionBranches(comparable);
+  assert.deepEqual(inferred, [
+    { session_id: manualRooms[2], parent_session_id: manualRooms[1], fork_turn: 3 },
+    { session_id: manualRooms[1], parent_session_id: manualRooms[0], fork_turn: 2 },
+  ]);
+  const clipped = structuredClone(comparable.slice(1, 3));
+  for (const history of clipped) {
+    history.messages.pop();
+    history.truncated = true;
+  }
+  assert.deepEqual(inferSessionBranches(clipped), [], 'a matched comparison limit is not a fork point');
+  const inferredGroup = await rpc('group_session_branches_with_origins', [manualRooms, JSON.stringify(inferred)]);
+  const manuallyConnected = await rpc('get_session_timeline', [manualRooms[3]]);
+  assert.equal(manuallyConnected.group_id, inferredGroup);
+  assert.equal(manuallyConnected.main_id, manualRooms[0]);
+  assert.deepEqual(manuallyConnected.rooms.map(item => item.parent_session_id), [null, manualRooms[0], manualRooms[1], null]);
+  await assert.rejects(() => rpc('group_session_branches_with_origins', [manualRooms, JSON.stringify([
+    { session_id: manualRooms[1], parent_session_id: manualRooms[2], fork_turn: 2 },
+    { session_id: manualRooms[2], parent_session_id: manualRooms[1], fork_turn: 2 },
+  ])]), /순환/);
+  assert.equal((await rpc('get_session_timeline', [manualRooms[3]])).group_id, inferredGroup, 'a rejected graph does not regroup the rooms');
+  await rpc('group_session_branches', [[manualRooms[0], manualRooms[1]]]);
+  assert.ok((await rpc('get_session_timeline', [manualRooms[0]])).rooms.every(item => item.parent_session_id === null));
+  await login(outsider);
+  assert.deepEqual(await rpc('compare_session_branch_histories', [manualRooms]), []);
   await login(owner);
   const manualGroup = await rpc('group_session_branches', [[nestedFork, earlyFork]]);
   assert.deepEqual(await members(manualGroup), [{ session_id: nestedFork, is_main: true }, { session_id: earlyFork, is_main: false }]);
