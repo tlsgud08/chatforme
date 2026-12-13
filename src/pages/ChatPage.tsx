@@ -337,6 +337,7 @@ export default function ChatPage() {
   const jumpAfterRenderRef = useRef<number | 'start' | null>(null);
   const handledTimelineNavigationRef = useRef<string>();
   const [jumpingToTurn, setJumpingToTurn] = useState<number>();
+  const [pendingTimelineJump, setPendingTimelineJump] = useState<{ sessionId: string; turn: number } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sendInFlightRef = useRef(false);
   const editInFlightRef = useRef(false);
@@ -357,6 +358,7 @@ export default function ChatPage() {
   useEffect(() => {
     setRerollSessionId(null);
     setTotalUserTurnCount(0);
+    setPendingTimelineJump(request => request?.sessionId === sessionId ? request : null);
     return () => {
       cancelAnimationFrame(scrollUpdateFrame.current);
       scrollUpdateFrame.current = 0;
@@ -487,16 +489,23 @@ export default function ChatPage() {
   }, [hasOlderServerMessages, oldestLoadedAt, revealTimelineTurn, scrollToEdge, sessionId]);
 
   useEffect(() => {
-    if (timelineTurn === undefined || !sessionId || session?.id !== sessionId
-      || !contextReady || loadingOlderMessages || handledTimelineNavigationRef.current === navigationKey) return;
+    if (!sessionId || session?.id !== sessionId || !contextReady || loadingOlderMessages
+      || jumpingToStart || editingSavingId || deletingMessageId || olderMessagesInFlightRef.current) return;
+    if (pendingTimelineJump?.sessionId === sessionId) {
+      setPendingTimelineJump(null);
+      void jumpToHistory(pendingTimelineJump.turn);
+      return;
+    }
+    if (timelineTurn === undefined || handledTimelineNavigationRef.current === navigationKey) return;
     handledTimelineNavigationRef.current = navigationKey;
     void jumpToHistory(timelineTurn);
-  }, [contextReady, jumpToHistory, loadingOlderMessages, navigationKey, session?.id, sessionId, timelineTurn]);
+  }, [contextReady, deletingMessageId, editingSavingId, jumpToHistory, jumpingToStart, loadingOlderMessages,
+    navigationKey, pendingTimelineJump, session?.id, sessionId, timelineTurn]);
 
   function navigateFromTimeline(targetSession: string, turn?: number, groupId?: string | null) {
     setMenuOpen(false);
     if (targetSession === sessionId) {
-      if (turn !== undefined) void jumpToHistory(turn);
+      if (turn !== undefined) setPendingTimelineJump({ sessionId: targetSession, turn });
       return;
     }
     navigate(`/chat/${targetSession}`, { state: { branchGroupId: groupId, timelineTurn: turn } });

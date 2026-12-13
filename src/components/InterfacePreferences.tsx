@@ -1,11 +1,13 @@
 import { useState, useSyncExternalStore } from 'react';
 import {
   loadInterfaceDesign, saveInterfaceDesign, subscribeInterfaceDesign,
+  loadTimelineLayout, saveTimelineLayout,
   loadAppWidthLimited, saveAppWidthLimited, loadChatWidthLimited, saveChatWidthLimited, subscribeInterfaceWidth,
 } from '@/lib/interfacePreference';
 
 export default function InterfacePreferences() {
   const design = useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceDesign, () => 'modern' as const);
+  const timelineLayout = useSyncExternalStore(subscribeInterfaceDesign, loadTimelineLayout, () => 'side' as const);
   const appWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadAppWidthLimited, () => false);
   const chatWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadChatWidthLimited, () => true);
   const [error, setError] = useState('');
@@ -32,6 +34,20 @@ export default function InterfacePreferences() {
           </button>
         ))}
       </div>
+      <fieldset className="mt-4">
+        <legend className="mb-2 text-sm font-semibold text-white">시간선 배치</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {([{ value: 'center', label: '중앙형', description: '같은 턴을 나란히 표시하고 양쪽으로 분기' },
+            { value: 'side', label: '측면형', description: '분기 관계를 들여쓰기로 표시' }] as const).map(option => (
+            <button key={option.value} type="button" aria-pressed={timelineLayout === option.value}
+              onClick={() => setError(saveTimelineLayout(option.value) ? '' : saveError)}
+              className={`rounded-xl border px-4 py-3 text-left ${timelineLayout === option.value ? 'border-brand bg-brand/10' : 'border-surface2 bg-surface'}`}>
+              <span className="block text-sm font-semibold">{option.label}</span>
+              <span className="mt-1 block text-xs text-slate-400">{option.description}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
       {design === 'modern' && (
         <fieldset className="mt-4 space-y-2">
           <legend className="mb-2 text-sm font-semibold text-white">화면 너비</legend>

@@ -26,6 +26,31 @@ export interface TimelinePoint {
 
 export const timelinePointKey = (roomId: string, turn: number | null) => `${roomId}:${turn ?? 'empty'}`;
 
+export function centerTimeline(points: TimelinePoint[], parents: Map<string, { id: string; turn: number }>) {
+  const lanes = new Map<string, number>();
+  const turns = new Map<number | null, TimelinePoint[]>();
+  let left = 0;
+  let right = 0;
+  for (const point of points) {
+    if (!lanes.has(point.roomId)) {
+      const parent = parents.get(point.roomId);
+      const parentLane = parent ? lanes.get(parent.id) ?? 0 : 0;
+      const lane = lanes.size === 0 ? 0
+        : parentLane < 0 || (parentLane === 0 && left < right) ? -(++left) : ++right;
+      lanes.set(point.roomId, lane);
+    }
+    const group = turns.get(point.turn) ?? [];
+    group.push(point);
+    turns.set(point.turn, group);
+  }
+  const rows = [...turns.values()].sort((a, b) => (a[0].turn ?? -1) - (b[0].turn ?? -1));
+  const gaps = rows.map((row, index) => {
+    const distance = index ? (row[0].turn ?? 0) - (rows[index - 1][0].turn ?? 0) : 0;
+    return 16 * distance / (24 + distance);
+  });
+  return { lanes, rows, gaps, laneCount: Math.max(1, left, right) };
+}
+
 export function buildTimeline(data: SessionTimelineData) {
   const rooms = new Map(data.rooms.map(room => [room.id, room]));
   const children = new Map<string, TimelineRoom[]>();

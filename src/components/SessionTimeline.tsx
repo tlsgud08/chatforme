@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import { buildTimeline, timelinePointKey, type SessionTimelineData } from '@/lib/sessionTimeline';
+import { buildTimeline, centerTimeline, timelinePointKey, type SessionTimelineData, type TimelinePoint } from '@/lib/sessionTimeline';
+import { loadTimelineLayout, subscribeInterfaceDesign } from '@/lib/interfacePreference';
 import './SessionTimeline.css';
 
 type Selection = { kind: 'line'; id: string } | { kind: 'point'; id: string; turn: number | null };
@@ -25,6 +26,8 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
   });
   const data = query.data;
   const model = useMemo(() => data ? buildTimeline(data) : null, [data]);
+  const layout = useSyncExternalStore(subscribeInterfaceDesign, loadTimelineLayout, () => 'side' as const);
+  const centered = useMemo(() => layout === 'center' && model ? centerTimeline(model.points, model.parents) : null, [layout, model]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<{ id: string; turn: string; note: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -40,11 +43,12 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     if (!element || !model) return;
     function measure() {
       if (!element) return;
-      const top = element.getBoundingClientRect().top;
+      const bounds = element.getBoundingClientRect();
       const markers = [...element.querySelectorAll<HTMLElement>('[data-timeline-dot]')];
       const next = Object.fromEntries(markers.map(marker => {
-        const y = marker.getBoundingClientRect().top + marker.offsetHeight / 2 - top;
-        const x = Number(marker.dataset.timelineX);
+        const rect = marker.getBoundingClientRect();
+        const y = rect.top + rect.height / 2 - bounds.top;
+        const x = rect.left + rect.width / 2 - bounds.left;
         return [marker.dataset.timelineDot!, { x, y }];
       }));
       setCoordinates(previous => Object.keys(next).length === Object.keys(previous).length
@@ -57,7 +61,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     observer.observe(element);
     for (const row of element.querySelectorAll('.inu-timeline-point')) observer.observe(row);
     return () => observer.disconnect();
-  }, [model, depthStep]);
+  }, [model, depthStep, layout]);
 
   const currentRoom = data?.rooms.find(room => room.id === sessionId);
   const selectedRoom = data?.rooms.find(room => room.id === selection?.id);
@@ -112,10 +116,11 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     const parent = model?.parents.get(room.id);
     const start = parent ? coordinates[timelinePointKey(parent.id, parent.turn)] : { x: first.x, y: Math.max(4, first.y - 19) };
     if (!start) return null;
-    const bend = Math.max(0, Math.min(16, first.y - start.y));
+    const bend = Math.max(0, Math.min(16, first.y - start.y, end.y - start.y));
     const joint = start.x === first.x ? `M${first.x} ${start.y}` :
       `M${start.x} ${start.y} C${start.x} ${start.y + bend * .72} ${first.x} ${start.y + bend * .25} ${first.x} ${start.y + bend}`;
-    const rail = `${joint} V${end.y}`;
+    const earlier = centered && first.y < start.y + bend ? ` M${first.x} ${first.y} V${start.y + bend}` : '';
+    const rail = `${joint} V${end.y}${earlier}`;
     const hasMain = model?.mainThrough.has(room.id) ?? false;
     const mainPoint = hasMain ? position(model?.mainThrough.get(room.id) ?? null) : undefined;
     const selected = selection?.kind === 'line' && selection.id === room.id;
@@ -130,6 +135,21 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     </g>;
   }
 
+  function renderPoint(point: TimelinePoint, sideDot: boolean) {
+    const key = timelinePointKey(point.roomId, point.turn);
+    const selected = selection?.kind === 'point' && selection.id === point.roomId && selection.turn === point.turn;
+    const onMain = (model?.mainThrough.has(point.roomId) ?? false)
+      && (point.turn === null || point.turn <= (model?.mainThrough.get(point.roomId) ?? -1));
+    const room = data?.rooms.find(item => item.id === point.roomId);
+    const turn = point.turn === null ? '시작' : `${point.turn}턴`;
+    return <button key={key} type="button" className="inu-timeline-point" aria-pressed={selected} data-main={onMain} data-end={point.end}
+      disabled={saving} aria-label={`${room?.title || '채팅방'} · ${turn}${point.note ? ` · ${point.note}` : ''}`}
+      onClick={() => toggle({ kind: 'point', id: point.roomId, turn: point.turn })}>
+      {sideDot && <span className="inu-timeline-dot" aria-hidden="true" data-timeline-dot={key} />}
+      <span><b>{turn}</b>{point.note && <span className="inu-timeline-note"> · {point.note}</span>}</span>
+    </button>;
+  }
+
   return <section className="inu-section inu-timeline">
     <div className="inu-row">
       <h3>시간선</h3>
@@ -137,24 +157,38 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     </div>
     {query.isPending && <p className="inu-help" role="status">시간선을 불러오는 중…</p>}
     {query.isError && !data && <button type="button" className="inu-button" onClick={() => void query.refetch()}>시간선 다시 불러오기</button>}
-    {data && model && <div className="inu-timeline-graph" ref={graph}>
+    {data && model && <div className="inu-timeline-graph" data-layout={layout} ref={graph}>
       <svg className="inu-timeline-paths" width="100%" height="100%" aria-label="채팅방 시간선 경로">
+        {centered?.rows.map(row => {
+          const ends = row.filter(point => point.end).map(point => coordinates[timelinePointKey(point.roomId, point.turn)]).filter(Boolean);
+          return ends.length > 1 ? <path key={row[0].turn ?? 'empty'} className="inu-timeline-align"
+            d={`M${Math.min(...ends.map(point => point.x))} ${ends[0].y} H${Math.max(...ends.map(point => point.x))}`} /> : null;
+        })}
         {data.rooms.map(renderRoute)}
       </svg>
-      {model.points.map(point => {
+      {centered ? centered.rows.map((row, index) => <div className="inu-timeline-center-row" key={row[0].turn ?? 'empty'}
+        style={{ marginTop: centered.gaps[index] }}>
+        <div className="inu-timeline-side-labels" data-side="left">
+          {row.filter(point => (centered.lanes.get(point.roomId) ?? 0) < 0).map(point => renderPoint(point, false))}
+        </div>
+        <div className="inu-timeline-center-rail">
+          {row.map(point => {
+            const key = timelinePointKey(point.roomId, point.turn);
+            const offset = (centered.lanes.get(point.roomId) ?? 0) * 38 / centered.laneCount;
+            const onMain = model.mainThrough.has(point.roomId) && (point.turn === null || point.turn <= (model.mainThrough.get(point.roomId) ?? -1));
+            return <span key={key} className="inu-timeline-dot inu-timeline-center-dot" data-timeline-dot={key}
+              data-main={onMain} data-end={point.end} aria-hidden="true" style={{ left: `calc(50% + ${offset}px)` }}
+              onClick={() => { if (!saving) toggle({ kind: 'point', id: point.roomId, turn: point.turn }); }} />;
+          })}
+        </div>
+        <div className="inu-timeline-side-labels">
+          {row.filter(point => (centered.lanes.get(point.roomId) ?? 0) >= 0).map(point => renderPoint(point, false))}
+        </div>
+      </div>) : model.points.map(point => {
         const key = timelinePointKey(point.roomId, point.turn);
-        const selected = selection?.kind === 'point' && selection.id === point.roomId && selection.turn === point.turn;
-        const mainThrough = model.mainThrough.get(point.roomId);
-        const onMain = model.mainThrough.has(point.roomId) && (point.turn === null || (mainThrough !== null && point.turn <= (mainThrough ?? -1)));
-        const room = data.rooms.find(item => item.id === point.roomId)!;
         const x = 9 + point.depth * depthStep;
         return <div key={key} className="inu-timeline-row" style={{ paddingInlineStart: x - 8, marginTop: point.gap }}>
-          <button type="button" className="inu-timeline-point" aria-pressed={selected} data-main={onMain} data-end={point.end}
-            disabled={saving} aria-label={`${room.title || '채팅방'} · ${point.turn === null ? '시작' : `${point.turn}턴`}${point.note ? ` · ${point.note}` : ''}`}
-            onClick={() => toggle({ kind: 'point', id: point.roomId, turn: point.turn })}>
-            <span className="inu-timeline-dot" aria-hidden="true" data-timeline-dot={key} data-timeline-x={x} />
-            <span><b>{point.turn === null ? '시작' : `${point.turn}턴`}</b>{point.note && <span className="inu-timeline-note"> · {point.note}</span>}</span>
-          </button>
+          {renderPoint(point, true)}
         </div>;
       })}
     </div>}

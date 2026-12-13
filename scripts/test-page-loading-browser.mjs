@@ -667,6 +667,17 @@ try {
         const searchRequest = requests.findLast(r => r.path === 'works' && new URLSearchParams(r.search).has('title'));
         assert(!new URLSearchParams(searchRequest.search).has('or'), 'actual admin drawer must include unlisted titles');
         console.log(JSON.stringify({ multilingualAdminSearch: true }));
+        await page.goto(origin + '/settings');
+        await page.getByRole('button', { name: /^중앙형/ }).click();
+        await page.reload();
+        assert.equal(await page.getByRole('button', { name: /^중앙형/ }).getAttribute('aria-pressed'), 'true');
+        await page.goto(origin + '/chat/' + sessionId);
+        await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
+        const centered = page.locator('.inu-timeline-graph[data-layout="center"]');
+        await centered.getByText('Shared branch memo', { exact: false }).waitFor();
+        await centered.getByRole('button', { name: 'Timeline branch 시간선', exact: true }).waitFor();
+        assert.equal(await centered.locator('.inu-timeline-center-row').count() > 0, true);
+        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true }));
     }
     await context.close();
     if (!baseline) {
