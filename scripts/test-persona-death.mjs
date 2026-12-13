@@ -365,7 +365,7 @@ try {
   const advancedTree = buildTimeline(advanced);
   const newEnd = advancedTree.points.find(point => point.roomId === timelineNestedId && point.end);
   const note = advancedTree.points.find(point => point.roomId === timelineNestedId && point.note && !point.end);
-  const { rows, gaps } = timelineRows(advancedTree.points);
+  const { rows, gaps } = timelineRows(advancedTree.points, advancedTree.parents);
   const endRow = rows.findIndex(row => row.includes(newEnd));
   assert.ok(note && endRow > rows.findIndex(row => row.includes(note)) && gaps[endRow] > 0,
     'growing a branch extends the visible time between its last note and its endpoint');

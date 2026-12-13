@@ -91,6 +91,7 @@ const modelPayloads = [];
 let branchCalls = 0, failBranchReply = false, branchResult = null, branchDelay = 0;
 const timelineNotes = [];
 const timelineBranch = '30000000-0000-0000-0000-000000000002';
+const timelineLeftBranch = '30000000-0000-0000-0000-000000000004';
 let timelineHasBranch = true;
 let timelineBranchTurn = 70;
 messages = messages.map(message => ({ ...message, content_version: 0 }));
@@ -143,9 +144,17 @@ async function setup(context) {
             group_id: timelineHasBranch ? '30000000-0000-0000-0000-000000000003' : null, main_id: sessionId,
             rooms: [
                 { id: sessionId, title: session.title, parent_session_id: null, fork_turn: null, last_turn: timelineHasBranch ? 70 : 54 },
-                ...(timelineHasBranch ? [{ id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 65, last_turn: timelineBranchTurn }] : []),
+                ...(timelineHasBranch ? [
+                    { id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 65, last_turn: timelineBranchTurn },
+                    { id: timelineLeftBranch, title: 'Timeline left branch', parent_session_id: sessionId, fork_turn: 68, last_turn: 68 },
+                ] : []),
             ],
-            notes: timelineHasBranch ? [{ session_id: timelineBranch, turn_index: 69, content: 'Shared branch memo' }, ...timelineNotes] : [],
+            notes: timelineHasBranch ? [
+                { session_id: timelineBranch, turn_index: 65, content: 'Right fork memo' },
+                { session_id: timelineBranch, turn_index: 69, content: 'Shared branch memo' },
+                { session_id: timelineLeftBranch, turn_index: 68, content: 'Left fork memo' },
+                ...timelineNotes,
+            ] : [],
         };
         else if (path === 'rpc/save_session_timeline_note') {
             const input = request.postDataJSON();
@@ -690,6 +699,21 @@ try {
         await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
         const centered = page.locator('.inu-timeline-graph[data-layout="center"]');
         await centered.getByText('Shared branch memo', { exact: false }).waitFor();
+        for (const [id, title, turn, side] of [
+            [timelineBranch, 'Timeline branch', 65, 'right'],
+            [timelineLeftBranch, 'Timeline left branch', 68, 'left'],
+        ]) {
+            const parent = await dot(sessionId, turn).boundingBox();
+            const branch = await dot(id, turn).boundingBox();
+            const target = centered.getByRole('button', { name: title + ' 시간선', exact: true });
+            const memo = centered.getByRole('button', { name: new RegExp(`^${title} · ${turn}턴 ·`) });
+            const text = await memo.boundingBox();
+            assert(branch.y > parent.y, 'the same-turn fork curves down from its parent');
+            assert((await target.getAttribute('d')).includes(' C'), 'the fork uses a curved segment');
+            assert(Math.abs(text.y + 17 - branch.y) < 1, 'the memo sits beside its own branch point');
+            assert(side === 'left' ? text.x + text.width < branch.x && branch.x < parent.x
+                : text.x > branch.x + branch.width && branch.x > parent.x, 'the memo sits on the same side as its branch');
+        }
         const centeredLine = centered.getByRole('button', { name: 'Timeline branch 시간선', exact: true });
         await centeredLine.waitFor();
         const hit = await centeredLine.evaluate(path => {
@@ -731,7 +755,7 @@ try {
             });
             assert(markers.gap >= 48 && markers.aligned && markers.sameSize && markers.sameColor, JSON.stringify({ layout, markers }));
         }
-        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true, timelineFollowsTurnOrder: true }));
+        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true, timelineFollowsTurnOrder: true, centeredForksCurveBesideMemos: true }));
     }
     await context.close();
     if (!baseline) {

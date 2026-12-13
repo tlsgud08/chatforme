@@ -27,11 +27,13 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
   const data = query.data;
   const model = useMemo(() => data ? buildTimeline(data) : null, [data]);
   const layout = useSyncExternalStore(subscribeInterfaceDesign, loadTimelineLayout, () => 'side' as const);
-  const rows = useMemo(() => model ? timelineRows(model.points) : null, [model]);
   const lanes = useMemo(() => {
     if (!model) return null;
     return layout === 'center' ? centerTimeline(model.points, model.parents) : sideTimeline(model.points, model.parents);
   }, [layout, model]);
+  const rows = useMemo(() => model && lanes
+    ? timelineRows(model.points, model.parents, layout === 'center' ? lanes.lanes : undefined)
+    : null, [lanes, layout, model]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<{ id: string; turn: string; note: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -63,7 +65,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     observer.observe(element);
     for (const row of element.querySelectorAll('.inu-timeline-point')) observer.observe(row);
     return () => observer.disconnect();
-  }, [lanes]);
+  }, [rows]);
 
   const currentRoom = data?.rooms.find(room => room.id === sessionId);
   const selectedRoom = data?.rooms.find(room => room.id === selection?.id);
@@ -123,7 +125,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
       ? coordinates[timelinePointKey(parent.id, parent.turn)]
       : { x: first.x, y: room.last_turn === null ? first.y : Math.max(6, first.y - (singleTimeline ? 54 : 19)) };
     if (!start) return null;
-    const bend = Math.max(0, Math.min(16, first.y - start.y, end.y - start.y));
+    const bend = Math.max(0, Math.min(16, end.y - start.y));
     const joint = start.x === first.x ? `M${first.x} ${start.y}` :
       `M${start.x} ${start.y} C${start.x} ${start.y + bend * .72} ${first.x} ${start.y + bend * .25} ${first.x} ${start.y + bend}`;
     const earlier = first.y < start.y + bend ? ` M${first.x} ${first.y} V${start.y + bend}` : '';
@@ -177,30 +179,27 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     {query.isError && !data && <button type="button" className="inu-button" onClick={() => void query.refetch()}>시간선 다시 불러오기</button>}
     {data && rows && lanes && <div className="inu-timeline-graph" data-layout={layout} data-single-timeline={singleTimeline} ref={graph}>
       <svg className="inu-timeline-paths" width="100%" height="100%" aria-label="채팅방 시간선 경로">
-        {layout === 'center' && rows.rows.map(row => {
-          const ends = row.filter(point => point.end).map(point => coordinates[timelinePointKey(point.roomId, point.turn)]).filter(Boolean);
-          return ends.length > 1 ? <path key={row[0].turn ?? 'empty'} className="inu-timeline-align"
-            d={`M${Math.min(...ends.map(point => point.x))} ${ends[0].y} H${Math.max(...ends.map(point => point.x))}`} /> : null;
-        })}
         {data.rooms.map(renderRoute)}
       </svg>
       {rows.rows.map((row, index) => {
-        const key = row[0].turn ?? 'empty';
+        const key = timelinePointKey(row[0].roomId, row[0].turn);
         const marginTop = rows.gaps[index];
-        const lane = (point: TimelinePoint) => lanes.lanes.get(point.roomId) ?? 0;
-        if (layout === 'center') return <div className="inu-timeline-center-row" key={key} style={{ marginTop }}>
-          <div className="inu-timeline-side-labels" data-side="left">
-            {row.filter(point => lane(point) < 0).map(renderPoint)}
-          </div>
-          <div className="inu-timeline-center-rail">
-            {row.map(point => renderDot(point, `calc(50% + ${lane(point) * 38 / lanes.laneCount}px)`))}
-          </div>
-          <div className="inu-timeline-side-labels">
-            {row.filter(point => lane(point) >= 0).map(renderPoint)}
-          </div>
-        </div>;
-        const step = Math.min(17, 84 / lanes.laneCount);
-        const x = (point: TimelinePoint) => 9 + lane(point) * step;
+        const step = Math.min(17, (layout === 'center' ? 52 : 84) / lanes.laneCount);
+        const offset = (point: TimelinePoint) => (lanes.lanes.get(point.roomId) ?? 0) * step;
+        if (layout === 'center') {
+          const left = row.filter(point => offset(point) < 0);
+          const right = row.filter(point => offset(point) >= 0);
+          return <div className="inu-timeline-row inu-timeline-center-row" key={key} style={{ marginTop }}>
+            <div className="inu-timeline-side-labels" data-side="left" style={{ paddingInlineEnd: 8 - Math.min(0, ...left.map(offset)) }}>
+              {left.map(renderPoint)}
+            </div>
+            <div className="inu-timeline-side-labels" style={{ paddingInlineStart: 8 + Math.max(0, ...right.map(offset)) }}>
+              {right.map(renderPoint)}
+            </div>
+            {row.map(point => renderDot(point, `calc(50% + ${offset(point)}px)`))}
+          </div>;
+        }
+        const x = (point: TimelinePoint) => 9 + offset(point);
         return <div key={key} className="inu-timeline-row" style={{ paddingInlineStart: Math.max(...row.map(x)) - 8, marginTop }}>
           {row.map(renderPoint)}
           {row.map(point => renderDot(point, x(point)))}

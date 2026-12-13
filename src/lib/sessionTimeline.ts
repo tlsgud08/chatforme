@@ -25,14 +25,29 @@ type TimelineParents = Map<string, { id: string; turn: number }>;
 
 export const timelinePointKey = (roomId: string, turn: number | null) => `${roomId}:${turn ?? 'empty'}`;
 
-export function timelineRows(points: TimelinePoint[]) {
+export function timelineRows(points: TimelinePoint[], parents: TimelineParents, centerLanes?: Map<string, number>) {
   const turns = new Map<number | null, TimelinePoint[]>();
   for (const point of points) {
     const row = turns.get(point.turn) ?? [];
     row.push(point);
     turns.set(point.turn, row);
   }
-  const rows = [...turns.values()].sort((a, b) => (a[0].turn ?? -1) - (b[0].turn ?? -1));
+  const rows = [...turns.entries()]
+    .sort(([a], [b]) => (a ?? -1) - (b ?? -1))
+    .flatMap(([turn, pointsAtTurn]) => {
+      const subrows: TimelinePoint[][] = [];
+      const rowByRoom = new Map<string, number>();
+      const labelOnLeft = (point: TimelinePoint) => (centerLanes?.get(point.roomId) ?? 0) < 0;
+      for (const point of pointsAtTurn) {
+        const parent = parents.get(point.roomId);
+        const forkRow = parent?.turn === turn ? rowByRoom.get(parent.id) : undefined;
+        let row = forkRow === undefined ? 0 : forkRow + 1;
+        while (centerLanes && subrows[row]?.some(existing => labelOnLeft(existing) === labelOnLeft(point))) row++;
+        (subrows[row] ??= []).push(point);
+        rowByRoom.set(point.roomId, row);
+      }
+      return subrows;
+    });
   const gaps = rows.map((row, index) => {
     const distance = index ? (row[0].turn ?? 0) - (rows[index - 1][0].turn ?? 0) : 0;
     return 16 * distance / (24 + distance);
