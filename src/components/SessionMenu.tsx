@@ -25,6 +25,7 @@ import SessionWorkCombinationSettings from './SessionWorkCombinationSettings';
 import SessionThemeSettings from './SessionThemeSettings';
 import Toggle from './Toggle';
 import SessionInformationSettings from './SessionInformationSettings';
+import SessionTimeline from './SessionTimeline';
 import SemiSessionSettings from './SemiSessionSettings';
 import PersonaDeathSettings from './PersonaDeathSettings';
 import SummaryNoteStats from './SummaryNoteStats';
@@ -82,6 +83,7 @@ interface Props {
   sending: boolean;
   onWorkCombinationSavingChange: (saving: boolean) => boolean;
   onPublishSemiSummary?: (linkId: string) => Promise<boolean>;
+  onTimelineNavigate?: (sessionId: string, turn?: number, groupId?: string | null) => void;
 }
 
 export default function SessionMenu({
@@ -92,7 +94,7 @@ export default function SessionMenu({
   showOffMode, onShowOffModeToggle,
   sessionModel, onModelChange, sessionReasoning, onReasoningChange,
   errorLog, onClearErrors, onExportConversation, exportingConversation,
-  onGenerateSummary, onMergeSummaries, summaryGenerating, summarySaving = false, summaryContent = '', onStopSummary, onSummaryDraftChange, onRetrySummarySave, storyNotes, onStoryNotesChange, sessionTurnCount, sending, onWorkCombinationSavingChange, onPublishSemiSummary,
+  onGenerateSummary, onMergeSummaries, summaryGenerating, summarySaving = false, summaryContent = '', onStopSummary, onSummaryDraftChange, onRetrySummarySave, storyNotes, onStoryNotesChange, sessionTurnCount, sending, onWorkCombinationSavingChange, onPublishSemiSummary, onTimelineNavigate,
 }: Props) {
   const { user, isAdmin } = useAuth();
   const [sceneShareOpen, setSceneShareOpen] = useState(false);
@@ -409,6 +411,7 @@ export default function SessionMenu({
     </nav>
     <main className="inu-main-scroll" ref={scrollRef}>
       <div className="inu-content" id="session-panel-chat" role="tabpanel" aria-labelledby="session-tab-chat" hidden={activeTab !== 'chat'}>
+        {activeTab === 'chat' && canShareScene && onTimelineNavigate && <SessionTimeline key={session.id} sessionId={session.id} onNavigate={onTimelineNavigate} />}
         <section className="inu-section">
           <h3><InterfaceIcon name="my" />페르소나</h3>
           <select aria-label="페르소나 선택" value={session.persona_id ?? ''} disabled={sending || personaSaving} onChange={event => void selectPersona(availablePersonas.find(item => item.id === event.target.value) ?? (currentPersona?.id === event.target.value ? currentPersona : null))}>
