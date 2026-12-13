@@ -55,5 +55,11 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.session-menu .inu-timeline-label-leader {
+  position: absolute;
+  top: 22px;
+  border-top: 1px dotted var(--inu-muted);
+  opacity: .6;
+}
 .session-menu .inu-timeline-side-labels .inu-timeline-point { padding-inline: 4px; }
 .session-menu .inu-timeline-side-labels[data-side=left] .inu-timeline-point { justify-content: flex-end; text-align: right; }

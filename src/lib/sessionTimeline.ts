@@ -34,7 +34,7 @@ export interface TimelineRoute {
 
 export const timelinePointKey = (roomId: string, turn: number | null) => `${roomId}:${turn ?? 'empty'}`;
 
-export function timelineRows(routes: TimelineRoute[], centerLanes?: Map<TimelinePoint, number>) {
+export function timelineRows(routes: TimelineRoute[], centered = false) {
   const turns = new Map<number | null, Array<{ point: TimelinePoint; anchor?: TimelineAnchor }>>();
   for (const { points, anchor } of routes) {
     for (const point of points) {
@@ -48,11 +48,10 @@ export function timelineRows(routes: TimelineRoute[], centerLanes?: Map<Timeline
     .flatMap(([turn, pointsAtTurn]) => {
       const subrows: TimelinePoint[][] = [];
       const rowByRoom = new Map<string, number>();
-      const labelOnLeft = (point: TimelinePoint) => (centerLanes?.get(point) ?? 0) < 0;
       for (const { point, anchor } of pointsAtTurn) {
         const forkRow = anchor?.turn === turn ? rowByRoom.get(anchor.id) : undefined;
         let row = forkRow === undefined ? 0 : forkRow + 1;
-        while (centerLanes && subrows[row]?.some(existing => labelOnLeft(existing) === labelOnLeft(point))) row++;
+        while (centered && subrows[row]?.length === 2) row++;
         (subrows[row] ??= []).push(point);
         rowByRoom.set(point.roomId, row);
       }
@@ -63,6 +62,74 @@ export function timelineRows(routes: TimelineRoute[], centerLanes?: Map<Timeline
     return 16 * distance / (24 + distance);
   });
   return { rows, gaps };
+}
+
+function estimatedLabelLines(point: TimelinePoint, width: number) {
+  const turn = point.turn === null ? '시작' : `${point.turn}턴`;
+  const text = point.note ? `${turn} · ${point.note}` : turn;
+  return text.split('\n').reduce((total, line) => {
+    const lineWidth = [...line].reduce((sum, character) => sum + (/[^\x00-\x7F]/.test(character) ? 13 : 7), 0);
+    return total + Math.max(1, Math.ceil(lineWidth / Math.max(36, width)));
+  }, 0);
+}
+
+export function centerTimelineLabels(
+  routes: TimelineRoute[], rows: TimelinePoint[][], offsets: Map<TimelinePoint, number>, width: number,
+) {
+  const clearance = 8;
+  const spans = routes.map(({ points, anchor }) => {
+    const first = points[0].turn ?? -1;
+    const last = points[points.length - 1].turn ?? -1;
+    return {
+      start: Math.min(first, anchor?.turn ?? first),
+      end: Math.max(last, anchor?.turn ?? last),
+      offset: offsets.get(points[0]) ?? 0,
+    };
+  }).sort((a, b) => a.start - b.start);
+  let active: typeof spans = [];
+  let next = 0;
+  let leftLoad = 0;
+  let rightLoad = 0;
+
+  return rows.map(row => {
+    const turn = row[0].turn ?? -1;
+    while (next < spans.length && spans[next].start <= turn) active.push(spans[next++]);
+    active = active.filter(span => span.end >= turn);
+    let leftEdge = 0;
+    let rightEdge = 0;
+    for (const { offset } of active) {
+      leftEdge = Math.min(leftEdge, offset);
+      rightEdge = Math.max(rightEdge, offset);
+    }
+    const leftGutter = clearance - leftEdge;
+    const rightGutter = clearance + rightEdge;
+    leftLoad *= .6;
+    rightLoad *= .6;
+    function candidate(point: TimelinePoint | undefined, left: boolean) {
+      if (!point) return { cost: 0, lines: 0 };
+      const offset = offsets.get(point) ?? 0;
+      const gutter = left ? leftGutter : rightGutter;
+      const lines = estimatedLabelLines(point, width / 2 - gutter - 8);
+      const load = left ? leftLoad : rightLoad;
+      const distance = gutter + (left ? offset : -offset);
+      const switchesSide = left ? offset > 0 : offset < 0;
+      return { cost: lines * 4 + load + distance / 48 + (switchesSide ? .65 : 0), lines };
+    }
+    const [first, second] = row;
+    const firstLeft = candidate(first, true);
+    const firstRight = candidate(first, false);
+    const secondLeft = candidate(second, true);
+    const secondRight = candidate(second, false);
+    const firstOnLeft = firstLeft.cost + secondRight.cost < firstRight.cost + secondLeft.cost;
+    leftLoad += (firstOnLeft ? firstLeft : secondLeft).lines;
+    rightLoad += (firstOnLeft ? secondRight : firstRight).lines;
+    return {
+      left: firstOnLeft ? first : second,
+      right: firstOnLeft ? second : first,
+      leftGutter,
+      rightGutter,
+    };
+  });
 }
 
 export function timelineLanes(routes: TimelineRoute[], centered: boolean) {
