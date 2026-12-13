@@ -115,6 +115,10 @@ try {
     .find(filename => filename.endsWith('_allow_session_timeline_note_deletion.sql'));
   assert.ok(noteDeletionMigration);
   await db.exec(migration(noteDeletionMigration));
+  const branchTitleMigration = readdirSync(new URL('../supabase/migrations/', import.meta.url))
+    .find(filename => filename.endsWith('_branch_session_with_title.sql'));
+  assert.ok(branchTitleMigration);
+  await db.exec(migration(branchTitleMigration));
   const [noteDeletionPrivileges] = await query(`select
     has_function_privilege('anon', 'public.delete_session_timeline_note(uuid,integer,text)', 'EXECUTE') as execute,
     has_table_privilege('anon', 'public.session_timeline_notes', 'DELETE') as delete`);
@@ -153,12 +157,16 @@ try {
   assert.equal(current.personaArchives.archives[2].status_turn, 1);
   assert.notEqual(current.contextHash, claimContext.contextHash);
 
-  assert.equal(await rpc('branch_session_at_message', [room, message, earlyFork, 0]), earlyFork);
+  assert.equal(await rpc('branch_session_at_message', [room, message, earlyFork, 0, '  \t  ']), earlyFork);
+  const [sourceTitle] = await query('select title from sessions where id=$1', [room]);
+  assert.deepEqual(await query('select title from sessions where id=$1', [earlyFork]), [{ title: sourceTitle.title + ' (분기)' }]);
   const early = await rpc('session_persona_archive_context', [earlyFork]);
   assert.equal(early.persona.id, third);
   assert.deepEqual(early.archives.map(a => a.persona_id), [first, second], 'a later archive does not change an earlier scene');
-  assert.equal(await rpc('branch_session_at_message', [room, nextAnswer, fullFork, 0]), fullFork);
-  assert.equal(await rpc('branch_session_at_message', [room, nextAnswer, fullFork, 0]), fullFork);
+  assert.equal(await rpc('branch_session_at_message', [room, nextAnswer, fullFork, 0, '  새 시간선  ']), fullFork);
+  assert.equal(await rpc('branch_session_at_message', [room, nextAnswer, fullFork, 0, '재시도 제목']), fullFork);
+  assert.deepEqual(await query('select title from sessions where id=$1', [fullFork]), [{ title: '새 시간선' }]);
+  assert.deepEqual(await query('select title from sessions where id=$1', [room]), [sourceTitle]);
   const fork = await rpc('session_persona_archive_context', [fullFork, true]);
   assert.deepEqual(fork.archives, current.personaArchives.archives, 'the fork retains both kinds of archives, snapshots, image and voice');
   const [ref] = await query('select status_message_id from session_persona_deaths where session_id=$1 and persona_id=$2', [fullFork, third]);

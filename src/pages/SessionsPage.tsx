@@ -250,12 +250,12 @@ export default function SessionsPage() {
       const { error } = origins.length > 0
         ? await supabase.rpc('group_session_branches_with_origins', { session_ids: sessionIds, origins })
         : await supabase.rpc('group_session_branches', { session_ids: sessionIds });
-      if (error) { showToast('분기로 묶지 못했습니다: ' + error.message); return; }
+      if (error) { showToast('시간선으로 묶지 못했습니다: ' + error.message); return; }
       await queryClient.invalidateQueries({ queryKey: ['sessions', user?.id] });
       await queryClient.invalidateQueries({ queryKey: ['session-timeline'] });
       cancelSelect();
       showToast(origins.length > 0 ? `채팅방을 묶고 ${origins.length}개의 분기점을 연결했습니다.`
-        : '선택한 채팅방을 분기로 묶었습니다.');
+        : '선택한 채팅방을 시간선으로 묶었습니다.');
     } finally { setActionBusy(false); }
   }
 
@@ -267,9 +267,9 @@ export default function SessionsPage() {
       const { error } = await supabase.rpc('mutate_session_branch_group', {
         target_group: currentBranchId, target_session: sessionId, operation,
       });
-      if (error) { showToast('분기 목록을 변경하지 못했습니다: ' + error.message); return; }
+      if (error) { showToast('시간선 목록을 변경하지 못했습니다: ' + error.message); return; }
       await queryClient.invalidateQueries({ queryKey: ['sessions', user?.id] });
-      showToast(operation === 'promote' ? '메인 채팅방으로 지정했습니다.' : '분기에서 제외했습니다.');
+      showToast(operation === 'promote' ? '메인 채팅방으로 지정했습니다.' : '시간선에서 제외했습니다.');
     } finally { setActionBusy(false); }
   }
 
@@ -354,7 +354,7 @@ export default function SessionsPage() {
             {!target.multichat && <button type="button" onClick={() => { setMenuId(null); const session = list.find(item => item.id === target.id); if (session) void toggleBookmark(session); }} className="w-full px-4 py-3 text-left text-sm text-slate-200 active:bg-surface2">{list.find(item => item.id === target.id)?.is_archived ? '북마크 해제' : '북마크'}</button>}
             {branchMember && <>
               <button type="button" disabled={actionBusy} onClick={() => void changeBranchMembership(target.id, 'promote')} className="w-full px-4 py-3 text-left text-sm text-slate-200 active:bg-surface2">메인으로 지정</button>
-              <button type="button" disabled={actionBusy} onClick={() => void changeBranchMembership(target.id, 'exclude')} className="w-full px-4 py-3 text-left text-sm text-slate-200 active:bg-surface2">분기에서 제외</button>
+              <button type="button" disabled={actionBusy} onClick={() => void changeBranchMembership(target.id, 'exclude')} className="w-full px-4 py-3 text-left text-sm text-slate-200 active:bg-surface2">시간선 제외</button>
             </>}
             {canDelete && <button type="button" onClick={() => { setMenuId(null); if (target.multichat) void deleteMultichat(target); else setDeleteTarget(target); }} className="w-full px-4 py-3 text-left text-sm text-red-400 active:bg-surface2">삭제</button>}
           </div>
@@ -451,7 +451,7 @@ export default function SessionsPage() {
             </button>
           )}
           <button type="button" disabled={selected.size === 0 || actionBusy || bookmarkBusy} onClick={() => setFolderTargets([...selected])} className="rounded-lg bg-surface px-3 py-1.5 text-sm text-slate-300 disabled:opacity-40">폴더에 추가</button>
-          {canGroupBranches && <button type="button" disabled={selected.size < 2 || actionBusy || bookmarkBusy} onClick={groupSelectedBranches} className="rounded-lg bg-surface px-3 py-1.5 text-sm text-slate-300 disabled:opacity-40">분기로 묶기</button>}
+          {canGroupBranches && <button type="button" disabled={selected.size < 2 || actionBusy || bookmarkBusy} onClick={groupSelectedBranches} className="rounded-lg bg-surface px-3 py-1.5 text-sm text-slate-300 disabled:opacity-40">시간선 묶기</button>}
           <button disabled={actionBusy || bookmarkBusy} onClick={cancelSelect} className="text-sm text-slate-500">
             취소
           </button>

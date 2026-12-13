@@ -206,7 +206,9 @@ async function setup(context) {
         else if (path === 'rpc/create_session_with_start') { createCalls++; assert.equal(request.postDataJSON().target_config,'opening-config'); data = sessionId; }
         else if (path === 'rpc/branch_session_at_message') {
             branchCalls++;
-            branchResult = {...session,id:request.postDataJSON().branch_id,title:'Test room (분기)'};
+            const branch = request.postDataJSON();
+            const source = branch.target_session === branchResult?.id ? branchResult : session;
+            branchResult = {...session,id:branch.branch_id,title:branch.branch_title ?? source.title + ' (분기)'};
             data = branchResult.id;
             if (branchDelay) await new Promise(resolve=>setTimeout(resolve,branchDelay));
             if (failBranchReply) { failBranchReply=false; return route.abort('failed'); }
@@ -674,8 +676,8 @@ try {
         await branchEnd.waitFor({ timeout: 10000 });
         assert((await branchEnd.boundingBox()).y > (await mainEnd.boundingBox()).y, 'a longer branch extends past the main end in side layout');
         await branchEnd.click();
-        await timeline.getByRole('button', { name: '세션으로 이동', exact: true }).waitFor();
-        assert.equal(await timeline.getByRole('button', { name: '메시지로 이동', exact: true }).count(), 0);
+        await timeline.getByRole('button', { name: '시간선 이동', exact: true }).waitFor();
+        assert.equal(await timeline.getByRole('button', { name: '턴으로 이동', exact: true }).count(), 0);
         await branchEnd.click();
         assert.equal(await timeline.locator('.inu-timeline-detail').count(), 0);
         const branchLine = timeline.getByRole('button', { name: 'Timeline branch 시간선', exact: true });
@@ -702,7 +704,7 @@ try {
         assert.equal(await deleteMemo.count(), 0, 'an unsaved note has no delete action');
         await timeline.getByLabel('메모', { exact: true }).fill('Jump to turn one');
         await timeline.getByRole('button', { name: '메모 저장', exact: true }).click();
-        await timeline.getByRole('button', { name: '메시지로 이동', exact: true }).click();
+        await timeline.getByRole('button', { name: '턴으로 이동', exact: true }).click();
         await page.locator('.session-menu').waitFor({ state: 'hidden' });
         await page.waitForFunction(() => {
             const chat = document.querySelector('.chat-scroll'), turn = chat?.querySelector('[data-timeline-turn="1"]');
@@ -769,7 +771,7 @@ try {
         assert.equal(await centered.locator('.inu-timeline-center-row').count() > 0, true);
         assert((await branchEnd.boundingBox()).y > (await mainEnd.boundingBox()).y, 'a longer branch extends past the main end in center layout');
         await branchEnd.click();
-        await timeline.getByRole('button', { name: '세션으로 이동', exact: true }).click();
+        await timeline.getByRole('button', { name: '시간선 이동', exact: true }).click();
         await page.waitForURL(origin + '/chat/' + timelineBranch);
         assert.equal(await page.evaluate(() => history.state.usr.timelineTurn), undefined);
 
@@ -1011,18 +1013,29 @@ try {
         await branchPage.waitForFunction(()=>!!document.querySelector('button[aria-label="메시지 전송"],button[aria-label="계속"]')&&!document.querySelector('button[aria-label="메시지 전송"],button[aria-label="계속"]').disabled);
         failBranchReply=true;
         const beforeBranchRequests=requests.length, modelsBeforeBranch=modelRequests;
-        await branchPage.locator('.chat-message').last().getByRole('button',{name:'여기서 분기',exact:true}).click();
-        await branchPage.getByRole('dialog').getByRole('button',{name:'분기',exact:true}).click();
+        const branchButton = branchPage.locator('.chat-message').last().getByRole('button',{name:'여기서 분기',exact:true});
+        const branchDialog = branchPage.getByRole('dialog', { name: '새 시간선 분기', exact: true });
+        const branchTitleInput = branchDialog.getByRole('textbox', { name: '새 시간선 이름', exact: true });
+        await branchButton.click();
+        await branchDialog.getByRole('button', { name: '취소', exact: true }).click();
+        assert.equal(branchCalls, 0);
+        await branchButton.click();
+        assert.equal(await branchTitleInput.getAttribute('type'), 'text', 'a branch name uses a single-line field');
+        await branchTitleInput.fill('  새 시간선 제목  ');
+        await branchDialog.getByRole('button',{name:'분기',exact:true}).click();
         await branchPage.waitForURL(url=>url.pathname==='/chat/'+branchResult?.id);
         await branchPage.locator('.chat-scroll').waitFor();
         assert.equal(branchCalls,1,'lost branch acknowledgement must recover the saved room without another copy');
+        await branchPage.locator('.chat-header').getByText('새 시간선 제목', { exact: true }).waitFor();
         assert.equal(modelRequests,modelsBeforeBranch);
         assert(!requests.slice(beforeBranchRequests).some(r=>['sessions','messages','summary_versions','story_notes'].includes(r.path)&&r.method==='POST'),'branch children must only be copied inside the transaction');
         branchDelay=1500;
         const callsBeforeLeaving=branchCalls;
-        await branchPage.locator('.chat-message').last().getByRole('button',{name:'여기서 분기',exact:true}).click();
-        await branchPage.getByRole('dialog').getByRole('button',{name:'분기',exact:true}).click();
+        await branchButton.click();
+        await branchTitleInput.fill('   ');
+        await branchDialog.getByRole('button',{name:'분기',exact:true}).click();
         while(branchCalls===callsBeforeLeaving)await branchPage.waitForTimeout(10);
+        assert.equal(branchResult.title, '새 시간선 제목 (분기)');
         await branchPage.getByRole('link',{name:'작품',exact:true}).first().click();
         await branchPage.waitForTimeout(1700);
         assert.equal(new URL(branchPage.url()).pathname,'/works','a late branch reply must not pull the user back after navigation');
