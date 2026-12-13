@@ -68,6 +68,9 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
   const selectedPoint = selection?.kind === 'point'
     ? model?.points.find(point => point.roomId === selection.id && point.turn === selection.turn)
     : undefined;
+  const selectedTurn = selectedPoint?.turn;
+  const opensOtherSession = selectedPoint?.end && selectedRoom?.id !== sessionId;
+  const singleTimeline = data?.rooms.length === 1 && currentRoom?.last_turn != null;
 
   function toggle(next: Selection) {
     const same = selection?.id === next.id && selection.kind === next.kind
@@ -114,7 +117,9 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     const first = points.length ? position(points[0].turn) : undefined;
     if (!first || !end) return null;
     const parent = model?.parents.get(room.id);
-    const start = parent ? coordinates[timelinePointKey(parent.id, parent.turn)] : { x: first.x, y: Math.max(4, first.y - 19) };
+    const start = parent
+      ? coordinates[timelinePointKey(parent.id, parent.turn)]
+      : { x: first.x, y: room.last_turn === null ? first.y : Math.max(6, first.y - (singleTimeline ? 54 : 19)) };
     if (!start) return null;
     const bend = Math.max(0, Math.min(16, first.y - start.y, end.y - start.y));
     const joint = start.x === first.x ? `M${first.x} ${start.y}` :
@@ -128,6 +133,8 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     return <g key={room.id} className="inu-timeline-route" data-selected={selected}>
       <path className="inu-timeline-rail" d={rail} />
       {mainPoint && <path className="inu-timeline-main" d={`${joint} V${mainPoint.y}`} />}
+      {!parent && room.last_turn !== null && <circle className="inu-timeline-start" data-main={hasMain}
+        cx={start.x} cy={start.y} r={5} aria-hidden="true" />}
       <path className="inu-timeline-route-target" d={rail} role="button" tabIndex={0} aria-label={`${room.title || '채팅방'} 시간선`}
         aria-pressed={selected} onClick={activate} onKeyDown={event => {
           if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); }
@@ -157,7 +164,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     </div>
     {query.isPending && <p className="inu-help" role="status">시간선을 불러오는 중…</p>}
     {query.isError && !data && <button type="button" className="inu-button" onClick={() => void query.refetch()}>시간선 다시 불러오기</button>}
-    {data && model && <div className="inu-timeline-graph" data-layout={layout} ref={graph}>
+    {data && model && <div className="inu-timeline-graph" data-layout={layout} data-single-timeline={singleTimeline} ref={graph}>
       <svg className="inu-timeline-paths" width="100%" height="100%" aria-label="채팅방 시간선 경로">
         {centered?.rows.map(row => {
           const ends = row.filter(point => point.end).map(point => coordinates[timelinePointKey(point.roomId, point.turn)]).filter(Boolean);
@@ -195,11 +202,13 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     {selection && selectedRoom && (selection.kind === 'line' || selectedPoint) && <div className="inu-timeline-detail">
       <div><strong>{selectedRoom.title || '채팅방'}</strong>{selectedRoom.id === data?.main_id && <small> · 메인</small>}</div>
       <div className="inu-timeline-actions">
-        {selection.kind === 'point' && selection.turn !== null
-          ? <button type="button" className="inu-button" onClick={() => onNavigate(selectedRoom.id, selection.turn!, data?.group_id)}>메시지로 이동</button>
-          : selectedRoom.id !== sessionId && <button type="button" className="inu-button" onClick={() => onNavigate(selectedRoom.id, undefined, data?.group_id)}>채팅방 열기</button>}
-        {selection.kind === 'point' && selection.turn !== null
-          && <button type="button" className="inu-button" disabled={saving} onClick={() => openEditor(selectedRoom.id, selection.turn!)}>메모</button>}
+        {selectedTurn != null && !opensOtherSession
+          ? <button type="button" className="inu-button" onClick={() => onNavigate(selectedRoom.id, selectedTurn, data?.group_id)}>메시지로 이동</button>
+          : selectedRoom.id !== sessionId && <button type="button" className="inu-button" onClick={() => onNavigate(selectedRoom.id, undefined, data?.group_id)}>
+            {opensOtherSession ? '세션으로 이동' : '채팅방 열기'}
+          </button>}
+        {selectedTurn != null
+          && <button type="button" className="inu-button" disabled={saving} onClick={() => openEditor(selectedRoom.id, selectedTurn)}>메모</button>}
       </div>
     </div>}
     {editor && <form className="inu-timeline-detail" onSubmit={event => void saveNote(event)}>

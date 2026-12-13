@@ -91,6 +91,7 @@ const modelPayloads = [];
 let branchCalls = 0, failBranchReply = false, branchResult = null, branchDelay = 0;
 const timelineNotes = [];
 const timelineBranch = '30000000-0000-0000-0000-000000000002';
+let timelineHasBranch = true;
 messages = messages.map(message => ({ ...message, content_version: 0 }));
 const errors = [];
 async function setup(context) {
@@ -138,12 +139,12 @@ async function setup(context) {
             data = { messages:snapshot, hasOlder: false, oldestTurn: 1, totalUserTurns: snapshot.filter(m=>m.role==='user'&&!m.is_hidden&&m.is_active_variant).length };
         }
         else if (path === 'rpc/get_session_timeline') data = {
-            group_id: '30000000-0000-0000-0000-000000000003', main_id: sessionId,
+            group_id: timelineHasBranch ? '30000000-0000-0000-0000-000000000003' : null, main_id: sessionId,
             rooms: [
                 { id: sessionId, title: session.title, parent_session_id: null, fork_turn: null, last_turn: Math.max(...messages.map(message => message.turn_index)) },
-                { id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 2, last_turn: 4 },
+                ...(timelineHasBranch ? [{ id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 2, last_turn: 4 }] : []),
             ],
-            notes: [{ session_id: timelineBranch, turn_index: 3, content: 'Shared branch memo' }, ...timelineNotes],
+            notes: timelineHasBranch ? [{ session_id: timelineBranch, turn_index: 3, content: 'Shared branch memo' }, ...timelineNotes] : [],
         };
         else if (path === 'rpc/save_session_timeline_note') {
             const input = request.postDataJSON();
@@ -645,6 +646,12 @@ try {
         await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
         const timeline = page.locator('.inu-timeline');
         await timeline.getByText('Shared branch memo', { exact: false }).waitFor();
+        const branchEnd = timeline.getByRole('button', { name: 'Timeline branch · 4턴', exact: true });
+        await branchEnd.locator('.inu-timeline-dot').click();
+        await timeline.getByRole('button', { name: '세션으로 이동', exact: true }).waitFor();
+        assert.equal(await timeline.getByRole('button', { name: '메시지로 이동', exact: true }).count(), 0);
+        await branchEnd.locator('.inu-timeline-dot').click();
+        assert.equal(await timeline.locator('.inu-timeline-detail').count(), 0);
         const branchLine = timeline.getByRole('button', { name: 'Timeline branch 시간선', exact: true });
         await branchLine.focus();
         await branchLine.press('Enter');
@@ -688,7 +695,34 @@ try {
         await page.mouse.click(hit.x, hit.y);
         await timeline.locator('.inu-timeline-detail').getByText('Timeline branch', { exact: true }).waitFor();
         assert.equal(await centered.locator('.inu-timeline-center-row').count() > 0, true);
-        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true }));
+        await centered.locator('.inu-timeline-center-dot[data-end=true][data-main=false]').click();
+        await timeline.getByRole('button', { name: '세션으로 이동', exact: true }).click();
+        await page.waitForURL(origin + '/chat/' + timelineBranch);
+        assert.equal(await page.evaluate(() => history.state.usr.timelineTurn), undefined);
+
+        timelineHasBranch = false;
+        for (const layout of ['center', 'side']) {
+            if (layout === 'side') {
+                await page.goto(origin + '/settings');
+                await page.getByRole('button', { name: /^측면형/ }).click();
+            }
+            await page.goto(origin + '/chat/' + sessionId);
+            await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
+            const graph = timeline.locator(`.inu-timeline-graph[data-layout="${layout}"]`);
+            const markers = await graph.locator('.inu-timeline-start').evaluate(start => {
+                const end = start.closest('.inu-timeline-graph').querySelector('[data-timeline-dot]');
+                const first = start.getBoundingClientRect();
+                const last = end.getBoundingClientRect();
+                return {
+                    gap: last.top - first.top,
+                    aligned: Math.abs(last.left - first.left) < 1,
+                    sameSize: last.width === first.width,
+                    sameColor: getComputedStyle(start).fill === getComputedStyle(end).backgroundColor,
+                };
+            });
+            assert(markers.gap >= 48 && markers.aligned && markers.sameSize && markers.sameColor, JSON.stringify({ layout, markers }));
+        }
+        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true }));
     }
     await context.close();
     if (!baseline) {
