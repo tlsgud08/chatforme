@@ -89,9 +89,9 @@ let failRerollSummary = false, failRerollCommand = false;
 let failFinalCommits = 0, loseBeginReply = false;
 const modelPayloads = [];
 let branchCalls = 0, failBranchReply = false, branchResult = null, branchDelay = 0;
-const timelineNotes = [];
 const timelineBranch = '30000000-0000-0000-0000-000000000002';
 const timelineLeftBranch = '30000000-0000-0000-0000-000000000004';
+const timelineNotes = [{ session_id: timelineBranch, turn_index: 67, content: 'Branch note to delete' }];
 let timelineHasBranch = true;
 let timelineBranchTurn = 70;
 let timelineMainId = sessionId;
@@ -161,6 +161,13 @@ async function setup(context) {
             const input = request.postDataJSON();
             timelineNotes.push({ session_id: input.target_session, turn_index: input.target_turn, content: input.note_text });
             data = null;
+        }
+        else if (path === 'rpc/delete_session_timeline_note') {
+            const input = request.postDataJSON();
+            const index = timelineNotes.findIndex(note => note.session_id === input.target_session
+                && note.turn_index === input.target_turn && note.content === input.expected_note_text);
+            data = index >= 0;
+            if (data) timelineNotes.splice(index, 1);
         }
         else if (path === 'rpc/semi_session_context') data = null;
         else if (path === 'rpc/get_scene_share_theme') data = { id: null, variant: 'dark' };
@@ -676,8 +683,22 @@ try {
         await timeline.locator('.inu-timeline-detail').getByText('Timeline branch', { exact: true }).waitFor();
         await branchLine.press('Enter');
         assert.equal(await timeline.locator('.inu-timeline-detail').count(), 0);
+        const noteToDelete = timeline.getByRole('button', { name: 'Timeline branch · 67턴 · Branch note to delete' });
+        await noteToDelete.click();
+        await timeline.getByRole('button', { name: '메모', exact: true }).click();
+        const deleteMemo = timeline.getByRole('button', { name: '메모 삭제', exact: true });
+        const deleteConfirm = page.getByRole('dialog', { name: '턴 메모를 삭제할까요?', exact: true });
+        await deleteMemo.click();
+        await deleteConfirm.getByRole('button', { name: '취소', exact: true }).click();
+        assert.equal(await requests.filter(request => request.path === 'rpc/delete_session_timeline_note').length, 0);
+        await noteToDelete.waitFor();
+        await deleteMemo.click();
+        await deleteConfirm.getByRole('button', { name: '삭제', exact: true }).click();
+        await noteToDelete.waitFor({ state: 'hidden' });
+        await timeline.getByText('Shared branch memo', { exact: false }).waitFor();
         await timeline.getByRole('button', { name: '턴 메모', exact: true }).click();
         await timeline.getByLabel('턴', { exact: true }).fill('1');
+        assert.equal(await deleteMemo.count(), 0, 'an unsaved note has no delete action');
         await timeline.getByLabel('메모', { exact: true }).fill('Jump to turn one');
         await timeline.getByRole('button', { name: '메모 저장', exact: true }).click();
         await timeline.getByRole('button', { name: '메시지로 이동', exact: true }).click();
@@ -778,7 +799,7 @@ try {
             });
             assert(markers.gap >= 48 && markers.aligned && markers.sameSize && markers.sameColor, JSON.stringify({ layout, markers }));
         }
-        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true, timelineFollowsTurnOrder: true, centeredForksCurveBesideMemos: true, promotedMainStaysStraight: true }));
+        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true, timelineFollowsTurnOrder: true, centeredForksCurveBesideMemos: true, promotedMainStaysStraight: true, savedBranchNoteDeletion: true }));
     }
     await context.close();
     if (!baseline) {
