@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import { buildTimeline, centerTimeline, sideTimeline, timelinePointKey, timelineRows, type SessionTimelineData, type TimelinePoint } from '@/lib/sessionTimeline';
+import { buildTimeline, timelineLanes, timelinePointKey, timelineRows, type SessionTimelineData, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
 import { loadTimelineLayout, subscribeInterfaceDesign } from '@/lib/interfacePreference';
 import './SessionTimeline.css';
 
@@ -27,12 +27,9 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
   const data = query.data;
   const model = useMemo(() => data ? buildTimeline(data) : null, [data]);
   const layout = useSyncExternalStore(subscribeInterfaceDesign, loadTimelineLayout, () => 'side' as const);
-  const lanes = useMemo(() => {
-    if (!model) return null;
-    return layout === 'center' ? centerTimeline(model.points, model.parents) : sideTimeline(model.points, model.parents);
-  }, [layout, model]);
+  const lanes = useMemo(() => model ? timelineLanes(model.routes, layout === 'center') : null, [layout, model]);
   const rows = useMemo(() => model && lanes
-    ? timelineRows(model.points, model.parents, layout === 'center' ? lanes.lanes : undefined)
+    ? timelineRows(model.routes, layout === 'center' ? lanes.lanes : undefined)
     : null, [lanes, layout, model]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<{ id: string; turn: string; note: string } | null>(null);
@@ -114,32 +111,29 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     }
   }
 
-  function renderRoute(room: SessionTimelineData['rooms'][number]) {
-    const points = model?.points.filter(point => point.roomId === room.id) ?? [];
-    const position = (turn: number | null) => coordinates[timelinePointKey(room.id, turn)];
-    const end = position(room.last_turn);
-    const first = points.length ? position(points[0].turn) : undefined;
+  function renderRoute({ roomId, points, anchor, main, continuation }: TimelineRoute) {
+    const room = data?.rooms.find(item => item.id === roomId);
+    const key = timelinePointKey(roomId, points[0].turn);
+    const first = coordinates[key];
+    const end = coordinates[timelinePointKey(roomId, points[points.length - 1].turn)];
     if (!first || !end) return null;
-    const parent = model?.parents.get(room.id);
-    const start = parent
-      ? coordinates[timelinePointKey(parent.id, parent.turn)]
-      : { x: first.x, y: room.last_turn === null ? first.y : Math.max(6, first.y - (singleTimeline ? 54 : 19)) };
+    const start = anchor
+      ? coordinates[timelinePointKey(anchor.id, anchor.turn)]
+      : { x: first.x, y: points[0].turn === null ? first.y : Math.max(6, first.y - (singleTimeline ? 54 : 19)) };
     if (!start) return null;
     const bend = Math.max(0, Math.min(16, end.y - start.y));
     const joint = start.x === first.x ? `M${first.x} ${start.y}` :
       `M${start.x} ${start.y} C${start.x} ${start.y + bend * .72} ${first.x} ${start.y + bend * .25} ${first.x} ${start.y + bend}`;
-    const earlier = first.y < start.y + bend ? ` M${first.x} ${first.y} V${start.y + bend}` : '';
+    const earlier = !main && first.y < start.y + bend ? ` M${first.x} ${first.y} V${start.y + bend}` : '';
     const rail = `${joint} V${end.y}${earlier}`;
-    const hasMain = model?.mainThrough.has(room.id) ?? false;
-    const mainPoint = hasMain ? position(model?.mainThrough.get(room.id) ?? null) : undefined;
-    const selected = selection?.kind === 'line' && selection.id === room.id;
-    const activate = () => toggle({ kind: 'line', id: room.id });
-    return <g key={room.id} className="inu-timeline-route" data-selected={selected}>
-      <path className="inu-timeline-rail" d={rail} />
-      {mainPoint && <path className="inu-timeline-main" d={`${joint} V${mainPoint.y}`} />}
-      {!parent && room.last_turn !== null && <circle className="inu-timeline-start" data-main={hasMain}
+    const selected = selection?.kind === 'line' && selection.id === roomId;
+    const activate = () => toggle({ kind: 'line', id: roomId });
+    return <g key={key} className="inu-timeline-route" data-selected={selected}>
+      <path className={main ? 'inu-timeline-main' : 'inu-timeline-rail'} d={rail} />
+      {!anchor && points[0].turn !== null && <circle className="inu-timeline-start" data-main={main}
         cx={start.x} cy={start.y} r={5} aria-hidden="true" />}
-      <path className="inu-timeline-route-target" d={rail} role="button" tabIndex={0} aria-label={`${room.title || '채팅방'} 시간선`}
+      <path className="inu-timeline-route-target" d={rail} role="button" tabIndex={0}
+        aria-label={`${room?.title || '채팅방'} ${continuation ? '분기 이후 시간선' : '시간선'}`}
         aria-pressed={selected} onClick={activate} onKeyDown={event => {
           if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); }
         }} />
@@ -179,13 +173,13 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     {query.isError && !data && <button type="button" className="inu-button" onClick={() => void query.refetch()}>시간선 다시 불러오기</button>}
     {data && rows && lanes && <div className="inu-timeline-graph" data-layout={layout} data-single-timeline={singleTimeline} ref={graph}>
       <svg className="inu-timeline-paths" width="100%" height="100%" aria-label="채팅방 시간선 경로">
-        {data.rooms.map(renderRoute)}
+        {model?.routes.map(renderRoute)}
       </svg>
       {rows.rows.map((row, index) => {
         const key = timelinePointKey(row[0].roomId, row[0].turn);
         const marginTop = rows.gaps[index];
         const step = Math.min(17, (layout === 'center' ? 52 : 84) / lanes.laneCount);
-        const offset = (point: TimelinePoint) => (lanes.lanes.get(point.roomId) ?? 0) * step;
+        const offset = (point: TimelinePoint) => (lanes.lanes.get(point) ?? 0) * step;
         if (layout === 'center') {
           const left = row.filter(point => offset(point) < 0);
           const right = row.filter(point => offset(point) >= 0);

@@ -21,26 +21,36 @@ export interface TimelinePoint {
   note?: string;
 }
 
-type TimelineParents = Map<string, { id: string; turn: number }>;
+type TimelineAnchor = { id: string; turn: number };
+type TimelineParents = Map<string, TimelineAnchor>;
+
+export interface TimelineRoute {
+  roomId: string;
+  points: TimelinePoint[];
+  anchor?: TimelineAnchor;
+  main: boolean;
+  continuation?: boolean;
+}
 
 export const timelinePointKey = (roomId: string, turn: number | null) => `${roomId}:${turn ?? 'empty'}`;
 
-export function timelineRows(points: TimelinePoint[], parents: TimelineParents, centerLanes?: Map<string, number>) {
-  const turns = new Map<number | null, TimelinePoint[]>();
-  for (const point of points) {
-    const row = turns.get(point.turn) ?? [];
-    row.push(point);
-    turns.set(point.turn, row);
+export function timelineRows(routes: TimelineRoute[], centerLanes?: Map<TimelinePoint, number>) {
+  const turns = new Map<number | null, Array<{ point: TimelinePoint; anchor?: TimelineAnchor }>>();
+  for (const { points, anchor } of routes) {
+    for (const point of points) {
+      const row = turns.get(point.turn) ?? [];
+      row.push({ point, anchor });
+      turns.set(point.turn, row);
+    }
   }
   const rows = [...turns.entries()]
     .sort(([a], [b]) => (a ?? -1) - (b ?? -1))
     .flatMap(([turn, pointsAtTurn]) => {
       const subrows: TimelinePoint[][] = [];
       const rowByRoom = new Map<string, number>();
-      const labelOnLeft = (point: TimelinePoint) => (centerLanes?.get(point.roomId) ?? 0) < 0;
-      for (const point of pointsAtTurn) {
-        const parent = parents.get(point.roomId);
-        const forkRow = parent?.turn === turn ? rowByRoom.get(parent.id) : undefined;
+      const labelOnLeft = (point: TimelinePoint) => (centerLanes?.get(point) ?? 0) < 0;
+      for (const { point, anchor } of pointsAtTurn) {
+        const forkRow = anchor?.turn === turn ? rowByRoom.get(anchor.id) : undefined;
         let row = forkRow === undefined ? 0 : forkRow + 1;
         while (centerLanes && subrows[row]?.some(existing => labelOnLeft(existing) === labelOnLeft(point))) row++;
         (subrows[row] ??= []).push(point);
@@ -55,40 +65,63 @@ export function timelineRows(points: TimelinePoint[], parents: TimelineParents, 
   return { rows, gaps };
 }
 
-export function centerTimeline(points: TimelinePoint[], parents: TimelineParents) {
-  const lanes = new Map<string, number>();
+export function timelineLanes(routes: TimelineRoute[], centered: boolean) {
+  const lanes = new Map<TimelinePoint, number>();
+  const laneByKey = new Map<string, number>();
+  const occupied = new Map<number, Array<{ start: number; end: number }>>();
   let left = 0;
   let right = 0;
-  for (const point of points) {
-    if (lanes.has(point.roomId)) continue;
-    const parent = parents.get(point.roomId);
-    const parentLane = parent ? lanes.get(parent.id) ?? 0 : 0;
-    const lane = lanes.size === 0 ? 0
-      : parentLane < 0 || (parentLane === 0 && left < right) ? -(++left) : ++right;
-    lanes.set(point.roomId, lane);
+  for (const { points, anchor, main } of routes) {
+    let lane = 0;
+    if (!main) {
+      const parentLane = anchor ? laneByKey.get(timelinePointKey(anchor.id, anchor.turn)) ?? 0 : 0;
+      if (centered) {
+        lane = parentLane < 0 || (parentLane === 0 && left < right) ? -(++left) : ++right;
+      } else {
+        const first = points[0].turn ?? -1;
+        const last = points[points.length - 1].turn ?? -1;
+        const span = { start: Math.min(first, anchor?.turn ?? first), end: Math.max(last, anchor?.turn ?? last) };
+        lane = anchor ? parentLane + 1 : right + 1;
+        while (occupied.get(lane)?.some(other => other.start <= span.end && span.start <= other.end)) lane++;
+        const spans = occupied.get(lane) ?? [];
+        spans.push(span);
+        occupied.set(lane, spans);
+        right = Math.max(right, lane);
+      }
+    }
+    for (const point of points) {
+      lanes.set(point, lane);
+      laneByKey.set(timelinePointKey(point.roomId, point.turn), lane);
+    }
   }
   return { lanes, laneCount: Math.max(1, left, right) };
 }
 
-export function sideTimeline(points: TimelinePoint[], parents: TimelineParents) {
-  const spans = new Map<string, { start: number; end: number }>();
-  for (const { roomId, turn } of points) {
-    const value = turn ?? -1;
-    const span = spans.get(roomId);
-    if (span) span.end = value;
-    else spans.set(roomId, { start: Math.min(value, parents.get(roomId)?.turn ?? value), end: value });
+function timelineRoutes(points: TimelinePoint[], parents: TimelineParents, mainThrough: Map<string, number | null>) {
+  const byRoom = new Map<string, TimelinePoint[]>();
+  for (const point of points) {
+    const history = byRoom.get(point.roomId) ?? [];
+    history.push(point);
+    byRoom.set(point.roomId, history);
   }
 
-  const lanes = new Map<string, number>();
-  const occupied: Array<Array<{ start: number; end: number }>> = [];
-  for (const [id, span] of spans) {
-    const parent = parents.get(id);
-    let lane = parent ? (lanes.get(parent.id) ?? 0) + 1 : occupied.length;
-    while (occupied[lane]?.some(other => other.start <= span.end && span.start <= other.end)) lane++;
-    (occupied[lane] ??= []).push(span);
-    lanes.set(id, lane);
+  const routes: TimelineRoute[] = [];
+  for (const [roomId, history] of byRoom) {
+    const parent = parents.get(roomId);
+    if (!mainThrough.has(roomId)) {
+      routes.push({ roomId, points: history, anchor: parent, main: false });
+      continue;
+    }
+    const cutoff = mainThrough.get(roomId) ?? null;
+    const beyondMain = history.findIndex(point => point.turn !== null && cutoff !== null && point.turn > cutoff);
+    const anchor = parent && cutoff !== null ? { id: parent.id, turn: Math.min(parent.turn, cutoff) } : parent;
+    routes.push({ roomId, points: beyondMain < 0 ? history : history.slice(0, beyondMain), anchor, main: true });
+    if (beyondMain >= 0 && cutoff !== null) {
+      const split = parent && parent.turn > cutoff ? parent : { id: roomId, turn: cutoff };
+      routes.push({ roomId, points: history.slice(beyondMain), anchor: split, main: false, continuation: true });
+    }
   }
-  return { lanes, laneCount: Math.max(1, occupied.length - 1) };
+  return routes;
 }
 
 export function buildTimeline(data: SessionTimelineData) {
@@ -114,12 +147,13 @@ export function buildTimeline(data: SessionTimelineData) {
   }
 
   const mainThrough = new Map<string, number | null>();
-  let main = data.main_id ? rooms.get(data.main_id) : undefined;
+  let main = data.main_id ? rooms.get(data.main_id) : data.rooms[0];
   if (main) mainThrough.set(main.id, main.last_turn);
   while (main?.parent_session_id && main.fork_turn !== null) {
     const parent = rooms.get(main.parent_session_id);
     if (!parent || mainThrough.has(parent.id) || !children.get(parent.id)?.includes(main)) break;
-    mainThrough.set(parent.id, main.fork_turn);
+    const cutoff = mainThrough.get(main.id) ?? main.fork_turn;
+    mainThrough.set(parent.id, Math.min(main.fork_turn, cutoff));
     main = parent;
   }
 
@@ -142,6 +176,8 @@ export function buildTimeline(data: SessionTimelineData) {
     }
     const notes = noteByRoom.get(room.id);
     const turns = new Set([room.last_turn, ...forks.keys(), ...(notes?.keys() ?? [])]);
+    const cutoff = mainThrough.get(room.id);
+    if (cutoff != null) turns.add(cutoff);
     for (const turn of [...turns].sort((a, b) => a - b)) {
       const branches = forks.get(turn);
       points.push({ roomId: room.id, turn, end: turn === room.last_turn, note: notes?.get(turn) });
@@ -154,5 +190,5 @@ export function buildTimeline(data: SessionTimelineData) {
   }
   for (const root of roots) visit(root);
   for (const room of data.rooms) visit(room);
-  return { points, parents, mainThrough };
+  return { points, parents, mainThrough, routes: timelineRoutes(points, parents, mainThrough) };
 }
