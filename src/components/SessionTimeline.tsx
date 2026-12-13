@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { showConfirmDialog } from '@/lib/dialog';
 import { supabase } from '@/lib/supabase';
-import { buildTimeline, timelineLanes, timelinePointKey, timelineRows, type SessionTimelineData, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
+import { buildTimeline, timelineLanes, timelinePointKey, timelineRows, type SessionTimelineData, type TimelineNote, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
 import { loadTimelineLayout, subscribeInterfaceDesign } from '@/lib/interfacePreference';
 import './SessionTimeline.css';
 
@@ -32,7 +33,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     ? timelineRows(model.routes, layout === 'center' ? lanes.lanes : undefined)
     : null, [lanes, layout, model]);
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [editor, setEditor] = useState<{ id: string; turn: string; note: string } | null>(null);
+  const [editor, setEditor] = useState<{ id: string; turn: string; note: string; savedNote?: TimelineNote } | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState('');
@@ -81,8 +82,10 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     setError('');
   }
 
-  function openEditor(id: string, turn: number) {
-    setEditor({ id, turn: String(turn), note: data?.notes.find(note => note.session_id === id && note.turn_index === turn)?.content ?? '' });
+  function openEditor(id: string, turn: number | string) {
+    const value = String(turn);
+    const savedNote = value.trim() ? data?.notes.find(note => note.session_id === id && note.turn_index === Number(value)) : undefined;
+    setEditor({ id, turn: value, note: savedNote?.content ?? '', savedNote });
     setError('');
   }
 
@@ -105,6 +108,42 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     } catch (failure) {
       setError(failure && typeof failure === 'object' && 'message' in failure
         ? String(failure.message) : '메모를 저장하지 못했습니다.');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function deleteNote() {
+    const note = editor?.savedNote;
+    if (!note || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      if (!await showConfirmDialog('턴 메모를 삭제할까요?', `${note.turn_index}턴에 저장된 메모를 삭제합니다.`, '삭제')) return;
+      const { data: deleted, error: failure } = await supabase.rpc('delete_session_timeline_note', {
+        target_session: note.session_id, target_turn: note.turn_index, expected_note_text: note.content,
+      });
+      if (failure) throw failure;
+      const timelines = { queryKey: ['session-timeline'] };
+      if (!deleted) {
+        await client.invalidateQueries(timelines);
+        setError('이미 삭제됐거나 변경된 메모입니다. 메모를 다시 열어 주세요.');
+        return;
+      }
+      await client.cancelQueries(timelines);
+      client.setQueriesData<SessionTimelineData>(timelines, previous => previous && {
+        ...previous,
+        notes: previous.notes.filter(item => item.session_id !== note.session_id
+          || item.turn_index !== note.turn_index || item.content !== note.content),
+      });
+      setSelection(null);
+      setEditor(null);
+      await client.invalidateQueries(timelines);
+    } catch (failure) {
+      setError(failure && typeof failure === 'object' && 'message' in failure
+        ? String(failure.message) : '메모를 삭제하지 못했습니다.');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -215,16 +254,13 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     {editor && <form className="inu-timeline-detail" onSubmit={event => void saveNote(event)}>
       <strong>{data?.rooms.find(room => room.id === editor.id)?.title || '채팅방'} · 턴 메모</strong>
       <label>턴<input type="number" min={0} max={data?.rooms.find(room => room.id === editor.id)?.last_turn ?? undefined}
-        value={editor.turn} required disabled={saving} onChange={event => {
-          const turn = event.target.value;
-          setEditor({ ...editor, turn, note: data?.notes.find(note => note.session_id === editor.id && note.turn_index === Number(turn))?.content ?? '' });
-          setError('');
-        }} /></label>
+        value={editor.turn} required disabled={saving} onChange={event => openEditor(editor.id, event.target.value)} /></label>
       <label>메모<textarea rows={2} maxLength={400} value={editor.note} required disabled={saving}
         onChange={event => setEditor({ ...editor, note: event.target.value })} /></label>
       <div className="inu-timeline-actions">
         <button type="submit" className="inu-button" disabled={saving || !editor.note.trim()}>메모 저장</button>
         <button type="button" className="inu-button" disabled={saving} onClick={() => { setEditor(null); setError(''); }}>취소</button>
+        {editor.savedNote && <button type="button" className="inu-button inu-danger" disabled={saving} onClick={() => void deleteNote()}>메모 삭제</button>}
       </div>
       {error && <p role="alert" className="inu-help">{error}</p>}
     </form>}

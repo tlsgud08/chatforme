@@ -111,6 +111,14 @@ try {
   assert.ok(timelineMigration);
   await db.exec(migration(timelineMigration));
   await db.exec(migration('20261213170101_infer_session_branches.sql'));
+  const noteDeletionMigration = readdirSync(new URL('../supabase/migrations/', import.meta.url))
+    .find(filename => filename.endsWith('_allow_session_timeline_note_deletion.sql'));
+  assert.ok(noteDeletionMigration);
+  await db.exec(migration(noteDeletionMigration));
+  const [noteDeletionPrivileges] = await query(`select
+    has_function_privilege('anon', 'public.delete_session_timeline_note(uuid,integer,text)', 'EXECUTE') as execute,
+    has_table_privilege('anon', 'public.session_timeline_notes', 'DELETE') as delete`);
+  assert.deepEqual(noteDeletionPrivileges, { execute: false, delete: false });
   const [fourth, nextUser, nextAnswer, livingId, earlyFork, fullFork, nestedFork, editId, deleteId] =
     Array.from({ length: 9 }, () => crypto.randomUUID());
   await query("insert into personas values($1,$2,'Next','Next PC')", [fourth, owner]);
@@ -190,9 +198,19 @@ try {
   assert.deepEqual((await rpc('get_session_timeline', [room])).rooms, []);
   assert.deepEqual(await query('select * from session_timeline_notes'), []);
   await assert.rejects(() => rpc('save_session_timeline_note', [nestedFork, 1, '권한 없음']), /채팅방/);
+  const nestedNote = '분기의 분기에 남긴 기록';
+  assert.equal(await rpc('delete_session_timeline_note', [nestedFork, 1, nestedNote]), false, 'an outsider cannot delete a note');
   await assert.rejects(() => rpc('mutate_session_branch_group', [groupId, nestedFork, 'promote']), /채팅방/);
   await assert.rejects(() => rpc('group_session_branches', [[earlyFork, nestedFork]]), /채팅방/);
   await login(owner);
+  assert.equal(await rpc('delete_session_timeline_note', [nestedFork, 1, '예전 내용']), false, 'a stale editor cannot delete a changed note');
+  assert.equal((await rpc('get_session_timeline', [room])).notes[0].content, nestedNote);
+  const nestedMessages = await query('select id from messages where session_id=$1 order by id', [nestedFork]);
+  assert.equal(await rpc('delete_session_timeline_note', [nestedFork, 1, nestedNote]), true);
+  assert.equal(await rpc('delete_session_timeline_note', [nestedFork, 1, nestedNote]), false);
+  assert.deepEqual((await rpc('get_session_timeline', [room])).notes, []);
+  assert.deepEqual((await rpc('get_session_timeline', [nestedFork])).notes, []);
+  assert.deepEqual(await query('select id from messages where session_id=$1 order by id', [nestedFork]), nestedMessages);
   const manualRooms = Array.from({ length: 4 }, () => crypto.randomUUID());
   await db.exec('reset role');
   const common = ['터미널 너머에는 아무도 관리하지 않는 오래된 정원이 남아 있었다.', '주머니에서 역무원이 건네준 작은 종이 열쇠를 확인했다.'];
