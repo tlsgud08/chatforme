@@ -92,6 +92,7 @@ let branchCalls = 0, failBranchReply = false, branchResult = null, branchDelay =
 const timelineNotes = [];
 const timelineBranch = '30000000-0000-0000-0000-000000000002';
 let timelineHasBranch = true;
+let timelineBranchTurn = 70;
 messages = messages.map(message => ({ ...message, content_version: 0 }));
 const errors = [];
 async function setup(context) {
@@ -141,10 +142,10 @@ async function setup(context) {
         else if (path === 'rpc/get_session_timeline') data = {
             group_id: timelineHasBranch ? '30000000-0000-0000-0000-000000000003' : null, main_id: sessionId,
             rooms: [
-                { id: sessionId, title: session.title, parent_session_id: null, fork_turn: null, last_turn: Math.max(...messages.map(message => message.turn_index)) },
-                ...(timelineHasBranch ? [{ id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 2, last_turn: 4 }] : []),
+                { id: sessionId, title: session.title, parent_session_id: null, fork_turn: null, last_turn: timelineHasBranch ? 70 : 54 },
+                ...(timelineHasBranch ? [{ id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 65, last_turn: timelineBranchTurn }] : []),
             ],
-            notes: timelineHasBranch ? [{ session_id: timelineBranch, turn_index: 3, content: 'Shared branch memo' }, ...timelineNotes] : [],
+            notes: timelineHasBranch ? [{ session_id: timelineBranch, turn_index: 69, content: 'Shared branch memo' }, ...timelineNotes] : [],
         };
         else if (path === 'rpc/save_session_timeline_note') {
             const input = request.postDataJSON();
@@ -646,11 +647,18 @@ try {
         await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
         const timeline = page.locator('.inu-timeline');
         await timeline.getByText('Shared branch memo', { exact: false }).waitFor();
-        const branchEnd = timeline.getByRole('button', { name: 'Timeline branch · 4턴', exact: true });
-        await branchEnd.locator('.inu-timeline-dot').click();
+        const dot = (roomId, turn) => timeline.locator(`[data-timeline-dot="${roomId}:${turn}"]`);
+        const mainEnd = dot(sessionId, 70);
+        const tiedBranch = dot(timelineBranch, 70);
+        assert.equal((await tiedBranch.boundingBox()).y, (await mainEnd.boundingBox()).y, 'equal turns share a row');
+        timelineBranchTurn = 71;
+        const branchEnd = dot(timelineBranch, 71);
+        await branchEnd.waitFor({ timeout: 10000 });
+        assert((await branchEnd.boundingBox()).y > (await mainEnd.boundingBox()).y, 'a longer branch extends past the main end in side layout');
+        await branchEnd.click();
         await timeline.getByRole('button', { name: '세션으로 이동', exact: true }).waitFor();
         assert.equal(await timeline.getByRole('button', { name: '메시지로 이동', exact: true }).count(), 0);
-        await branchEnd.locator('.inu-timeline-dot').click();
+        await branchEnd.click();
         assert.equal(await timeline.locator('.inu-timeline-detail').count(), 0);
         const branchLine = timeline.getByRole('button', { name: 'Timeline branch 시간선', exact: true });
         await branchLine.focus();
@@ -695,7 +703,8 @@ try {
         await page.mouse.click(hit.x, hit.y);
         await timeline.locator('.inu-timeline-detail').getByText('Timeline branch', { exact: true }).waitFor();
         assert.equal(await centered.locator('.inu-timeline-center-row').count() > 0, true);
-        await centered.locator('.inu-timeline-center-dot[data-end=true][data-main=false]').click();
+        assert((await branchEnd.boundingBox()).y > (await mainEnd.boundingBox()).y, 'a longer branch extends past the main end in center layout');
+        await branchEnd.click();
         await timeline.getByRole('button', { name: '세션으로 이동', exact: true }).click();
         await page.waitForURL(origin + '/chat/' + timelineBranch);
         assert.equal(await page.evaluate(() => history.state.usr.timelineTurn), undefined);
@@ -722,7 +731,7 @@ try {
             });
             assert(markers.gap >= 48 && markers.aligned && markers.sameSize && markers.sameColor, JSON.stringify({ layout, markers }));
         }
-        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true }));
+        console.log(JSON.stringify({ timelineLayoutPersistsGlobally: true, branchEndOpensSession: true, standaloneTimelineMarkers: true, timelineFollowsTurnOrder: true }));
     }
     await context.close();
     if (!baseline) {
