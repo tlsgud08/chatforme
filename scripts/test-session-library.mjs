@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 const uri = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
 const compile = path => ts.transpileModule(readFileSync(new URL('../' + path, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText;
 const libraryUri = uri(compile('src/lib/sessionLibrary.ts'));
+const inferenceUri = uri(compile('src/lib/branchInference.ts'));
 const { sortLibrarySessions, folderPath, groupLibrarySessions, matchesSessionSearch, sessionsInLocation } = await import(libraryUri);
 const sessions = [
   { id: 'a', title: '밤의 요코하마', work_id: 'one', is_archived: true, works: { title: '작품', thumbnail_url: 'https://example.test/thumbnail.png' }, personas: { name: '히나' } },
@@ -97,6 +98,7 @@ globalThis.__libraryCounts = { a: 1, b: 5, c: 0 };
 globalThis.__libraryDB = { from(table) { const chain = { update(value) { calls.push({ table, value }); return chain; }, in(key, ids) { calls.at(-1).ids = ids; return chain; }, select: async () => ({ data: calls.at(-1).ids.map(id => ({ id })), error: null }) }; return chain; } };
 globalThis.__libraryInvalidated = invalidated;
 const imports = {
+  '@/lib/branchInference': inferenceUri,
   react: hooks, '@/components/InterfaceIcon': empty, '@/components/ModernPageHeading': empty, '@/components/Friends': empty, '@/components/ConfirmDialog': empty, '@/components/WorkThumbnail':uri('export default "img";'),'@/components/SessionFolderDialog': empty, '@/components/SessionFolderPicker': empty, '@/components/SessionSortDropdown': empty, '@/lib/sessionLibrary': libraryUri,
   '@tanstack/react-query': uri(`export const useQueryClient=()=>({invalidateQueries:async value=>globalThis.__libraryInvalidated.push(value)});export const useQuery=args=>({data:args.queryKey[0]==='sessions'?globalThis.__librarySessions:args.queryKey[0]==='session-folders'?globalThis.__libraryFolders:args.queryKey[0]==='counts'?globalThis.__libraryCounts:[],isSuccess:true,isLoading:false,isError:false});`),
   'react-router-dom': uri(`export const Link=()=>null;export const useSearchParams=()=>[globalThis.__libraryParams, params=>{globalThis.__libraryParams=new URLSearchParams(params)}];`),
@@ -208,6 +210,23 @@ byAria(tree, '밤의 요코하마 선택').props.onClick(); tree = render();
 assert(label(nodes(tree, n => n.type === 'li' && n.key === 'c')[0]).includes('메인'));
 await button(tree, '분기로 묶기').props.onClick();
 assert.deepEqual(calls.at(-1), { name: 'group_session_branches', args: { session_ids: ['c', 'a'] } });
+const mockRpc = globalThis.__libraryDB.rpc;
+globalThis.__libraryDB.rpc = async (name, args) => {
+  if (name !== 'compare_session_branch_histories') return mockRpc(name, args);
+  const messages = [
+    { turn: 1, role: 'user', length: 29, digest: 'first', sample: '같은 첫 대화의 충분히 긴 본문' },
+    { turn: 2, role: 'assistant', length: 30, digest: 'second', sample: '같은 두 번째 대화의 충분히 긴 본문' },
+  ];
+  return { data: args.session_ids.map(id => ({ id, recorded: false, parent_id: null, truncated: false, messages })), error: null };
+};
+tree = render();
+button(tree, '선택').props.onClick(); tree = render();
+byAria(tree, '미분류 선택').props.onClick(); tree = render();
+byAria(tree, '밤의 요코하마 선택').props.onClick(); tree = render();
+await button(tree, '분기로 묶기').props.onClick();
+assert.deepEqual(calls.at(-1), { name: 'group_session_branches_with_origins', args: {
+  session_ids: ['c', 'a'], origins: [{ session_id: 'a', parent_session_id: 'c', fork_turn: 2 }],
+} });
 console.log('Branch groups: split click areas, pinned main, promotion, exclusion and first-selected grouping passed');
 
 // Folder paths distinguish nested destinations with matching names.
