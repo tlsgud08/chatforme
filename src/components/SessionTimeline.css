@@ -9,7 +9,7 @@
 .session-menu .inu-timeline-route-target { stroke: transparent; stroke-width: 20; pointer-events: stroke; cursor: pointer; }
 .session-menu .inu-timeline-route[data-selected=true] .inu-timeline-rail,
 .session-menu .inu-timeline-route:focus-within .inu-timeline-rail { stroke: var(--inu-text); stroke-width: 3; }
-.session-menu .inu-timeline-row { position: relative; }
+.session-menu .inu-timeline-row { position: relative; pointer-events: none; }
 .session-menu .inu-timeline-point {
   position: relative;
   width: 100%;
@@ -22,6 +22,7 @@
   overflow-wrap: anywhere;
   word-break: keep-all;
   font-size: 13px;
+  pointer-events: auto;
 }
 .session-menu .inu-timeline-point[aria-pressed=true] { background: var(--inu-soft); }
 .session-menu .inu-timeline-dot {
