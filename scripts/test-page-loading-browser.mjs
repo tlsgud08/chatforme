@@ -163,7 +163,10 @@ async function setup(context) {
         };
         else if (path === 'rpc/save_session_timeline_note') {
             const input = request.postDataJSON();
-            timelineNotes.push({ session_id: input.target_session, turn_index: input.target_turn, content: input.note_text });
+            timelineNotes.push({
+                session_id: input.target_session, turn_index: input.target_turn, content: input.note_text,
+                point_color: input.note_color, color_next_segment: input.color_next,
+            });
             data = null;
         }
         else if (path === 'rpc/delete_session_timeline_note') {
@@ -706,7 +709,20 @@ try {
         await timeline.getByLabel('턴', { exact: true }).fill('1');
         assert.equal(await deleteMemo.count(), 0, 'an unsaved note has no delete action');
         await timeline.getByLabel('메모', { exact: true }).fill('Jump to turn one');
+        await timeline.getByRole('radio', { name: '시안', exact: true }).check();
+        await timeline.getByRole('checkbox', { name: '다음 점까지 선에도 적용', exact: true }).check();
         await timeline.getByRole('button', { name: '메모 저장', exact: true }).click();
+        await timeline.locator('[data-timeline-dot][data-note-color="cyan"]').waitFor();
+        await timeline.locator('path[data-note-color="cyan"]').waitFor({ state: 'attached' });
+        const coloredEnd = await timeline.locator('path[data-note-color="cyan"]').evaluate(path => {
+            return path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM()).y;
+        });
+        const nextDot = await dot(sessionId, 65).boundingBox();
+        assert(Math.abs(coloredEnd - nextDot.y - nextDot.height / 2) < 1, 'the color ends at the next point on the same route');
+        await timeline.getByRole('button', { name: '메모', exact: true }).click();
+        assert(await timeline.getByRole('radio', { name: '시안', exact: true }).isChecked());
+        assert(await timeline.getByRole('checkbox', { name: '다음 점까지 선에도 적용', exact: true }).isChecked());
+        await timeline.getByRole('button', { name: '취소', exact: true }).click();
         await timeline.getByRole('button', { name: '턴으로 이동', exact: true }).click();
         await page.locator('.session-menu').waitFor({ state: 'hidden' });
         await page.waitForFunction(() => {

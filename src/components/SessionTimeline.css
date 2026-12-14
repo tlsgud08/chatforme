@@ -42,6 +42,20 @@
 .session-menu .inu-timeline-point[data-main=true] b { color: var(--inu-brand); }
 .session-menu .inu-timeline-dot[data-main=true] { border-color: var(--inu-brand); }
 .session-menu .inu-timeline-dot[data-main=true][data-end=true] { background: var(--inu-brand); }
+.session-menu .inu-timeline [data-note-color=magenta] { --inu-point-color: #d640a8; }
+.session-menu .inu-timeline [data-note-color=cyan] { --inu-point-color: #008da8; }
+.session-menu .inu-timeline [data-note-color=yellow] { --inu-point-color: #b58200; }
+.session-menu .inu-timeline .inu-timeline-dot[data-note-color] { border-color: var(--inu-point-color); }
+.session-menu .inu-timeline .inu-timeline-dot[data-note-color][data-main=true][data-end=true] { background: var(--inu-point-color); }
+.session-menu .inu-timeline-colors { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.session-menu .inu-timeline-colors label,
+.session-menu .inu-timeline-color-segment { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.session-menu .inu-timeline-colors label { position: relative; padding-inline: 4px; }
+.session-menu .inu-timeline-colors input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.session-menu .inu-timeline-swatch { width: 14px; height: 14px; border-radius: 50%; background: var(--inu-point-color, var(--inu-muted)); }
+.session-menu .inu-timeline-colors input:checked + .inu-timeline-swatch { outline: 1px solid var(--inu-text); outline-offset: 2px; }
+.session-menu .inu-timeline-colors input:focus-visible + .inu-timeline-swatch { outline: 2px solid var(--inu-brand); outline-offset: 3px; }
+.session-menu .inu-timeline-color-segment:has(input:disabled) { opacity: .55; }
 .session-menu .inu-timeline-note { color: var(--inu-muted); white-space: pre-wrap; }
 .session-menu .inu-timeline-detail {
   display: grid;
