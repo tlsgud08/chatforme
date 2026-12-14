@@ -817,8 +817,9 @@ try {
             });
             assert(Math.abs(formerOrigin.x - splitMarker.x - splitMarker.width / 2) < 1);
             assert(Math.abs(formerOrigin.y - splitMarker.y - splitMarker.height / 2) < 1);
-            assert.equal(await timeline.locator('.inu-timeline-main').count(), 2);
-            const straight = await timeline.locator('.inu-timeline-main').evaluateAll(paths => paths.every(path => !path.getAttribute('d').includes(' C')));
+            const mainPaths = timeline.locator('.inu-timeline-main:not([data-note-color])');
+            assert.equal(await mainPaths.count(), 2);
+            const straight = await mainPaths.evaluateAll(paths => paths.every(path => !path.getAttribute('d').includes(' C')));
             assert(straight, 'every segment of the main line is straight');
 
             timelineHasBranch = false;
