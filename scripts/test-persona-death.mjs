@@ -115,6 +115,10 @@ try {
     .find(filename => filename.endsWith('_allow_session_timeline_note_deletion.sql'));
   assert.ok(noteDeletionMigration);
   await db.exec(migration(noteDeletionMigration));
+  const noteColorsMigration = readdirSync(new URL('../supabase/migrations/', import.meta.url))
+    .find(filename => filename.endsWith('_timeline_note_colors.sql'));
+  assert.ok(noteColorsMigration);
+  await db.exec(migration(noteColorsMigration));
   const branchTitleMigration = readdirSync(new URL('../supabase/migrations/', import.meta.url))
     .find(filename => filename.endsWith('_branch_session_with_title.sql'));
   assert.ok(branchTitleMigration);
@@ -174,6 +178,11 @@ try {
   assert.equal(await rpc('branch_session_at_message', [fullFork, ref.status_message_id, nestedFork, 0]), nestedFork);
   assert.deepEqual((await rpc('session_persona_archive_context', [nestedFork, true])).archives, fork.archives);
   await rpc('save_session_timeline_note', [nestedFork, 1, '분기의 분기에 남긴 기록']);
+  await rpc('save_session_timeline_note', [nestedFork, 1, '분기의 분기에 남긴 기록', 'cyan', true]);
+  await rpc('save_session_timeline_note', [nestedFork, 1, '분기의 분기에 남긴 기록', null, true]);
+  assert.equal((await rpc('get_session_timeline', [room])).notes[0].color_next_segment, false);
+  await rpc('save_session_timeline_note', [nestedFork, 1, '분기의 분기에 남긴 기록', 'magenta', true]);
+  await assert.rejects(() => rpc('save_session_timeline_note', [nestedFork, 1, '덮어쓰기', 'green', false]), /check constraint/);
   const timeline = await rpc('get_session_timeline', [room]);
   timelineFixture = timeline;
   timelineNestedId = nestedFork;
@@ -183,6 +192,8 @@ try {
   ]);
   assert.equal(timeline.main_id, room);
   assert.equal(timeline.notes[0].content, '분기의 분기에 남긴 기록');
+  assert.equal(timeline.notes[0].point_color, 'magenta');
+  assert.equal(timeline.notes[0].color_next_segment, true);
   await assert.rejects(() => rpc('save_session_timeline_note', [room, 999, '없는 턴']), /메시지를 찾을 수/);
 
   const members = groupId => query('select session_id,is_main from session_branch_members where group_id=$1 order by is_main desc,position', [groupId]);
@@ -206,6 +217,7 @@ try {
   assert.deepEqual((await rpc('get_session_timeline', [room])).rooms, []);
   assert.deepEqual(await query('select * from session_timeline_notes'), []);
   await assert.rejects(() => rpc('save_session_timeline_note', [nestedFork, 1, '권한 없음']), /채팅방/);
+  await assert.rejects(() => rpc('save_session_timeline_note', [nestedFork, 1, '권한 없음', 'yellow', true]), /채팅방/);
   const nestedNote = '분기의 분기에 남긴 기록';
   assert.equal(await rpc('delete_session_timeline_note', [nestedFork, 1, nestedNote]), false, 'an outsider cannot delete a note');
   await assert.rejects(() => rpc('mutate_session_branch_group', [groupId, nestedFork, 'promote']), /채팅방/);

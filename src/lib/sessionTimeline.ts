@@ -6,7 +6,14 @@ export interface TimelineRoom {
   last_turn: number | null;
 }
 
-export interface TimelineNote { session_id: string; turn_index: number; content: string; }
+export type TimelineNoteColor = 'magenta' | 'cyan' | 'yellow';
+export interface TimelineNote {
+  session_id: string;
+  turn_index: number;
+  content: string;
+  point_color?: TimelineNoteColor | null;
+  color_next_segment?: boolean;
+}
 export interface SessionTimelineData {
   group_id: string | null;
   main_id: string | null;
@@ -19,6 +26,8 @@ export interface TimelinePoint {
   turn: number | null;
   end: boolean;
   note?: string;
+  color?: TimelineNoteColor | null;
+  colorNextSegment?: boolean;
 }
 
 type TimelineAnchor = { id: string; turn: number };
@@ -206,10 +215,10 @@ export function buildTimeline(data: SessionTimelineData) {
     }
   }
 
-  const noteByRoom = new Map<string, Map<number, string>>();
+  const noteByRoom = new Map<string, Map<number, TimelineNote>>();
   for (const note of data.notes) {
-    const turns = noteByRoom.get(note.session_id) ?? new Map<number, string>();
-    turns.set(note.turn_index, note.content);
+    const turns = noteByRoom.get(note.session_id) ?? new Map<number, TimelineNote>();
+    turns.set(note.turn_index, note);
     noteByRoom.set(note.session_id, turns);
   }
 
@@ -247,7 +256,11 @@ export function buildTimeline(data: SessionTimelineData) {
     if (cutoff != null) turns.add(cutoff);
     for (const turn of [...turns].sort((a, b) => a - b)) {
       const branches = forks.get(turn);
-      points.push({ roomId: room.id, turn, end: turn === room.last_turn, note: notes?.get(turn) });
+      const note = notes?.get(turn);
+      points.push({
+        roomId: room.id, turn, end: turn === room.last_turn, note: note?.content,
+        color: note?.point_color, colorNextSegment: note?.color_next_segment,
+      });
       for (const branch of branches ?? []) {
         if (visited.has(branch.id)) continue;
         parents.set(branch.id, { id: room.id, turn });
