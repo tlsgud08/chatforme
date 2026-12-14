@@ -95,6 +95,12 @@ const timelineNotes = [{ session_id: timelineBranch, turn_index: 67, content: 'B
 let timelineHasBranch = true;
 let timelineBranchTurn = 70;
 let timelineMainId = sessionId;
+const timelineEndColors = new Map();
+const timelinePresets = [
+    { id: 'magenta', label: '마젠타', hex: '#d640a8', position: 1, enabled: true },
+    { id: 'cyan', label: '시안', hex: '#008da8', position: 2, enabled: true },
+    { id: 'yellow', label: '옐로', hex: '#b58200', position: 3, enabled: true },
+];
 messages = messages.map(message => ({ ...message, content_version: 0 }));
 const errors = [];
 async function setup(context) {
@@ -149,7 +155,7 @@ async function setup(context) {
             rooms: [
                 { id: sessionId, title: session.title, parent_session_id: null, fork_turn: null, last_turn: timelineHasBranch ? 70 : 54 },
                 ...(timelineHasBranch ? [
-                    { id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 65, last_turn: timelineBranchTurn },
+                    { id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 65, last_turn: timelineBranchTurn, end_color: timelineEndColors.get(timelineBranch) ?? null },
                     { id: timelineLeftBranch, title: 'Timeline left branch', parent_session_id: sessionId, fork_turn: 68, last_turn: 68 },
                 ] : []),
             ],
@@ -161,6 +167,21 @@ async function setup(context) {
                 ...timelineNotes,
             ] : [],
         };
+        else if (path === 'timeline_color_presets') {
+            if (request.method() === 'POST') {
+                for (const preset of request.postDataJSON()) {
+                    const index = timelinePresets.findIndex(item => item.id === preset.id);
+                    if (index >= 0) timelinePresets[index] = preset;
+                    else timelinePresets.push(preset);
+                }
+            }
+            data = timelinePresets;
+        }
+        else if (path === 'rpc/save_session_timeline_end_color') {
+            const input = request.postDataJSON();
+            timelineEndColors.set(input.target_session, input.note_color);
+            data = null;
+        }
         else if (path === 'rpc/save_session_timeline_note') {
             const input = request.postDataJSON();
             timelineNotes.push({
@@ -677,9 +698,16 @@ try {
         const mainEnd = dot(sessionId, 70);
         const tiedBranch = dot(timelineBranch, 70);
         assert.equal((await tiedBranch.boundingBox()).y, (await mainEnd.boundingBox()).y, 'equal turns share a row');
+        await tiedBranch.click();
+        await timeline.getByRole('button', { name: '끝점 색', exact: true }).click();
+        await timeline.getByRole('radio', { name: '옐로', exact: true }).check();
+        await timeline.getByRole('button', { name: '끝점 색 저장', exact: true }).click();
+        await timeline.locator(`[data-timeline-dot="${timelineBranch}:70"][data-note-color="yellow"]`).waitFor();
         timelineBranchTurn = 71;
         const branchEnd = dot(timelineBranch, 71);
         await branchEnd.waitFor({ timeout: 10000 });
+        assert.equal(await branchEnd.getAttribute('data-note-color'), 'yellow');
+        assert.equal(await tiedBranch.count(), 0, 'the endpoint color moves with the endpoint without creating a note');
         assert((await branchEnd.boundingBox()).y > (await mainEnd.boundingBox()).y, 'a longer branch extends past the main end in side layout');
         await branchEnd.click();
         await timeline.getByRole('button', { name: '시간선 이동', exact: true }).waitFor();
@@ -708,7 +736,6 @@ try {
         await timeline.getByRole('button', { name: '턴 메모', exact: true }).click();
         await timeline.getByLabel('턴', { exact: true }).fill('1');
         assert.equal(await deleteMemo.count(), 0, 'an unsaved note has no delete action');
-        await timeline.getByLabel('메모', { exact: true }).fill('Jump to turn one');
         await timeline.getByRole('radio', { name: '시안', exact: true }).check();
         await timeline.getByRole('checkbox', { name: '다음 점까지 선에도 적용', exact: true }).check();
         await timeline.getByRole('button', { name: '메모 저장', exact: true }).click();
@@ -1108,6 +1135,14 @@ try {
         const adminPage=await adminContext.newPage();
         await adminPage.goto(origin+'/settings');
         await adminPage.getByRole('button',{name:'운영자',exact:true}).click();
+        await adminPage.getByRole('button', { name: '색 추가', exact: true }).click();
+        await adminPage.getByLabel('프리셋 4 이름').fill('바다');
+        await adminPage.getByLabel('프리셋 4 색').fill('#1144aa');
+        await adminPage.getByLabel('프리셋 1 사용').uncheck();
+        await adminPage.getByRole('button', { name: '색 프리셋 저장', exact: true }).click();
+        await adminPage.getByText('색 프리셋을 저장했습니다.', { exact: true }).waitFor();
+        assert(timelinePresets.some(preset => preset.label === '바다' && preset.hex === '#1144aa'));
+        assert.equal(timelinePresets[0].enabled, false);
         await adminPage.getByText('configuration unavailable 입력은 유지했습니다. 다시 불러와 주세요.',{exact:true}).waitFor();
         assert.equal(await adminPage.locator('#shared-scene-theme').inputValue(), 'dark');
         assert.equal(await adminPage.getByLabel('전역 시스템 프롬프트',{exact:true}).isDisabled(),true);

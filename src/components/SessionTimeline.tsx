@@ -2,17 +2,12 @@ import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { showConfirmDialog } from '@/lib/dialog';
 import { supabase } from '@/lib/supabase';
-import { buildTimeline, centerTimelineLabels, timelineLanes, timelinePointKey, timelineRows, type SessionTimelineData, type TimelineNote, type TimelineNoteColor, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
+import { buildTimeline, centerTimelineLabels, timelineLanes, timelinePointKey, timelineRows, type SessionTimelineData, type TimelineNote, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
+import { fetchTimelineColors, timelineColorsQueryKey } from '@/lib/timelineColors';
 import { loadTimelineLayout, subscribeInterfaceDesign } from '@/lib/interfacePreference';
 import './SessionTimeline.css';
 
 type Selection = { kind: 'line'; id: string } | { kind: 'point'; id: string; turn: number | null };
-const noteColors = [
-  { color: null, label: '기본색' },
-  { color: 'magenta', label: '마젠타' },
-  { color: 'cyan', label: '시안' },
-  { color: 'yellow', label: '옐로' },
-] as const;
 interface Props {
   sessionId: string;
   onNavigate: (sessionId: string, turn?: number, groupId?: string | null) => void;
@@ -32,6 +27,8 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     refetchInterval: 5000,
   });
   const data = query.data;
+  const { data: presets } = useQuery({ queryKey: timelineColorsQueryKey, queryFn: fetchTimelineColors, staleTime: 30_000 });
+  const palette = useMemo(() => new Map(presets?.map(preset => [preset.id, preset.hex])), [presets]);
   const model = useMemo(() => data ? buildTimeline(data) : null, [data]);
   const layout = useSyncExternalStore(subscribeInterfaceDesign, loadTimelineLayout, () => 'side' as const);
   const lanes = useMemo(() => model ? timelineLanes(model.routes, layout === 'center') : null, [layout, model]);
@@ -46,8 +43,9 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     : null, [graphWidth, layout, model, offsets, rows]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [editor, setEditor] = useState<{
-    id: string; turn: string; note: string; color: TimelineNoteColor | null; colorNextSegment: boolean; savedNote?: TimelineNote;
+    id: string; turn: string; note: string; color: string | null; colorNextSegment: boolean; savedNote?: TimelineNote;
   } | null>(null);
+  const [endEditor, setEndEditor] = useState<{ id: string; color: string | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState('');
@@ -94,10 +92,12 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
       && (next.kind === 'line' || (selection.kind === 'point' && selection.turn === next.turn));
     setSelection(same ? null : next);
     setEditor(null);
+    setEndEditor(null);
     setError('');
   }
 
   function openEditor(id: string, turn: number | string) {
+    setEndEditor(null);
     const value = String(turn);
     const savedNote = value.trim() ? data?.notes.find(note => note.session_id === id && note.turn_index === Number(value)) : undefined;
     setEditor({
@@ -109,7 +109,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
 
   async function saveNote(event: FormEvent) {
     event.preventDefault();
-    if (!editor || savingRef.current || !editor.turn.trim() || !editor.note.trim()) return;
+    if (!editor || savingRef.current || !editor.turn.trim()) return;
     const turn = Number(editor.turn);
     if (!Number.isSafeInteger(turn) || turn < 0) return;
     savingRef.current = true;
@@ -128,6 +128,28 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     } catch (failure) {
       setError(failure && typeof failure === 'object' && 'message' in failure
         ? String(failure.message) : '메모를 저장하지 못했습니다.');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function saveEndColor(event: FormEvent) {
+    event.preventDefault();
+    if (!endEditor || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      const { error: failure } = await supabase.rpc('save_session_timeline_end_color', {
+        target_session: endEditor.id, note_color: endEditor.color,
+      });
+      if (failure) throw failure;
+      await client.invalidateQueries({ queryKey: ['session-timeline'] });
+      setEndEditor(null);
+    } catch (failure) {
+      setError(failure && typeof failure === 'object' && 'message' in failure
+        ? String(failure.message) : '끝점 색을 저장하지 못했습니다.');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -194,14 +216,14 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     return <g key={key} className="inu-timeline-route" data-selected={selected}>
       <path className={railClass} d={rail} />
       {anchorPoint?.colorNextSegment && anchorPoint.color && <path className={railClass} d={`${joint} V${first.y}`}
-        data-note-color={anchorPoint.color} style={{ stroke: 'var(--inu-point-color)' }} aria-hidden="true" />}
+        data-note-color={anchorPoint.color} style={{ stroke: palette.get(anchorPoint.color) }} aria-hidden="true" />}
       {points.slice(0, -1).map((point, index) => {
         if (!point.color || !point.colorNextSegment) return null;
         const fromKey = timelinePointKey(roomId, point.turn);
         const from = coordinates[fromKey];
         const next = coordinates[timelinePointKey(roomId, points[index + 1].turn)];
         return from && next && <path key={fromKey} className={railClass} d={`M${from.x} ${from.y} V${next.y}`}
-          data-note-color={point.color} style={{ stroke: 'var(--inu-point-color)' }} aria-hidden="true" />;
+          data-note-color={point.color} style={{ stroke: palette.get(point.color) }} aria-hidden="true" />;
       })}
       {!anchor && points[0].turn !== null && <circle className="inu-timeline-start" data-main={main}
         cx={start.x} cy={start.y} r={5} aria-hidden="true" />}
@@ -220,9 +242,24 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
 
   function renderDot(point: TimelinePoint, left: number | string) {
     const key = timelinePointKey(point.roomId, point.turn);
+    const color = point.endColor ?? point.color;
+    const hex = color ? palette.get(color) : undefined;
     return <span key={key} className="inu-timeline-dot" data-timeline-dot={key}
-      data-main={isMainPoint(point)} data-end={point.end} data-note-color={point.color ?? undefined} aria-hidden="true" style={{ left }}
+      data-main={isMainPoint(point)} data-end={point.end} data-note-color={color ?? undefined} aria-hidden="true"
+      style={{ left, borderColor: hex, backgroundColor: point.end && isMainPoint(point) ? hex : undefined }}
       onClick={() => { if (!saving) toggle({ kind: 'point', id: point.roomId, turn: point.turn }); }} />;
+  }
+
+  function renderColorChoices(value: string | null, onChange: (color: string | null) => void) {
+    const options = [{ id: null, label: '기본색', hex: undefined }, ...(presets ?? []).filter(preset => preset.enabled || preset.id === value)];
+    return <fieldset className="inu-timeline-colors" disabled={saving}>
+      <legend>점 색</legend>
+      {options.map(({ id, label, hex }) => <label key={id ?? 'default'}>
+        <input type="radio" name="timeline-point-color" checked={id === value} onChange={() => onChange(id)} />
+        <span className="inu-timeline-swatch" style={{ backgroundColor: hex }} aria-hidden="true" />
+        <span>{label}</span>
+      </label>)}
+    </fieldset>;
   }
 
   function renderLabelLeader(point: TimelinePoint | undefined, direction: -1 | 1, gutter: number) {
@@ -292,32 +329,38 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
           </button>}
         {selectedTurn != null
           && <button type="button" className="inu-button" disabled={saving} onClick={() => openEditor(selectedRoom.id, selectedTurn)}>메모</button>}
+        {selectedPoint?.end && selectedTurn != null && <button type="button" className="inu-button" disabled={saving} onClick={() => {
+          setEditor(null);
+          setError('');
+          setEndEditor({ id: selectedRoom.id, color: selectedRoom.end_color ?? null });
+        }}>끝점 색</button>}
       </div>
     </div>}
     {editor && <form className="inu-timeline-detail" onSubmit={event => void saveNote(event)}>
       <strong>{data?.rooms.find(room => room.id === editor.id)?.title || '채팅방'} · 턴 메모</strong>
       <label>턴<input type="number" min={0} max={data?.rooms.find(room => room.id === editor.id)?.last_turn ?? undefined}
         value={editor.turn} required disabled={saving} onChange={event => openEditor(editor.id, event.target.value)} /></label>
-      <label>메모<textarea rows={2} maxLength={400} value={editor.note} required disabled={saving}
+      <label>메모<textarea rows={2} maxLength={400} value={editor.note} disabled={saving}
         onChange={event => setEditor({ ...editor, note: event.target.value })} /></label>
-      <fieldset className="inu-timeline-colors" disabled={saving}>
-        <legend>점 색</legend>
-        {noteColors.map(({ color, label }) => <label key={label} data-note-color={color ?? undefined}>
-          <input type="radio" name="timeline-point-color" checked={editor.color === color}
-            onChange={() => setEditor({ ...editor, color, colorNextSegment: color !== null && editor.colorNextSegment })} />
-          <span className="inu-timeline-swatch" aria-hidden="true" />
-          <span>{label}</span>
-        </label>)}
-      </fieldset>
+      {renderColorChoices(editor.color, color => setEditor({ ...editor, color, colorNextSegment: color !== null && editor.colorNextSegment }))}
       <label className="inu-timeline-color-segment">
         <input type="checkbox" checked={editor.colorNextSegment} disabled={saving || !editor.color}
           onChange={event => setEditor({ ...editor, colorNextSegment: event.target.checked })} />
         다음 점까지 선에도 적용
       </label>
       <div className="inu-timeline-actions">
-        <button type="submit" className="inu-button" disabled={saving || !editor.note.trim()}>메모 저장</button>
+        <button type="submit" className="inu-button" disabled={saving || !editor.turn.trim()}>메모 저장</button>
         <button type="button" className="inu-button" disabled={saving} onClick={() => { setEditor(null); setError(''); }}>취소</button>
         {editor.savedNote && <button type="button" className="inu-button inu-danger" disabled={saving} onClick={() => void deleteNote()}>메모 삭제</button>}
+      </div>
+      {error && <p role="alert" className="inu-help">{error}</p>}
+    </form>}
+    {endEditor && <form className="inu-timeline-detail" onSubmit={event => void saveEndColor(event)}>
+      <strong>{data?.rooms.find(room => room.id === endEditor.id)?.title || '채팅방'} · 끝점 색</strong>
+      {renderColorChoices(endEditor.color, color => setEndEditor({ ...endEditor, color }))}
+      <div className="inu-timeline-actions">
+        <button type="submit" className="inu-button" disabled={saving}>끝점 색 저장</button>
+        <button type="button" className="inu-button" disabled={saving} onClick={() => { setEndEditor(null); setError(''); }}>취소</button>
       </div>
       {error && <p role="alert" className="inu-help">{error}</p>}
     </form>}
