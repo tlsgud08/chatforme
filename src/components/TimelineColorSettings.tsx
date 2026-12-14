@@ -11,7 +11,7 @@ export default function TimelineColorSettings() {
   const [message, setMessage] = useState('');
   const lock = useRef(false);
   const presets = Object.values({
-    ...Object.fromEntries(query.data?.map(preset => [preset.id, preset])),
+    ...Object.fromEntries((query.data ?? []).map(preset => [preset.id, preset])),
     ...changes,
   }).sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
 
