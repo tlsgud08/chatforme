@@ -96,6 +96,8 @@ let timelineHasBranch = true;
 let timelineBranchTurn = 70;
 let timelineMainId = sessionId;
 const timelineEndColors = new Map();
+const timelineEndNotes = new Map();
+const timelineLineColors = new Map();
 const timelinePresets = [
     { id: 'magenta', label: '마젠타', hex: '#d640a8', position: 1, enabled: true },
     { id: 'cyan', label: '시안', hex: '#008da8', position: 2, enabled: true },
@@ -155,7 +157,9 @@ async function setup(context) {
             rooms: [
                 { id: sessionId, title: session.title, parent_session_id: null, fork_turn: null, last_turn: timelineHasBranch ? 70 : 54 },
                 ...(timelineHasBranch ? [
-                    { id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 65, last_turn: timelineBranchTurn, end_color: timelineEndColors.get(timelineBranch) ?? null },
+                    { id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 65, last_turn: timelineBranchTurn,
+                        end_color: timelineEndColors.get(timelineBranch) ?? null, end_note: timelineEndNotes.get(timelineBranch) ?? null,
+                        line_color: timelineLineColors.get(timelineBranch) ?? null },
                     { id: timelineLeftBranch, title: 'Timeline left branch', parent_session_id: sessionId, fork_turn: 68, last_turn: 68 },
                 ] : []),
             ],
@@ -180,6 +184,16 @@ async function setup(context) {
         else if (path === 'rpc/save_session_timeline_end_color') {
             const input = request.postDataJSON();
             timelineEndColors.set(input.target_session, input.note_color);
+            data = null;
+        }
+        else if (path === 'rpc/save_session_timeline_end_note') {
+            const input = request.postDataJSON();
+            timelineEndNotes.set(input.target_session, input.note_text.trim() || null);
+            data = null;
+        }
+        else if (path === 'rpc/save_session_timeline_line_color') {
+            const input = request.postDataJSON();
+            timelineLineColors.set(input.target_session, input.note_color);
             data = null;
         }
         else if (path === 'rpc/save_session_timeline_note') {
@@ -703,11 +717,24 @@ try {
         await timeline.getByRole('radio', { name: '옐로', exact: true }).check();
         await timeline.getByRole('button', { name: '끝점 색 저장', exact: true }).click();
         await timeline.locator(`[data-timeline-dot="${timelineBranch}:70"][data-note-color="yellow"]`).waitFor();
+        await timeline.getByRole('button', { name: '끝점 메모', exact: true }).click();
+        await timeline.getByRole('textbox', { name: '끝점 메모', exact: true }).fill('다음 장면 준비');
+        await timeline.getByRole('button', { name: '끝점 메모 저장', exact: true }).click();
+        await timeline.getByRole('button', { name: 'Timeline branch · 70턴 · 다음 장면 준비', exact: true }).waitFor();
+        assert.equal(timelineNotes.some(note => note.session_id === timelineBranch && note.turn_index === 70), false);
+        await timeline.getByRole('button', { name: '메모', exact: true }).click();
+        assert.equal(await timeline.getByRole('textbox', { name: '메모', exact: true }).inputValue(), '다음 장면 준비');
+        await timeline.getByRole('radio', { name: '시안', exact: true }).check();
+        await timeline.getByRole('button', { name: '메모 저장', exact: true }).click();
+        await timeline.getByRole('button', { name: '메모 저장', exact: true }).waitFor({ state: 'hidden' });
+        assert(timelineNotes.some(note => note.session_id === timelineBranch && note.turn_index === 70 && note.content === '다음 장면 준비'));
         timelineBranchTurn = 71;
         const branchEnd = dot(timelineBranch, 71);
         await branchEnd.waitFor({ timeout: 10000 });
         assert.equal(await branchEnd.getAttribute('data-note-color'), 'yellow');
-        assert.equal(await tiedBranch.count(), 0, 'the endpoint color moves with the endpoint without creating a note');
+        assert.equal(await tiedBranch.getAttribute('data-note-color'), 'cyan', 'the fixed point keeps its own color after the endpoint moves');
+        await timeline.getByRole('button', { name: 'Timeline branch · 70턴 · 다음 장면 준비', exact: true }).waitFor();
+        await timeline.getByRole('button', { name: 'Timeline branch · 71턴 · 다음 장면 준비', exact: true }).waitFor();
         assert((await branchEnd.boundingBox()).y > (await mainEnd.boundingBox()).y, 'a longer branch extends past the main end in side layout');
         await branchEnd.click();
         await timeline.getByRole('button', { name: '시간선 이동', exact: true }).waitFor();
@@ -718,6 +745,16 @@ try {
         await branchLine.focus();
         await branchLine.press('Enter');
         await timeline.locator('.inu-timeline-detail').getByText('Timeline branch', { exact: true }).waitFor();
+        await timeline.getByRole('button', { name: '선 색', exact: true }).click();
+        await timeline.getByRole('radio', { name: '마젠타', exact: true }).check();
+        await timeline.getByRole('button', { name: '선 색 저장', exact: true }).click();
+        const coloredLine = timeline.locator('path[data-line-color="magenta"]');
+        await coloredLine.waitFor({ state: 'attached' });
+        assert.equal(await coloredLine.evaluate(path => getComputedStyle(path).stroke), 'rgb(214, 64, 168)');
+        assert.equal(await dot(timelineBranch, 69).getAttribute('data-line-color'), 'magenta');
+        assert.equal(await tiedBranch.getAttribute('data-line-color'), null);
+        assert.equal(await branchEnd.getAttribute('data-note-color'), 'yellow');
+        assert.equal(await mainEnd.getAttribute('data-line-color'), null);
         await branchLine.press('Enter');
         assert.equal(await timeline.locator('.inu-timeline-detail').count(), 0);
         const noteToDelete = timeline.getByRole('button', { name: 'Timeline branch · 67턴 · Branch note to delete' });
@@ -739,7 +776,7 @@ try {
         await timeline.getByRole('radio', { name: '시안', exact: true }).check();
         await timeline.getByRole('checkbox', { name: '다음 점까지 선에도 적용', exact: true }).check();
         await timeline.getByRole('button', { name: '메모 저장', exact: true }).click();
-        await timeline.locator('[data-timeline-dot][data-note-color="cyan"]').waitFor();
+        await timeline.locator(`[data-timeline-dot="${sessionId}:1"][data-note-color="cyan"]`).waitFor();
         await timeline.locator('path[data-note-color="cyan"]').waitFor({ state: 'attached' });
         const coloredEnd = await timeline.locator('path[data-note-color="cyan"]').evaluate(path => {
             return path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM()).y;

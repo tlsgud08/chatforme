@@ -2,12 +2,14 @@ import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { showConfirmDialog } from '@/lib/dialog';
 import { supabase } from '@/lib/supabase';
-import { buildTimeline, centerTimelineLabels, timelineLanes, timelinePointKey, timelineRows, type SessionTimelineData, type TimelineNote, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
+import { buildTimeline, centerTimelineLabels, timelineLanes, timelinePointKey, timelinePointMemoText, timelineRows, type SessionTimelineData, type TimelineNote, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
 import { fetchTimelineColors, timelineColorsQueryKey } from '@/lib/timelineColors';
 import { loadTimelineLayout, subscribeInterfaceDesign } from '@/lib/interfacePreference';
 import './SessionTimeline.css';
 
 type Selection = { kind: 'line'; id: string } | { kind: 'point'; id: string; turn: number | null };
+type RoomEditor = { id: string } & ({ kind: 'end-color' | 'line-color'; color: string | null } | { kind: 'note'; note: string });
+const roomEditorLabels = { 'end-color': '끝점 색', 'line-color': '선 색', note: '끝점 메모' };
 interface Props {
   sessionId: string;
   onNavigate: (sessionId: string, turn?: number, groupId?: string | null) => void;
@@ -27,6 +29,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     refetchInterval: 5000,
   });
   const data = query.data;
+  const rooms = useMemo(() => new Map(data?.rooms.map(room => [room.id, room])), [data]);
   const { data: presets } = useQuery({ queryKey: timelineColorsQueryKey, queryFn: fetchTimelineColors, staleTime: 30_000 });
   const palette = useMemo(() => new Map(presets?.map(preset => [preset.id, preset.hex])), [presets]);
   const model = useMemo(() => data ? buildTimeline(data) : null, [data]);
@@ -45,7 +48,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
   const [editor, setEditor] = useState<{
     id: string; turn: string; note: string; color: string | null; colorNextSegment: boolean; savedNote?: TimelineNote;
   } | null>(null);
-  const [endEditor, setEndEditor] = useState<{ id: string; color: string | null } | null>(null);
+  const [roomEditor, setRoomEditor] = useState<RoomEditor | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState('');
@@ -92,16 +95,16 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
       && (next.kind === 'line' || (selection.kind === 'point' && selection.turn === next.turn));
     setSelection(same ? null : next);
     setEditor(null);
-    setEndEditor(null);
+    setRoomEditor(null);
     setError('');
   }
 
-  function openEditor(id: string, turn: number | string) {
-    setEndEditor(null);
+  function openEditor(id: string, turn: number | string, initialNote = '') {
+    setRoomEditor(null);
     const value = String(turn);
     const savedNote = value.trim() ? data?.notes.find(note => note.session_id === id && note.turn_index === Number(value)) : undefined;
     setEditor({
-      id, turn: value, note: savedNote?.content ?? '', color: savedNote?.point_color ?? null,
+      id, turn: value, note: savedNote?.content ?? initialNote, color: savedNote?.point_color ?? null,
       colorNextSegment: savedNote?.color_next_segment ?? false, savedNote,
     });
     setError('');
@@ -134,22 +137,30 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     }
   }
 
-  async function saveEndColor(event: FormEvent) {
+  function openRoomEditor(next: RoomEditor) {
+    setEditor(null);
+    setError('');
+    setRoomEditor(next);
+  }
+
+  async function saveRoomEditor(event: FormEvent) {
     event.preventDefault();
-    if (!endEditor || savingRef.current) return;
+    if (!roomEditor || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     setError('');
     try {
-      const { error: failure } = await supabase.rpc('save_session_timeline_end_color', {
-        target_session: endEditor.id, note_color: endEditor.color,
-      });
+      const target_session = roomEditor.id;
+      const { error: failure } = await (roomEditor.kind === 'note'
+        ? supabase.rpc('save_session_timeline_end_note', { target_session, note_text: roomEditor.note })
+        : supabase.rpc(roomEditor.kind === 'line-color' ? 'save_session_timeline_line_color' : 'save_session_timeline_end_color',
+          { target_session, note_color: roomEditor.color }));
       if (failure) throw failure;
       await client.invalidateQueries({ queryKey: ['session-timeline'] });
-      setEndEditor(null);
+      setRoomEditor(null);
     } catch (failure) {
       setError(failure && typeof failure === 'object' && 'message' in failure
-        ? String(failure.message) : '끝점 색을 저장하지 못했습니다.');
+        ? String(failure.message) : '시간선 설정을 저장하지 못했습니다.');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -193,7 +204,8 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
   }
 
   function renderRoute({ roomId, points, anchor, main, continuation }: TimelineRoute) {
-    const room = data?.rooms.find(item => item.id === roomId);
+    const room = rooms.get(roomId);
+    const lineHex = room?.line_color ? palette.get(room.line_color) : undefined;
     const key = timelinePointKey(roomId, points[0].turn);
     const first = coordinates[key];
     const end = coordinates[timelinePointKey(roomId, points[points.length - 1].turn)];
@@ -214,7 +226,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
       ? model?.points.find(point => point.roomId === roomId && point.turn === anchor.turn)
       : undefined;
     return <g key={key} className="inu-timeline-route" data-selected={selected}>
-      <path className={railClass} d={rail} />
+      <path className={railClass} d={rail} data-line-color={room?.line_color ?? undefined} style={{ stroke: lineHex }} />
       {anchorPoint?.colorNextSegment && anchorPoint.color && <path className={railClass} d={`${joint} V${first.y}`}
         data-note-color={anchorPoint.color} style={{ stroke: palette.get(anchorPoint.color) }} aria-hidden="true" />}
       {points.slice(0, -1).map((point, index) => {
@@ -226,7 +238,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
           data-note-color={point.color} style={{ stroke: palette.get(point.color) }} aria-hidden="true" />;
       })}
       {!anchor && points[0].turn !== null && <circle className="inu-timeline-start" data-main={main}
-        cx={start.x} cy={start.y} r={5} aria-hidden="true" />}
+        cx={start.x} cy={start.y} r={5} style={{ fill: lineHex }} aria-hidden="true" />}
       <path className="inu-timeline-route-target" d={rail} role="button" tabIndex={0}
         aria-label={`${room?.title || '채팅방'} ${continuation ? '분기 이후 시간선' : '시간선'}`}
         aria-pressed={selected} onClick={activate} onKeyDown={event => {
@@ -243,17 +255,20 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
   function renderDot(point: TimelinePoint, left: number | string) {
     const key = timelinePointKey(point.roomId, point.turn);
     const color = point.endColor ?? point.color;
-    const hex = color ? palette.get(color) : undefined;
+    const inheritedColor = color == null ? rooms.get(point.roomId)?.line_color : undefined;
+    const presetId = color ?? inheritedColor;
+    const hex = presetId ? palette.get(presetId) : undefined;
     return <span key={key} className="inu-timeline-dot" data-timeline-dot={key}
-      data-main={isMainPoint(point)} data-end={point.end} data-note-color={color ?? undefined} aria-hidden="true"
+      data-main={isMainPoint(point)} data-end={point.end} data-note-color={color ?? undefined}
+      data-line-color={inheritedColor ?? undefined} aria-hidden="true"
       style={{ left, borderColor: hex, backgroundColor: point.end && isMainPoint(point) ? hex : undefined }}
       onClick={() => { if (!saving) toggle({ kind: 'point', id: point.roomId, turn: point.turn }); }} />;
   }
 
-  function renderColorChoices(value: string | null, onChange: (color: string | null) => void) {
+  function renderColorChoices(value: string | null, onChange: (color: string | null) => void, label = '점 색') {
     const options = [{ id: null, label: '기본색', hex: undefined }, ...(presets ?? []).filter(preset => preset.enabled || preset.id === value)];
     return <fieldset className="inu-timeline-colors" disabled={saving}>
-      <legend>점 색</legend>
+      <legend>{label}</legend>
       {options.map(({ id, label, hex }) => <label key={id ?? 'default'}>
         <input type="radio" name="timeline-point-color" checked={id === value} onChange={() => onChange(id)} />
         <span className="inu-timeline-swatch" style={{ backgroundColor: hex }} aria-hidden="true" />
@@ -277,10 +292,11 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     const selected = selection?.kind === 'point' && selection.id === point.roomId && selection.turn === point.turn;
     const room = data?.rooms.find(item => item.id === point.roomId);
     const turn = point.turn === null ? '시작' : `${point.turn}턴`;
+    const memo = timelinePointMemoText(point);
     return <button key={key} type="button" className="inu-timeline-point" aria-pressed={selected} data-main={isMainPoint(point)}
-      disabled={saving} aria-label={`${room?.title || '채팅방'} · ${turn}${point.note ? ` · ${point.note}` : ''}`}
+      disabled={saving} aria-label={`${room?.title || '채팅방'} · ${turn}${memo ? ` · ${memo}` : ''}`}
       onClick={() => toggle({ kind: 'point', id: point.roomId, turn: point.turn })}>
-      <span><b>{turn}</b>{point.note && <span className="inu-timeline-note"> · {point.note}</span>}</span>
+      <span><b>{turn}</b>{memo && <span className="inu-timeline-note"> · {memo}</span>}</span>
     </button>;
   }
 
@@ -328,12 +344,16 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
             시간선 이동
           </button>}
         {selectedTurn != null
-          && <button type="button" className="inu-button" disabled={saving} onClick={() => openEditor(selectedRoom.id, selectedTurn)}>메모</button>}
-        {selectedPoint?.end && selectedTurn != null && <button type="button" className="inu-button" disabled={saving} onClick={() => {
-          setEditor(null);
-          setError('');
-          setEndEditor({ id: selectedRoom.id, color: selectedRoom.end_color ?? null });
-        }}>끝점 색</button>}
+          && <button type="button" className="inu-button" disabled={saving}
+            onClick={() => openEditor(selectedRoom.id, selectedTurn, selectedPoint?.endNote ?? '')}>메모</button>}
+        {selection.kind === 'line' && <button type="button" className="inu-button" disabled={saving}
+          onClick={() => openRoomEditor({ kind: 'line-color', id: selectedRoom.id, color: selectedRoom.line_color ?? null })}>선 색</button>}
+        {selectedPoint?.end && selectedTurn != null && <>
+          <button type="button" className="inu-button" disabled={saving}
+            onClick={() => openRoomEditor({ kind: 'note', id: selectedRoom.id, note: selectedRoom.end_note ?? '' })}>끝점 메모</button>
+          <button type="button" className="inu-button" disabled={saving}
+            onClick={() => openRoomEditor({ kind: 'end-color', id: selectedRoom.id, color: selectedRoom.end_color ?? null })}>끝점 색</button>
+        </>}
       </div>
     </div>}
     {editor && <form className="inu-timeline-detail" onSubmit={event => void saveNote(event)}>
@@ -355,12 +375,15 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
       </div>
       {error && <p role="alert" className="inu-help">{error}</p>}
     </form>}
-    {endEditor && <form className="inu-timeline-detail" onSubmit={event => void saveEndColor(event)}>
-      <strong>{data?.rooms.find(room => room.id === endEditor.id)?.title || '채팅방'} · 끝점 색</strong>
-      {renderColorChoices(endEditor.color, color => setEndEditor({ ...endEditor, color }))}
+    {roomEditor && <form className="inu-timeline-detail" onSubmit={event => void saveRoomEditor(event)}>
+      <strong>{rooms.get(roomEditor.id)?.title || '채팅방'} · {roomEditorLabels[roomEditor.kind]}</strong>
+      {roomEditor.kind !== 'note'
+        ? renderColorChoices(roomEditor.color, color => setRoomEditor({ ...roomEditor, color }), roomEditorLabels[roomEditor.kind])
+        : <label>끝점 메모<textarea rows={2} maxLength={400} value={roomEditor.note} disabled={saving}
+          onChange={event => setRoomEditor({ ...roomEditor, note: event.target.value })} /></label>}
       <div className="inu-timeline-actions">
-        <button type="submit" className="inu-button" disabled={saving}>끝점 색 저장</button>
-        <button type="button" className="inu-button" disabled={saving} onClick={() => { setEndEditor(null); setError(''); }}>취소</button>
+        <button type="submit" className="inu-button" disabled={saving}>{roomEditorLabels[roomEditor.kind]} 저장</button>
+        <button type="button" className="inu-button" disabled={saving} onClick={() => { setRoomEditor(null); setError(''); }}>취소</button>
       </div>
       {error && <p role="alert" className="inu-help">{error}</p>}
     </form>}
