@@ -6,6 +6,7 @@ export interface TimelineRoom {
   last_turn: number | null;
   end_color?: string | null;
   end_note?: string | null;
+  line_color?: string | null;
 }
 
 export interface TimelineNote {
