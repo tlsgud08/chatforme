@@ -4,14 +4,14 @@ export interface TimelineRoom {
   parent_session_id: string | null;
   fork_turn: number | null;
   last_turn: number | null;
+  end_color?: string | null;
 }
 
-export type TimelineNoteColor = 'magenta' | 'cyan' | 'yellow';
 export interface TimelineNote {
   session_id: string;
   turn_index: number;
   content: string;
-  point_color?: TimelineNoteColor | null;
+  point_color?: string | null;
   color_next_segment?: boolean;
 }
 export interface SessionTimelineData {
@@ -26,7 +26,8 @@ export interface TimelinePoint {
   turn: number | null;
   end: boolean;
   note?: string;
-  color?: TimelineNoteColor | null;
+  color?: string | null;
+  endColor?: string | null;
   colorNextSegment?: boolean;
 }
 
@@ -260,6 +261,7 @@ export function buildTimeline(data: SessionTimelineData) {
       points.push({
         roomId: room.id, turn, end: turn === room.last_turn, note: note?.content,
         color: note?.point_color, colorNextSegment: note?.color_next_segment,
+        endColor: turn === room.last_turn ? room.end_color : undefined,
       });
       for (const branch of branches ?? []) {
         if (visited.has(branch.id)) continue;

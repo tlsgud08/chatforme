@@ -119,6 +119,10 @@ try {
     .find(filename => filename.endsWith('_timeline_note_colors.sql'));
   assert.ok(noteColorsMigration);
   await db.exec(migration(noteColorsMigration));
+  const endpointPaletteMigration = readdirSync(new URL('../supabase/migrations/', import.meta.url))
+    .find(filename => filename.endsWith('_timeline_endpoint_and_palettes.sql'));
+  assert.ok(endpointPaletteMigration);
+  await db.exec(migration(endpointPaletteMigration));
   const branchTitleMigration = readdirSync(new URL('../supabase/migrations/', import.meta.url))
     .find(filename => filename.endsWith('_branch_session_with_title.sql'));
   assert.ok(branchTitleMigration);
@@ -182,7 +186,7 @@ try {
   await rpc('save_session_timeline_note', [nestedFork, 1, '분기의 분기에 남긴 기록', null, true]);
   assert.equal((await rpc('get_session_timeline', [room])).notes[0].color_next_segment, false);
   await rpc('save_session_timeline_note', [nestedFork, 1, '분기의 분기에 남긴 기록', 'magenta', true]);
-  await assert.rejects(() => rpc('save_session_timeline_note', [nestedFork, 1, '덮어쓰기', 'green', false]), /check constraint/);
+  await assert.rejects(() => rpc('save_session_timeline_note', [nestedFork, 1, '덮어쓰기', 'green', false]), /foreign key constraint/);
   const timeline = await rpc('get_session_timeline', [room]);
   timelineFixture = timeline;
   timelineNestedId = nestedFork;
@@ -218,6 +222,9 @@ try {
   assert.deepEqual(await query('select * from session_timeline_notes'), []);
   await assert.rejects(() => rpc('save_session_timeline_note', [nestedFork, 1, '권한 없음']), /채팅방/);
   await assert.rejects(() => rpc('save_session_timeline_note', [nestedFork, 1, '권한 없음', 'yellow', true]), /채팅방/);
+  await assert.rejects(() => rpc('save_session_timeline_end_color', [nestedFork, 'yellow']), /채팅방/);
+  assert.deepEqual(await query("update timeline_color_presets set label='금지' where id='cyan' returning id"), []);
+  await assert.rejects(() => query("insert into timeline_color_presets(id,label,hex) values('denied','권한 없음','#123456')"), /row-level security/);
   const nestedNote = '분기의 분기에 남긴 기록';
   assert.equal(await rpc('delete_session_timeline_note', [nestedFork, 1, nestedNote]), false, 'an outsider cannot delete a note');
   await assert.rejects(() => rpc('mutate_session_branch_group', [groupId, nestedFork, 'promote']), /채팅방/);
@@ -231,6 +238,17 @@ try {
   assert.deepEqual((await rpc('get_session_timeline', [room])).notes, []);
   assert.deepEqual((await rpc('get_session_timeline', [nestedFork])).notes, []);
   assert.deepEqual(await query('select id from messages where session_id=$1 order by id', [nestedFork]), nestedMessages);
+  await query("insert into timeline_color_presets(id,label,hex) values('green','초록','#008844')");
+  await rpc('save_session_timeline_note', [nestedFork, 1, '', 'green', true]);
+  await rpc('save_session_timeline_end_color', [nestedFork, 'green']);
+  const colored = await rpc('get_session_timeline', [room]);
+  assert.equal(colored.rooms.find(item => item.id === nestedFork).end_color, 'green');
+  assert.equal(colored.notes[0].content, '');
+  assert.equal(colored.notes[0].point_color, 'green');
+  await query("update timeline_color_presets set enabled=false, label='녹색' where id='green'");
+  assert.equal((await rpc('get_session_timeline', [nestedFork])).rooms.find(item => item.id === nestedFork).end_color, 'green');
+  await rpc('save_session_timeline_end_color', [nestedFork, null]);
+  assert.equal((await rpc('get_session_timeline', [room])).rooms.find(item => item.id === nestedFork).end_color, null);
   const manualRooms = Array.from({ length: 4 }, () => crypto.randomUUID());
   await db.exec('reset role');
   const common = ['터미널 너머에는 아무도 관리하지 않는 오래된 정원이 남아 있었다.', '주머니에서 역무원이 건네준 작은 종이 열쇠를 확인했다.'];
