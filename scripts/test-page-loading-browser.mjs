@@ -96,6 +96,7 @@ let timelineHasBranch = true;
 let timelineBranchTurn = 70;
 let timelineMainId = sessionId;
 const timelineEndColors = new Map();
+const timelineEndNotes = new Map();
 const timelinePresets = [
     { id: 'magenta', label: '마젠타', hex: '#d640a8', position: 1, enabled: true },
     { id: 'cyan', label: '시안', hex: '#008da8', position: 2, enabled: true },
@@ -155,7 +156,8 @@ async function setup(context) {
             rooms: [
                 { id: sessionId, title: session.title, parent_session_id: null, fork_turn: null, last_turn: timelineHasBranch ? 70 : 54 },
                 ...(timelineHasBranch ? [
-                    { id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 65, last_turn: timelineBranchTurn, end_color: timelineEndColors.get(timelineBranch) ?? null },
+                    { id: timelineBranch, title: 'Timeline branch', parent_session_id: sessionId, fork_turn: 65, last_turn: timelineBranchTurn,
+                        end_color: timelineEndColors.get(timelineBranch) ?? null, end_note: timelineEndNotes.get(timelineBranch) ?? null },
                     { id: timelineLeftBranch, title: 'Timeline left branch', parent_session_id: sessionId, fork_turn: 68, last_turn: 68 },
                 ] : []),
             ],
@@ -180,6 +182,11 @@ async function setup(context) {
         else if (path === 'rpc/save_session_timeline_end_color') {
             const input = request.postDataJSON();
             timelineEndColors.set(input.target_session, input.note_color);
+            data = null;
+        }
+        else if (path === 'rpc/save_session_timeline_end_note') {
+            const input = request.postDataJSON();
+            timelineEndNotes.set(input.target_session, input.note_text.trim() || null);
             data = null;
         }
         else if (path === 'rpc/save_session_timeline_note') {
@@ -703,11 +710,23 @@ try {
         await timeline.getByRole('radio', { name: '옐로', exact: true }).check();
         await timeline.getByRole('button', { name: '끝점 색 저장', exact: true }).click();
         await timeline.locator(`[data-timeline-dot="${timelineBranch}:70"][data-note-color="yellow"]`).waitFor();
+        await timeline.getByRole('button', { name: '끝점 메모', exact: true }).click();
+        await timeline.getByRole('textbox', { name: '끝점 메모', exact: true }).fill('다음 장면 준비');
+        await timeline.getByRole('button', { name: '끝점 메모 저장', exact: true }).click();
+        await timeline.getByRole('button', { name: 'Timeline branch · 70턴 · 다음 장면 준비', exact: true }).waitFor();
+        assert.equal(timelineNotes.some(note => note.session_id === timelineBranch && note.turn_index === 70), false);
+        await timeline.getByRole('button', { name: '메모', exact: true }).click();
+        assert.equal(await timeline.getByRole('textbox', { name: '메모', exact: true }).inputValue(), '다음 장면 준비');
+        await timeline.getByRole('button', { name: '메모 저장', exact: true }).click();
+        await timeline.getByRole('button', { name: '메모 저장', exact: true }).waitFor({ state: 'hidden' });
+        assert(timelineNotes.some(note => note.session_id === timelineBranch && note.turn_index === 70 && note.content === '다음 장면 준비'));
         timelineBranchTurn = 71;
         const branchEnd = dot(timelineBranch, 71);
         await branchEnd.waitFor({ timeout: 10000 });
         assert.equal(await branchEnd.getAttribute('data-note-color'), 'yellow');
-        assert.equal(await tiedBranch.count(), 0, 'the endpoint color moves with the endpoint without creating a note');
+        assert.equal(await tiedBranch.getAttribute('data-note-color'), null, 'the endpoint color follows the latest turn');
+        await timeline.getByRole('button', { name: 'Timeline branch · 70턴 · 다음 장면 준비', exact: true }).waitFor();
+        await timeline.getByRole('button', { name: 'Timeline branch · 71턴 · 다음 장면 준비', exact: true }).waitFor();
         assert((await branchEnd.boundingBox()).y > (await mainEnd.boundingBox()).y, 'a longer branch extends past the main end in side layout');
         await branchEnd.click();
         await timeline.getByRole('button', { name: '시간선 이동', exact: true }).waitFor();

@@ -5,6 +5,7 @@ export interface TimelineRoom {
   fork_turn: number | null;
   last_turn: number | null;
   end_color?: string | null;
+  end_note?: string | null;
 }
 
 export interface TimelineNote {
@@ -28,6 +29,7 @@ export interface TimelinePoint {
   note?: string;
   color?: string | null;
   endColor?: string | null;
+  endNote?: string | null;
   colorNextSegment?: boolean;
 }
 
@@ -43,6 +45,10 @@ export interface TimelineRoute {
 }
 
 export const timelinePointKey = (roomId: string, turn: number | null) => `${roomId}:${turn ?? 'empty'}`;
+
+export function timelinePointMemoText(point: TimelinePoint) {
+  return [...new Set([point.note, point.endNote].filter(Boolean))].join(' · ');
+}
 
 export function timelineRows(routes: TimelineRoute[], centered = false) {
   const turns = new Map<number | null, Array<{ point: TimelinePoint; anchor?: TimelineAnchor }>>();
@@ -76,7 +82,8 @@ export function timelineRows(routes: TimelineRoute[], centered = false) {
 
 function estimatedLabelLines(point: TimelinePoint, width: number) {
   const turn = point.turn === null ? '시작' : `${point.turn}턴`;
-  const text = point.note ? `${turn} · ${point.note}` : turn;
+  const memo = timelinePointMemoText(point);
+  const text = memo ? `${turn} · ${memo}` : turn;
   return text.split('\n').reduce((total, line) => {
     const lineWidth = [...line].reduce((sum, character) => sum + (/[^\x00-\x7F]/.test(character) ? 13 : 7), 0);
     return total + Math.max(1, Math.ceil(lineWidth / Math.max(36, width)));
@@ -262,6 +269,7 @@ export function buildTimeline(data: SessionTimelineData) {
         roomId: room.id, turn, end: turn === room.last_turn, note: note?.content,
         color: note?.point_color, colorNextSegment: note?.color_next_segment,
         endColor: turn === room.last_turn ? room.end_color : undefined,
+        endNote: turn === room.last_turn ? room.end_note : undefined,
       });
       for (const branch of branches ?? []) {
         if (visited.has(branch.id)) continue;

@@ -2,12 +2,13 @@ import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { showConfirmDialog } from '@/lib/dialog';
 import { supabase } from '@/lib/supabase';
-import { buildTimeline, centerTimelineLabels, timelineLanes, timelinePointKey, timelineRows, type SessionTimelineData, type TimelineNote, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
+import { buildTimeline, centerTimelineLabels, timelineLanes, timelinePointKey, timelinePointMemoText, timelineRows, type SessionTimelineData, type TimelineNote, type TimelinePoint, type TimelineRoute } from '@/lib/sessionTimeline';
 import { fetchTimelineColors, timelineColorsQueryKey } from '@/lib/timelineColors';
 import { loadTimelineLayout, subscribeInterfaceDesign } from '@/lib/interfacePreference';
 import './SessionTimeline.css';
 
 type Selection = { kind: 'line'; id: string } | { kind: 'point'; id: string; turn: number | null };
+type EndEditor = { id: string } & ({ kind: 'color'; color: string | null } | { kind: 'note'; note: string });
 interface Props {
   sessionId: string;
   onNavigate: (sessionId: string, turn?: number, groupId?: string | null) => void;
@@ -45,7 +46,7 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
   const [editor, setEditor] = useState<{
     id: string; turn: string; note: string; color: string | null; colorNextSegment: boolean; savedNote?: TimelineNote;
   } | null>(null);
-  const [endEditor, setEndEditor] = useState<{ id: string; color: string | null } | null>(null);
+  const [endEditor, setEndEditor] = useState<EndEditor | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState('');
@@ -96,12 +97,12 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     setError('');
   }
 
-  function openEditor(id: string, turn: number | string) {
+  function openEditor(id: string, turn: number | string, initialNote = '') {
     setEndEditor(null);
     const value = String(turn);
     const savedNote = value.trim() ? data?.notes.find(note => note.session_id === id && note.turn_index === Number(value)) : undefined;
     setEditor({
-      id, turn: value, note: savedNote?.content ?? '', color: savedNote?.point_color ?? null,
+      id, turn: value, note: savedNote?.content ?? initialNote, color: savedNote?.point_color ?? null,
       colorNextSegment: savedNote?.color_next_segment ?? false, savedNote,
     });
     setError('');
@@ -134,22 +135,29 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     }
   }
 
-  async function saveEndColor(event: FormEvent) {
+  function openEndEditor(next: EndEditor) {
+    setEditor(null);
+    setError('');
+    setEndEditor(next);
+  }
+
+  async function saveEndEditor(event: FormEvent) {
     event.preventDefault();
     if (!endEditor || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     setError('');
     try {
-      const { error: failure } = await supabase.rpc('save_session_timeline_end_color', {
-        target_session: endEditor.id, note_color: endEditor.color,
-      });
+      const target_session = endEditor.id;
+      const { error: failure } = await (endEditor.kind === 'color'
+        ? supabase.rpc('save_session_timeline_end_color', { target_session, note_color: endEditor.color })
+        : supabase.rpc('save_session_timeline_end_note', { target_session, note_text: endEditor.note }));
       if (failure) throw failure;
       await client.invalidateQueries({ queryKey: ['session-timeline'] });
       setEndEditor(null);
     } catch (failure) {
       setError(failure && typeof failure === 'object' && 'message' in failure
-        ? String(failure.message) : '끝점 색을 저장하지 못했습니다.');
+        ? String(failure.message) : '끝점 설정을 저장하지 못했습니다.');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -277,10 +285,11 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
     const selected = selection?.kind === 'point' && selection.id === point.roomId && selection.turn === point.turn;
     const room = data?.rooms.find(item => item.id === point.roomId);
     const turn = point.turn === null ? '시작' : `${point.turn}턴`;
+    const memo = timelinePointMemoText(point);
     return <button key={key} type="button" className="inu-timeline-point" aria-pressed={selected} data-main={isMainPoint(point)}
-      disabled={saving} aria-label={`${room?.title || '채팅방'} · ${turn}${point.note ? ` · ${point.note}` : ''}`}
+      disabled={saving} aria-label={`${room?.title || '채팅방'} · ${turn}${memo ? ` · ${memo}` : ''}`}
       onClick={() => toggle({ kind: 'point', id: point.roomId, turn: point.turn })}>
-      <span><b>{turn}</b>{point.note && <span className="inu-timeline-note"> · {point.note}</span>}</span>
+      <span><b>{turn}</b>{memo && <span className="inu-timeline-note"> · {memo}</span>}</span>
     </button>;
   }
 
@@ -328,12 +337,14 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
             시간선 이동
           </button>}
         {selectedTurn != null
-          && <button type="button" className="inu-button" disabled={saving} onClick={() => openEditor(selectedRoom.id, selectedTurn)}>메모</button>}
-        {selectedPoint?.end && selectedTurn != null && <button type="button" className="inu-button" disabled={saving} onClick={() => {
-          setEditor(null);
-          setError('');
-          setEndEditor({ id: selectedRoom.id, color: selectedRoom.end_color ?? null });
-        }}>끝점 색</button>}
+          && <button type="button" className="inu-button" disabled={saving}
+            onClick={() => openEditor(selectedRoom.id, selectedTurn, selectedPoint?.endNote ?? '')}>메모</button>}
+        {selectedPoint?.end && selectedTurn != null && <>
+          <button type="button" className="inu-button" disabled={saving}
+            onClick={() => openEndEditor({ kind: 'note', id: selectedRoom.id, note: selectedRoom.end_note ?? '' })}>끝점 메모</button>
+          <button type="button" className="inu-button" disabled={saving}
+            onClick={() => openEndEditor({ kind: 'color', id: selectedRoom.id, color: selectedRoom.end_color ?? null })}>끝점 색</button>
+        </>}
       </div>
     </div>}
     {editor && <form className="inu-timeline-detail" onSubmit={event => void saveNote(event)}>
@@ -355,11 +366,14 @@ export default function SessionTimeline({ sessionId, onNavigate }: Props) {
       </div>
       {error && <p role="alert" className="inu-help">{error}</p>}
     </form>}
-    {endEditor && <form className="inu-timeline-detail" onSubmit={event => void saveEndColor(event)}>
-      <strong>{data?.rooms.find(room => room.id === endEditor.id)?.title || '채팅방'} · 끝점 색</strong>
-      {renderColorChoices(endEditor.color, color => setEndEditor({ ...endEditor, color }))}
+    {endEditor && <form className="inu-timeline-detail" onSubmit={event => void saveEndEditor(event)}>
+      <strong>{data?.rooms.find(room => room.id === endEditor.id)?.title || '채팅방'} · {endEditor.kind === 'color' ? '끝점 색' : '끝점 메모'}</strong>
+      {endEditor.kind === 'color'
+        ? renderColorChoices(endEditor.color, color => setEndEditor({ ...endEditor, color }))
+        : <label>끝점 메모<textarea rows={2} maxLength={400} value={endEditor.note} disabled={saving}
+          onChange={event => setEndEditor({ ...endEditor, note: event.target.value })} /></label>}
       <div className="inu-timeline-actions">
-        <button type="submit" className="inu-button" disabled={saving}>끝점 색 저장</button>
+        <button type="submit" className="inu-button" disabled={saving}>{endEditor.kind === 'color' ? '끝점 색 저장' : '끝점 메모 저장'}</button>
         <button type="button" className="inu-button" disabled={saving} onClick={() => { setEndEditor(null); setError(''); }}>취소</button>
       </div>
       {error && <p role="alert" className="inu-help">{error}</p>}
