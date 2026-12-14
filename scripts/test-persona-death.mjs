@@ -452,20 +452,37 @@ try {
   assert.ok(note && endRow > rows.findIndex(row => row.includes(note)) && gaps[endRow] > 0,
     'growing a branch extends the visible time between its last note and its endpoint');
   assert.deepEqual(advancedTree.parents, initialTree.parents, 'advancing a branch preserves nested ancestry');
-  const promoted = buildTimeline({
-    group_id: 'group', main_id: 'nested', notes: [],
+  const inheritedHistory = {
+    group_id: 'group', main_id: 'original', notes: [],
     rooms: [
       { id: 'original', title: 'Original', last_turn: 101, parent_session_id: null, fork_turn: null },
       { id: 'branch', title: 'Branch', last_turn: 95, parent_session_id: 'original', fork_turn: 70 },
-      { id: 'nested', title: 'Nested', last_turn: 45, parent_session_id: 'branch', fork_turn: 29 },
+      { id: 'nested', title: 'Earlier fork', last_turn: 45, parent_session_id: 'branch', fork_turn: 29 },
+    ],
+  };
+  const siblings = buildTimeline(inheritedHistory);
+  assert.deepEqual(siblings.routes.find(route => route.roomId === 'nested').anchor, { id: 'original', turn: 29 });
+  assert.deepEqual(siblings.routes.find(route => route.roomId === 'branch').anchor, { id: 'original', turn: 70 });
+  assert.equal(siblings.points.some(point => point.roomId === 'branch' && point.turn === 29), false);
+  assert.equal(inheritedHistory.rooms[2].parent_session_id, 'branch', 'rendering does not alter the recorded source room');
+  const deepForks = buildTimeline({
+    ...inheritedHistory,
+    rooms: [...inheritedHistory.rooms,
+      { id: 'later', title: 'Later fork', last_turn: 90, parent_session_id: 'branch', fork_turn: 80 },
+      { id: 'early', title: 'Earlier inherited fork', last_turn: 32, parent_session_id: 'later', fork_turn: 25 },
     ],
   });
+  assert.deepEqual(deepForks.parents.get('later'), { id: 'branch', turn: 80 });
+  assert.deepEqual(deepForks.parents.get('early'), { id: 'original', turn: 25 });
+
+  const promoted = buildTimeline({ ...inheritedHistory, main_id: 'nested' });
   assert.equal(promoted.mainThrough.get('original'), 29, 'a nested fork from inherited history moves the main split earlier');
   const originalContinuation = promoted.routes.find(route => route.roomId === 'original' && route.continuation);
-  const branchPrefix = promoted.routes.find(route => route.roomId === 'branch' && route.main);
+  const newMain = promoted.routes.find(route => route.roomId === 'nested' && route.main);
   assert.deepEqual(originalContinuation.anchor, { id: 'original', turn: 29 });
-  assert.deepEqual(branchPrefix.anchor, originalContinuation.anchor);
-  assert.deepEqual(promoted.routes.find(route => route.roomId === 'branch' && route.continuation).anchor,
+  assert.deepEqual(newMain.anchor, originalContinuation.anchor);
+  assert.equal(promoted.routes.some(route => route.roomId === 'branch' && route.main), false);
+  assert.deepEqual(promoted.routes.find(route => route.roomId === 'branch').anchor,
     { id: 'original', turn: 70 }, 'branches that continue later retain their own fork');
   for (const centered of [false, true]) {
     const { lanes } = timelineLanes(promoted.routes, centered);
