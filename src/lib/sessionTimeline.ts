@@ -211,17 +211,36 @@ function timelineRoutes(points: TimelinePoint[], parents: TimelineParents, mainT
 
 export function buildTimeline(data: SessionTimelineData) {
   const rooms = new Map(data.rooms.map(room => [room.id, room]));
-  const children = new Map<string, TimelineRoom[]>();
-  const roots: TimelineRoom[] = [];
+  const origins: TimelineParents = new Map();
   for (const room of data.rooms) {
     const parent = room.parent_session_id ? rooms.get(room.parent_session_id) : undefined;
-    if (parent && room.fork_turn !== null && parent.last_turn !== null) {
-      const siblings = children.get(parent.id) ?? [];
-      siblings.push(room);
-      children.set(parent.id, siblings);
-    } else {
-      roots.push(room);
+    if (parent && parent.id !== room.id && room.fork_turn !== null && parent.last_turn !== null) {
+      origins.set(room.id, { id: parent.id, turn: room.fork_turn });
     }
+  }
+
+  const graphOrigins: TimelineParents = new Map();
+  const children = new Map<string, Array<{ room: TimelineRoom; turn: number }>>();
+  const roots: TimelineRoom[] = [];
+  for (const room of data.rooms) {
+    const origin = origins.get(room.id);
+    if (!origin) {
+      roots.push(room);
+      continue;
+    }
+    // A fork in inherited history belongs on the ancestor's line at that turn.
+    let parentId = origin.id;
+    const seen = new Set([room.id, parentId]);
+    let earlierOrigin = origins.get(parentId);
+    while (earlierOrigin && origin.turn < earlierOrigin.turn && !seen.has(earlierOrigin.id)) {
+      parentId = earlierOrigin.id;
+      seen.add(parentId);
+      earlierOrigin = origins.get(parentId);
+    }
+    graphOrigins.set(room.id, { id: parentId, turn: origin.turn });
+    const siblings = children.get(parentId) ?? [];
+    siblings.push({ room, turn: origin.turn });
+    children.set(parentId, siblings);
   }
 
   const noteByRoom = new Map<string, Map<number, TimelineNote>>();
@@ -234,11 +253,12 @@ export function buildTimeline(data: SessionTimelineData) {
   const mainThrough = new Map<string, number | null>();
   let main = data.main_id ? rooms.get(data.main_id) : data.rooms[0];
   if (main) mainThrough.set(main.id, main.last_turn);
-  while (main?.parent_session_id && main.fork_turn !== null) {
-    const parent = rooms.get(main.parent_session_id);
-    if (!parent || mainThrough.has(parent.id) || !children.get(parent.id)?.includes(main)) break;
-    const cutoff = mainThrough.get(main.id) ?? main.fork_turn;
-    mainThrough.set(parent.id, Math.min(main.fork_turn, cutoff));
+  while (main) {
+    const origin = graphOrigins.get(main.id);
+    const parent = origin && rooms.get(origin.id);
+    if (!origin || !parent || mainThrough.has(parent.id)) break;
+    const cutoff = mainThrough.get(main.id) ?? origin.turn;
+    mainThrough.set(parent.id, Math.min(origin.turn, cutoff));
     main = parent;
   }
 
@@ -253,8 +273,7 @@ export function buildTimeline(data: SessionTimelineData) {
       return;
     }
     const forks = new Map<number, TimelineRoom[]>();
-    for (const child of children.get(room.id) ?? []) {
-      const turn = child.fork_turn!;
+    for (const { room: child, turn } of children.get(room.id) ?? []) {
       const branches = forks.get(turn) ?? [];
       branches.push(child);
       forks.set(turn, branches);
