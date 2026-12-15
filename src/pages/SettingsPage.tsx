@@ -199,10 +199,10 @@ export default function SettingsPage() {
         <InterfacePreferences />
         <section className="mt-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-white">채팅 줄바꿈 개선</h2>
-            <p className="mt-1 text-xs text-slate-500">띄어쓰기 단위로 줄을 나눕니다. 전역 설정을 따르는 채팅방에 적용됩니다.</p>
+            <h2 className="text-sm font-semibold text-white">개선된 줄바꿈 사용</h2>
+            <p className="mt-1 text-xs text-slate-500">새로 생성하는 채팅방의 기본값입니다. 기존 채팅방에는 영향을 주지 않습니다.</p>
           </div>
-          <Toggle aria-label="채팅 줄바꿈 개선" checked={chatWrap.readable} disabled={chatWrap.busy} onChange={chatWrap.save} />
+          <Toggle aria-label="개선된 줄바꿈 사용" checked={chatWrap.readable} disabled={chatWrap.busy} onChange={chatWrap.save} />
         </section>
         {/* 계정 동기화 테마 */}
         <ThemePreferences userId={user!.id}/>

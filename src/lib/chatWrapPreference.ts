@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { showToast } from '@/lib/toast';
 
-export type ChatWrapMode = 'default' | 'readable' | 'legacy';
 const table = 'chat_wrap_preferences';
 
 function useChatWrap(userId: string | undefined, sessionId: string | null | undefined, enabled = true) {
@@ -25,11 +24,9 @@ function useSaveChatWrap(userId: string | undefined, sessionId: string | null) {
   const client = useQueryClient();
   const queryKey = [table, userId, sessionId] as const;
   return useMutation({
-    mutationFn: async (readable: boolean | null) => {
+    mutationFn: async (readable: boolean) => {
       if (!userId) throw new Error('로그인이 필요합니다.');
-      const { error } = readable === null && sessionId
-        ? await supabase.from(table).delete().eq('user_id', userId).eq('session_id', sessionId)
-        : await supabase.from(table).upsert({ user_id: userId, session_id: sessionId, readable }, { onConflict: 'user_id,session_id' });
+      const { error } = await supabase.from(table).upsert({ user_id: userId, session_id: sessionId, readable }, { onConflict: 'user_id,session_id' });
       if (error) throw error;
     },
     onSuccess: async (_result, readable) => {
@@ -51,16 +48,13 @@ export function useGlobalChatWrapSettings(userId?: string) {
 }
 
 export function useRoomChatWrap(userId?: string, sessionId?: string) {
-  const global = useGlobalChatWrap(userId);
   const room = useChatWrap(userId, sessionId, !!sessionId);
-  const inherited = global.data ?? true;
-  return { mode: room.data == null ? 'default' : room.data ? 'readable' : 'legacy',
-    readable: room.data ?? inherited, global: inherited, loading: room.isLoading };
+  return { readable: room.data ?? true, loading: room.isLoading || room.isError };
 }
 
 export function useRoomChatWrapSettings(userId: string | undefined, sessionId: string) {
   const room = useRoomChatWrap(userId, sessionId);
   const mutation = useSaveChatWrap(userId, sessionId);
   return { ...room, busy: room.loading || mutation.isPending,
-    save: (mode: ChatWrapMode) => mutation.mutate(mode === 'default' ? null : mode === 'readable') };
+    save: mutation.mutate };
 }
