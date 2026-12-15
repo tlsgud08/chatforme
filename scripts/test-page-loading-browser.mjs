@@ -483,6 +483,33 @@ async function verifyFluidSceneReading() {
     }
 }
 
+async function verifyCodeNoiseRendering() {
+    const context = await browser.newContext({ viewport: { width: 420, height: 720 }, serviceWorkers: 'block' });
+    const previous = messages;
+    try {
+        await setup(context);
+        await context.route('https://loading-check.test/rest/v1/noise_text_settings*', route => route.fulfill({json:{frames_per_second:18,max_length:5}}));
+        messages = previous.slice(0,2).map((message,index) => ({ ...message, content: index ? '```INFO\n  앞 {noise=5}\n**{noise=2}** *{noise=3}*\n{{noise=5}} {noise=6}\n```\n\n인라인 `{noise=4}`' : 'Test' }));
+        const page = await context.newPage();
+        page.on('pageerror', error => errors.push(error.message));
+        await page.goto(origin + '/chat/' + sessionId);
+        const block = page.locator('.chat-message-content pre');
+        await block.waitFor();
+        await page.waitForFunction(() => document.querySelector('.chat-message-content pre')?.textContent.includes('{{noise=5}} {noise=6}'));
+        assert.equal(await block.locator('.chat-noise-text').count(),3);
+        assert.equal(await block.locator('strong .chat-noise-text').count(),1);
+        assert.equal(await block.locator('em .chat-noise-text').count(),1);
+        const inline = page.locator('.chat-message-content p code .chat-noise-text');
+        await inline.waitFor();
+        assert.equal((await inline.textContent()).length,4);
+        const target = block.locator('.chat-noise-text > span').first();
+        await target.scrollIntoViewIfNeeded();
+        const initial = await target.textContent();
+        assert.equal(initial.length,5);
+        await page.waitForFunction(first => { const t = document.querySelector('.chat-message-content pre .chat-noise-text > span')?.textContent; return t?.length === 5 && t !== first; }, initial);
+        console.log(JSON.stringify({fencedNoise:true,inlineNoise:true,codeNoiseAnimation:true,codeNoiseLimit:true}));
+    } finally { messages = previous; await context.close(); }
+}
 async function verifyFailedRouteReload() {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     try {
@@ -1153,6 +1180,7 @@ try {
         assert((await editorPage.evaluate(id=>localStorage.getItem('inuchat:work-editor-draft:'+id),workId)).includes('Newer unsaved title'));
         console.log(JSON.stringify({editorAtomicSave:true,newerEditorInputAndDraftPreserved:true}));
         await editorContext.close();
+        await verifyCodeNoiseRendering();
         await verifyFluidSceneReading();
         await verifySceneLayoutDuringSend();
         await verifyLegacyBrowserTurns();
