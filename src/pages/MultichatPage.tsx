@@ -286,7 +286,7 @@ export default function MultichatPage() {
       const claim = await supabase.rpc('claim_multichat_response', { target_room: data.room.id, retry });
       if (claim.error) throw claim.error; if (!claim.data) return; ticket = claim.data as Ticket;
       setGenerationMessageId(ticket.messageId);
-      const prepared = await prepareMultichatContext(data.room.id, ticket.round, data.profile, ticket);
+      const prepared = await prepareMultichatContext(data.room.id, ticket.round, data.profile, ticket, abort.signal);
       const knowledgeOptions = prepared.session.knowledge_enabled ? {
         sessionId: data.room.id, revision: prepared.session.knowledge_revision ?? 0, apiKey: key, signal: abort.signal,
         setup: prepared.knowledgeSetup,

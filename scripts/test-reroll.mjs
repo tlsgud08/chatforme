@@ -38,6 +38,7 @@ try {
   const { generate } = await server.ssrLoadModule('/src/lib/llm/index.ts');
   const { createGenerationProgress } = await server.ssrLoadModule('/src/lib/generationProgress.ts');
   const { assemblePrompt } = await server.ssrLoadModule('/src/lib/prompt/assemble.ts');
+  const { loadActivePlugins } = await server.ssrLoadModule('/src/lib/activePlugins.ts');
   const { applySemiContext } = await server.ssrLoadModule('/src/lib/semiSession.ts');
   const { withoutSyncDateTags } = await server.ssrLoadModule('/src/lib/syncDate.ts');
   const { resolvePromptCache } = await server.ssrLoadModule('/src/lib/llm/promptCache.ts');
@@ -68,7 +69,7 @@ try {
     setCacheDiagnostics() {}, setSession() {}, setPendingSave() {}, cacheSessionCount() {},
     publishGeneration: (id, content) => { if (content === null) registry.delete(id); },
     readLiveThemeContext: async () => ({ session, themes: [], names: [], scope: null, dayNight: false }),
-    loadWorkCombination: async () => null, loadSemiContext: async () => semiContext,
+    loadWorkCombination: async () => null, loadSemiContext: async () => semiContext, loadActivePlugins,
     generationContext: async () => { if (failure === 'context') throw Error('fixture context failure'); return { messages: history, summary: '', summaryLastTurn: 0, contextHash: 'context' }; },
     buildHistory: messages => messages,
     getActiveKeywordContents: (_messages, input) => { keywords.push(input); return []; },

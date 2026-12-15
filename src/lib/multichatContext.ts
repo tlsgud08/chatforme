@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { assemblePrompt } from './prompt/assemble';
 import { loadWorkCombination } from './workCombinationData';
+import { loadActivePlugins } from './activePlugins';
 import { activeThemeWorkIds } from './workCombination';
 import { loadWorkThemeCatalog } from './workThemeData';
 import { automaticThemeEnabled, dayNightCatalogNames, dayNightModeEnabled, themeCatalogPrompt } from './themeDirectives';
@@ -20,7 +21,7 @@ export async function multichatTranscript(id: string): Promise<Message[]> {
   }
 }
 
-export async function prepareMultichatContext(id: string, round: number, profile: Profile, turnState: MultichatTurnState = { progressMode: 'together', activeSlot: null }) {
+export async function prepareMultichatContext(id: string, round: number, profile: Profile, turnState: MultichatTurnState = { progressMode: 'together', activeSlot: null }, signal?: AbortSignal) {
   const [sessionResult, configResult, membersResult, transcript] = await Promise.all([
     supabase.from('sessions').select('*').eq('id', id).single(),
     supabase.from('platform_config').select('system_prompt,multichat_system_prompt,theme_prompt').eq('id', 1).single(),
@@ -31,12 +32,13 @@ export async function prepareMultichatContext(id: string, round: number, profile
   const session = sessionResult.data as Session, config = configResult.data!;
   const members = membersResult.data as MultichatMember[];
   if (members.length !== 2) throw new Error('두 참여자의 설정을 불러오지 못했습니다.');
-  const [workResult, notesResult, startResult, catalog, booksResult] = await Promise.all([
+  const [workResult, notesResult, startResult, catalog, booksResult, plugins] = await Promise.all([
     supabase.from('works').select('*').eq('id', session.work_id).single(),
     supabase.from('story_notes').select('*').eq('session_id', id).order('created_at'),
     session.start_config_id ? supabase.from('start_configs').select('*').eq('id', session.start_config_id).single() : Promise.resolve({ data: null, error: null }),
     loadWorkThemeCatalog(session, session.user_id),
     supabase.from('keyword_books').select('*').in('work_id', activeThemeWorkIds(session)).order('sort_order'),
+    loadActivePlugins(session.active_plugins, session.work_id, signal),
   ]);
   for (const result of [workResult, notesResult, startResult, booksResult]) if (result.error) throw result.error;
   const work = workResult.data as Work, start = startResult.data as StartConfig | null;
@@ -63,7 +65,7 @@ export async function prepareMultichatContext(id: string, round: number, profile
     systemPrompt: [config.system_prompt, config.multichat_system_prompt].filter(Boolean).join('\n\n'),
     mainPrompt: multichatParticipantLabels([work.main_prompt, work.multichat_prompt].filter(Boolean).join('\n\n')), workCombination: combination,
     userNote: members.map(m => `PC${m.slot} User Notes\n${m.user_note ?? ''}`).join('\n\n'),
-    summary, storyNotes: ((notesResult.data ?? []) as StoryNote[]).map(n => n.content), plugins: session.active_plugins,
+    summary, storyNotes: ((notesResult.data ?? []) as StoryNote[]).map(n => n.content), plugins,
     keywordBookContents: keywords, autoThemeEnabled: auto, dayNightThemeNames: dayNight ? dayNightCatalogNames(catalog.themes, !!catalog.scope) : [],
     themePrompt: config.theme_prompt, themeCatalog: themeCatalogPrompt(catalog.themes, dayNight, catalog.scope),
     history: history.map(m => ({ role: m.role, content: m.role === 'assistant' ? multichatNarrative(m.content, members) : resolveMultichatVariables(multichatParticipantLabels(m.content), members), ...(m.id === cache.messageId && { cacheBreakpoint: true }) })), latestUserMessage: resolveMultichatVariables(multichatParticipantLabels(latest.content), members),
