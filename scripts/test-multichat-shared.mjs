@@ -190,6 +190,7 @@ try{
  const palette={accent:'#111111',accentText:'#ffffff',main:'#ffffff',mainText:'#111111'};
  const themes=[{id:'scene1',name:'Scene one',work_id:work,owner_id:a,work_shared:true,dark_colors:palette,light_colors:palette},{id:'scene2',name:'Scene two',work_id:extra,owner_id:b,work_shared:false,dark_colors:palette,light_colors:palette}];
  let outgoing,requested=[];
+ let pluginSource={id:'plugin',work_id:work,name:'style',description:'live description',prompt:'PLUGIN BODY'};
  globalThis.fetch=async(input,init={})=>{
   const url=new URL(String(input));requested.push(url.pathname);
   if(url.hostname==='openrouter.ai'){outgoing={headers:init.headers,body:JSON.parse(init.body)};return new Response('data: {"choices":[{"delta":{"content":"COMPLETE"}}]}\n\ndata: {"usage":{"prompt_tokens":9,"completion_tokens":8,"cost":0.01}}\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});}
@@ -199,6 +200,11 @@ try{
   else if(table==='platform_config')value={system_prompt:'PLATFORM',multichat_system_prompt:'MULTI RULES',theme_prompt:'THEME RULES',work_combination_prompt:'COMBINATION RULES'};
   else if(table==='multichat_members')value=[{slot:1,user_note:'PC1 NOTE',personas:{name:'누리',description:'HOST DESCRIPTION'}},{slot:2,user_note:'PC2 NOTE',personas:{name:'소희',description:'GUEST DESCRIPTION'}}];
   else if(table==='messages')value=transcript;
+  else if(table==='plugins'){
+   assert.equal(select,'id,work_id,name,description,prompt');
+   assert.equal(url.searchParams.get('id'),'in.(plugin)');
+   value=pluginSource?[pluginSource]:[];
+  }
   else if(table==='story_notes')value=[{content:'STORY NOTE'}];
   else if(table==='keyword_books')value=[{keywords:['guard'],content:'KEYWORD BODY',activation_turns:3}];
   else if(table==='themes')value=themes;
@@ -222,10 +228,13 @@ try{
   assert.equal(outgoing.body.messages.at(-1).role,'user');
   assert.ok(outgoing.body.messages.every(message=>['system','user','assistant'].includes(message.role)));
   assert.ok(!requested.some(path=>path.includes('party')),'party messages are never read by the prompt pipeline');
+  pluginSource={...pluginSource,name:'live style',prompt:'UPDATED LIVE BODY'};
   for(const slot of [1,2]){
    const previous=transcript.at(-1).content;
    transcript.at(-1).content=`${slot===1?'누리':'소희'}(PC${slot}): solo action`;
    const solo=await prepareMultichatContext(room,2,profile,{progressMode:'solo',activeSlot:slot});
+   assert.ok(JSON.stringify(solo.assembled.systemParts).includes('UPDATED LIVE BODY'));
+   assert.ok(!JSON.stringify(solo.assembled.systemParts).includes('PLUGIN BODY'));
    assert.ok(solo.assembled.systemParts.persona.includes('Internal PC1 mapping')&&solo.assembled.systemParts.persona.includes('Internal PC2 mapping'));
    assert.ok(solo.assembled.systemParts.keywords.includes(`multichat_mode=solo\nmultichat_active_pc=PC${slot}`));
    await generate('openrouter',{apiKey:`PC${slot} LOCAL KEY`,model:solo.model,sessionId:room,...solo.assembled,reasoning:solo.reasoning,maxOutputTokens:solo.maxOutputTokens,onChunk:()=>{}});
@@ -235,6 +244,8 @@ try{
    assert.ok(!solo.assembled.systemParts.core.includes('Reflect both player'));
    transcript.at(-1).content=previous;
   }
+  pluginSource=null;
+  await assert.rejects(()=>prepareMultichatContext(room,2,profile),/접근할 수 없습니다/);
   console.log('Shared multichat actual SDK → common assembler → HTTP adapter: both personas/notes, combination, themes, keyword books, memory, plugins, summary cutoff and valid PC input wire role passed');
  }finally{globalThis.fetch=originalFetch;globalThis.localStorage=originalStorage;}
 
