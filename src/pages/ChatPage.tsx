@@ -32,6 +32,7 @@ import { loadDefaultReasoning, modelsFor, normalizeReasoning, toOpenRouterModel 
 import { assemblePrompt } from '@/lib/prompt/assemble';
 import { applyPersonaArchives, applyPersonaDeaths, type PersonaArchiveContext, type PersonaDeathContext } from '@/lib/personaDeathPrompt';
 import { loadWorkCombination } from '@/lib/workCombinationData';
+import { loadActivePlugins } from '@/lib/activePlugins';
 import { workThemeScopeKey } from '@/lib/workCombination';
 import { loadWorkThemeCatalog } from '@/lib/workThemeData';
 import { resolvePromptCache } from '@/lib/llm/promptCache';
@@ -1061,9 +1062,10 @@ export default function ChatPage() {
       if (result.error || !result.value) return { value: null, error: result.error, label: '테마 설정 조회 실패' };
       try {
         let liveTheme = result.value;
-        const [workCombination, semiContext] = await Promise.all([
+        const [workCombination, semiContext, plugins] = await Promise.all([
           loadWorkCombination(liveTheme.session, work, controller.signal),
           loadSemiContext(session.id, controller.signal),
+          loadActivePlugins(session.active_plugins, work.id, controller.signal),
         ]);
         if (liveTheme.session.theme_override == null) {
           const knownWorks = workCombination ? [{ id: work.id, title: work.title }, ...workCombination.works] : undefined;
@@ -1072,7 +1074,7 @@ export default function ChatPage() {
         }
         controller.signal.throwIfAborted();
         timing.mark('themes');
-        return { value: { liveTheme, workCombination, semiContext }, error: null, label: '' };
+        return { value: { liveTheme, workCombination, semiContext, plugins }, error: null, label: '' };
       } catch (error) { return { value: null, error, label: '대화 연결·작품 설정 확인 실패' }; }
     });
     let completeMessages = messages;
@@ -1201,7 +1203,7 @@ export default function ChatPage() {
       releaseSend();
       return;
     }
-    const { liveTheme, workCombination, semiContext } = prepared.value;
+    const { liveTheme, workCombination, semiContext, plugins } = prepared.value;
     const personaContext = personaTurn ?? personaArchiveContext ?? personaDeathContext;
     const activePersona = personaContext ? personaContext.persona : persona;
 
@@ -1219,7 +1221,7 @@ export default function ChatPage() {
       autoThemeEnabled:automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope),dayNightThemeNames:liveTheme.names,themePrompt,themeCatalog:themeCatalogPrompt(liveTheme.themes,liveTheme.dayNight,liveTheme.scope),
       systemPrompt, mainPrompt: work.main_prompt, workCombination, userNote: session.user_note,
       summary: effectiveSummary, storyNotes: storyNotes.map((note) => note.content), persona: activePersona,
-      plugins: session.active_plugins,
+      plugins,
       keywordBookContents: getActiveKeywordContents(baseMessages.filter(message => message.id !== sourceUserMessage?.id), promptText),
       history: historyMsgs.map((m) => ({ role: m.role, content: m.content,
         ...(m.id === promptCache.messageId && { cacheBreakpoint: true }) })),

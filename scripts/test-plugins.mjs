@@ -49,10 +49,21 @@ const normalTests = `
     queueKnowledge: async () => {}, messageReadControllerRef: { current: new AbortController() },
   });
   const cases = ${JSON.stringify(cases)}, modes = ${JSON.stringify(modes)};
+  const { supabase } = await server.ssrLoadModule('/src/lib/supabase.ts');
+  let sourcePlugins = [], pluginQueries = 0;
+  const originalFrom = supabase.from.bind(supabase);
+  supabase.from = table => {
+    if (table !== 'plugins') return originalFrom(table);
+    pluginQueries++;
+    let ids;
+    return { select() { return this; }, in(_column, selected) { ids = selected; return this; }, abortSignal() { return this; },
+      then(resolve, reject) { return Promise.resolve({ data: sourcePlugins.filter(row => ids.includes(row.id)).reverse(), error: null }).then(resolve, reject); } };
+  };
   let requests = 0;
   for (const test of cases) for (const mode of modes) {
     const plugins = makePlugins(test.count, test.long);
     session.active_plugins = plugins;
+    sourcePlugins = plugins;
     session.user_note = 'PERSISTENT_USER_NOTE';
     session.prompt_cache_enabled = mode !== 'off';
     session.prompt_cache_auto_latest = mode === 'latest';
@@ -70,6 +81,11 @@ const normalTests = `
       if (mode === 'latest') assert.equal(marked[0].role, 'assistant');
       requests++;
     }
+    const updated = plugins.map((row, index) => ({ ...row, name: 'UPDATED_' + index, prompt: 'LIVE_' + index + '_BODY' }));
+    sourcePlugins = updated;
+    await send(); requests++;
+    assertPlugins(bodies.at(-1), updated, plugins);
+    sourcePlugins = plugins;
     session.knowledge_enabled = true;
     const beforeKnowledge = bodies.length;
     await send(); requests++;
@@ -82,8 +98,10 @@ const normalTests = `
     await send(); requests++;
     assertPlugins(bodies.at(-1), session.active_plugins, [plugins[middle]]);
     session.active_plugins = [];
+    const beforeEmpty = pluginQueries;
     await send(); requests++;
     assertPlugins(bodies.at(-1), [], plugins);
+    assert.equal(pluginQueries, beforeEmpty, 'empty selection does not query plugins');
   }
   assert.deepEqual(errors, []);
   console.log('Normal chat: ' + requests + ' real send/reroll HTTP requests passed (3/10/30/100 plugins, 30 long prompts, repeated sends, peer context, information management ON/OFF, all cache modes, middle/all deactivation).');
@@ -108,7 +126,9 @@ try {
   const { generate } = await server.ssrLoadModule('/src/lib/llm/index.ts');
   const { applyKnowledge, emptyState } = await server.ssrLoadModule('/src/lib/knowledge/core.ts');
   const { DEFAULT_KNOWLEDGE_CONFIG } = await server.ssrLoadModule('/src/lib/knowledge/types.ts');
-  let sent, requests = 0, largestBytes = 0;
+  let sent, requests = 0, largestBytes = 0, pluginQueries = 0;
+  let sourcePlugins = [];
+  const { loadActivePlugins, loadActivePluginMetadata } = await server.ssrLoadModule('/src/lib/activePlugins.ts');
   const session = { id: 'room', user_id: 'owner', work_id: 'work', summary: '', summary_last_turn: 0, active_plugins: [], theme_override: 'dark' };
   const profile = { default_model: 'fixture/model', default_reasoning: { send: false }, default_output_tokens: 256 };
   const members = [1, 2].map(slot => ({ slot, user_note: 'PERSISTENT_USER_NOTE', personas: { name: slot === 1 ? '누리' : '소희', description: `PERSONA_${slot}` } }));
@@ -118,13 +138,15 @@ try {
     { id: 'u2', role: 'user', content: '소희(PC2): 현재 행동', turn_index: 2 },
   ].map(row => ({ ...row, is_active_variant: true, is_hidden: false, generation_status: 'complete' }));
   supabase.from = table => {
+    let ids;
+    if (table === 'plugins') pluginQueries++;
     const query = {
-      select() { return this; }, eq() { return this; }, in() { return this; }, order() { return this; }, range() { return this; },
+      select() { return this; }, eq() { return this; }, in(_column, selected) { ids = selected; return this; }, order() { return this; }, range() { return this; }, abortSignal() { return this; },
       single() { return this; },
       then(resolve, reject) {
         const data = ({ sessions: structuredClone(session), platform_config: { system_prompt: 'PLATFORM', multichat_system_prompt: 'MULTI_RULES', theme_prompt: '' },
           multichat_members: members, messages: transcript, works: { id: 'work', main_prompt: 'WORLD', multichat_prompt: 'MULTI_WORLD' },
-          story_notes: [{ content: 'STORY_NOTE' }], themes: [], keyword_books: [],
+          story_notes: [{ content: 'STORY_NOTE' }], themes: [], keyword_books: [], plugins: sourcePlugins.filter(row => !ids || ids.includes(row.id)).reverse(),
         })[table];
         assert.notEqual(data, undefined, `expected table ${table}`);
         return Promise.resolve({ data, error: null }).then(resolve, reject);
@@ -141,6 +163,7 @@ try {
   for (const test of cases) for (const mode of modes) for (const progressMode of ['together', 'solo']) {
     const plugins = makePlugins(test.count, test.long);
     session.active_plugins = plugins;
+    sourcePlugins = plugins;
     session.prompt_cache_enabled = mode !== 'off';
     session.prompt_cache_auto_latest = mode === 'latest';
     session.prompt_cache_message_id = null;
@@ -161,6 +184,10 @@ try {
       assert.ok(JSON.stringify(body.messages).includes('PERSONA_1'));
       assert.ok(JSON.stringify(body.messages).includes('PERSONA_2'));
     }
+    const updated = plugins.map((row, index) => ({ ...row, name: 'UPDATED_' + index, prompt: 'LIVE_' + index + '_BODY' }));
+    sourcePlugins = updated;
+    assertPlugins(await send(), updated, plugins);
+    sourcePlugins = plugins;
     session.knowledge_enabled = true;
     assertPlugins(await send(), plugins);
     assert.ok(JSON.stringify(sent.messages).includes('KNOWLEDGE_RULE_SENTINEL'));
@@ -169,8 +196,26 @@ try {
     session.active_plugins = plugins.filter((_, index) => index !== middle);
     assertPlugins(await send(), session.active_plugins, [plugins[middle]]);
     session.active_plugins = [];
+    const beforeEmpty = pluginQueries;
     assertPlugins(await send(), [], plugins);
+    assert.equal(pluginQueries, beforeEmpty, 'empty selection does not query plugins');
   }
+  // Live lookup does not trust a legacy snapshot after deletion or scope loss.
+  const refs = makePlugins(3);
+  sourcePlugins = refs;
+  let before = pluginQueries;
+  assert.deepEqual(await loadActivePlugins(refs, 'work'), refs);
+  assert.equal(pluginQueries, before + 1, 'one batch for multiple plugins');
+  assert.equal((await loadActivePluginMetadata(refs, 'work')).size, 3);
+  sourcePlugins = refs.slice(0, 2);
+  await assert.rejects(() => loadActivePlugins(refs, 'work'), /3번.*접근/);
+  sourcePlugins = refs.map((row, i) => i === 1 ? { ...row, work_id: 'other-work' } : row);
+  await assert.rejects(() => loadActivePlugins(refs, 'work'), /2번.*접근/);
+  sourcePlugins = refs;
+  const abort = new AbortController(); abort.abort();
+  before = pluginQueries;
+  await assert.rejects(() => loadActivePlugins(refs, 'work', abort.signal), /abort/i);
+  assert.equal(pluginQueries, before);
   console.log(`Multichat: ${requests} real context/HTTP requests passed (same plugin sizes, shared/solo PC2, information management ON/OFF, all cache modes, repeated sends and deactivation). Largest request: ${largestBytes} bytes.`);
   console.log('No paid model calls: HTTP responses and DB rows were fixtures; production prompt/adapter code ran unchanged.');
 } finally {
