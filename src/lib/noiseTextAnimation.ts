@@ -1,12 +1,14 @@
+import { defaultNoiseTextConfig, maxNoiseTextLength } from './noiseTextConfig';
+
 const alphabets = [
   '가거낙늘달뒤렴릉마묵별삿쇠아을잎잠츰하흔',
   '影冥禍門禁祭魂夜鏡鬼神封隠闇哭境異忘縛淵',
   'あかさねぬめよらをんカケシツネハメヰヱン',
 ];
-export const initialNoiseText = '묵禍ぬ門흔ツ밤影め禁달ン封よ낙闇ア을鏡ね';
+const initialFrame = '묵禍ぬ門흔ツ밤影め禁달ン封よ낙闇ア을鏡ね';
+export const initialNoiseText = initialFrame.repeat(Math.ceil(maxNoiseTextLength / initialFrame.length)).slice(0, maxNoiseTextLength);
 
 const frameCount = 64;
-const frameInterval = 55;
 
 interface Target { text: Text; length: number; offset: number; }
 
@@ -15,6 +17,7 @@ const targets = new Map<Element, Target>();
 let observer: IntersectionObserver | undefined;
 let motion: MediaQueryList | undefined;
 let timer: number | undefined;
+let rate = defaultNoiseTextConfig.frames_per_second;
 let frames: string[] | undefined;
 let frame = 0;
 
@@ -39,9 +42,19 @@ function paintFrame() {
   }
 }
 
+export function applyNoiseTextRate(next: number) {
+  if (rate === next) return;
+  rate = next;
+  if (timer !== undefined) {
+    window.clearInterval(timer);
+    timer = undefined;
+    updateTimer();
+  }
+}
+
 function updateTimer() {
   if (visible.size && !document.hidden && !motion?.matches) {
-    timer ??= window.setInterval(paintFrame, frameInterval);
+    timer ??= window.setInterval(paintFrame, 1000 / rate);
   } else if (timer !== undefined) {
     window.clearInterval(timer);
     timer = undefined;

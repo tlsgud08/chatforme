@@ -1161,6 +1161,11 @@ try {
         const adminContext = await browser.newContext({serviceWorkers:'block'});
         await setup(adminContext);
         await adminContext.route('https://loading-check.test/rest/v1/rpc/is_settings_admin', route => route.fulfill({ json: true }));
+        let noiseTextSettings = { frames_per_second: 18, max_length: 20 };
+        await adminContext.route('https://loading-check.test/rest/v1/noise_text_settings*', route => {
+            if (route.request().method() === 'PATCH') noiseTextSettings = { ...noiseTextSettings, ...route.request().postDataJSON() };
+            return route.fulfill({ json: noiseTextSettings });
+        });
         let adminLoadFailed=true, adminSaves=0, adminSaveBody;
         const adminConfig={system_prompt:'ORIGINAL GLOBAL',theme_prompt:'ORIGINAL THEME',multichat_system_prompt:'ORIGINAL MULTI',work_combination_prompt:'',summary_prompt:'ORIGINAL SUMMARY',semi_multichat_prompt:'ORIGINAL SEMI',semi_sync_summary_prompt:'ORIGINAL SYNC',persona_death_prompt:'',persona_living_archive_prompt:'',persona_transition_notice_template:'',knowledge_config:{}};
         await adminContext.route('https://loading-check.test/rest/v1/platform_config*',route=>route.fulfill({status:adminLoadFailed?503:200,contentType:'application/json',body:JSON.stringify(adminLoadFailed?{message:'configuration unavailable'}:adminConfig)}));
@@ -1172,6 +1177,18 @@ try {
         const adminPage=await adminContext.newPage();
         await adminPage.goto(origin+'/settings');
         await adminPage.getByRole('button',{name:'운영자',exact:true}).click();
+        const noiseRateInput = adminPage.getByRole('spinbutton', { name: '초당 갱신 횟수', exact: true });
+        const noiseLengthInput = adminPage.getByRole('spinbutton', { name: '최대 글자 수', exact: true });
+        const noiseRateSave = adminPage.getByRole('button', { name: '노이즈 텍스트 설정 저장', exact: true });
+        await noiseRateInput.fill('61');
+        assert.ok(await noiseRateSave.isDisabled());
+        await noiseRateInput.fill('25');
+        await noiseLengthInput.fill('101');
+        assert.ok(await noiseRateSave.isDisabled());
+        await noiseLengthInput.fill('32');
+        await noiseRateSave.click();
+        await adminPage.getByText('노이즈 텍스트 설정을 저장했습니다.', { exact: true }).waitFor();
+        assert.deepEqual(noiseTextSettings, { frames_per_second: 25, max_length: 32 });
         await adminPage.getByRole('button', { name: '색 추가', exact: true }).click();
         await adminPage.getByLabel('프리셋 4 이름').fill('바다');
         await adminPage.getByLabel('프리셋 4 색').fill('#1144aa');

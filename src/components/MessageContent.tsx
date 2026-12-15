@@ -1,8 +1,12 @@
-import { Component, memo, useMemo, type ReactNode } from 'react';
+import { Component, memo, useEffect, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkSpoiler from '@/lib/remarkSpoiler';
-import remarkNoiseText, { maxNoiseTextLength } from '@/lib/remarkNoiseText';
+import remarkNoiseText from '@/lib/remarkNoiseText';
+import { useQuery } from '@tanstack/react-query';
+import { defaultNoiseTextConfig, isNoiseTextLength } from '@/lib/noiseTextConfig';
+import { fetchNoiseTextSettings, noiseTextSettingsQueryKey, noiseTextSettingsStaleTime } from '@/lib/noiseTextSettings';
+import { applyNoiseTextRate } from '@/lib/noiseTextAnimation';
 import NoiseText from './NoiseText';
 import Spoiler from './Spoiler';
 import MarkdownImage from './MarkdownImage';
@@ -15,8 +19,17 @@ import GenerationStatus from './GenerationStatus';
 
 const remarkPlugins = [remarkGfm, remarkSpoiler];
 const streamingRemarkPlugins = [remarkGfm, [remarkSpoiler, { streaming: true }] as [typeof remarkSpoiler, { streaming: boolean }]];
-const noiseRemarkPlugins = [...remarkPlugins, remarkNoiseText];
-const streamingNoiseRemarkPlugins = [...streamingRemarkPlugins, remarkNoiseText];
+function NoiseMessageMarkdown({ text, streaming, components }: { text: string; streaming: boolean; components: Components }) {
+  const { data = defaultNoiseTextConfig } = useQuery({
+    queryKey: noiseTextSettingsQueryKey, queryFn: fetchNoiseTextSettings, staleTime: noiseTextSettingsStaleTime,
+  });
+  useEffect(() => { applyNoiseTextRate(data.frames_per_second); }, [data.frames_per_second]);
+  const plugins = useMemo(() => [
+    ...(streaming ? streamingRemarkPlugins : remarkPlugins),
+    [remarkNoiseText, { maxLength: data.max_length }] as [typeof remarkNoiseText, { maxLength: number }],
+  ], [streaming, data.max_length]);
+  return <ReactMarkdown remarkPlugins={plugins} components={components}>{text}</ReactMarkdown>;
+}
 
 type MarkdownBoundaryProps = { text: string; streaming: boolean; children: ReactNode };
 
@@ -52,7 +65,7 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
         span: ({ node, children }) => {
           const properties = node?.properties;
           const length = Number(properties?.dataNoiseText ?? properties?.['data-noise-text']);
-          if (Number.isInteger(length) && length >= 1 && length <= maxNoiseTextLength) return <NoiseText key={length} length={length} />;
+          if (isNoiseTextLength(length)) return <NoiseText key={length} length={length} />;
           if (properties && ('dataSpoiler' in properties || 'data-spoiler' in properties)) return <Spoiler>{children}</Spoiler>;
           return <span>{children}</span>;
         },
@@ -91,18 +104,14 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
   }), [mutedTextClassName, showImages]);
   const visibleContent = role === 'assistant' ? stripSyncDateTags(stripThemeDirectives(content, status === 'streaming'), status === 'streaming') : content;
   const hasNoiseText = visibleContent.includes('{{noisetext=');
-  const plugins = status === 'streaming'
-    ? (hasNoiseText ? streamingNoiseRemarkPlugins : streamingRemarkPlugins)
-    : (hasNoiseText ? noiseRemarkPlugins : remarkPlugins);
+  const streaming = status === 'streaming';
   if (generationProgress && !visibleContent.trim()) return <GenerationStatus progress={generationProgress} />;
   return (<div className="chat-message-content">
     <MarkdownBoundary text={visibleContent} streaming={status === 'streaming'}>
-      <ReactMarkdown
-        remarkPlugins={plugins}
-        components={components}
-      >
-        {visibleContent || (status === 'streaming' ? '다른 창에서 응답을 생성하고 있습니다…' : status === 'interrupted' ? '응답이 중단되었습니다.' : '')}
-      </ReactMarkdown>
+      {hasNoiseText ? <NoiseMessageMarkdown text={visibleContent} streaming={streaming} components={components} /> :
+        <ReactMarkdown remarkPlugins={streaming ? streamingRemarkPlugins : remarkPlugins} components={components}>
+          {visibleContent || (streaming ? '다른 창에서 응답을 생성하고 있습니다…' : status === 'interrupted' ? '응답이 중단되었습니다.' : '')}
+        </ReactMarkdown>}
     </MarkdownBoundary>
     {generationProgress && <GenerationStatus progress={generationProgress} savingOnly />}
   </div>);
