@@ -111,6 +111,7 @@ const grammar = readFileSync(new URL('../src/lib/remarkNoiseText.ts', import.met
   .replace("'micromark-core-commonmark'", JSON.stringify(import.meta.resolve('micromark-core-commonmark')))
   .replace("'./noiseTextConfig'", JSON.stringify(configModule));
 const grammarPlugin = (await import(asModule(grammar))).default;
+const { splitNoiseCodeText } = await import(configModule);
 const parse = (value, maxLength = 20) => unified().use(remarkParse).use(remarkGfm).use(grammarPlugin, { maxLength }).parse(value).children[0].children;
 const tag = '{noise=5}';
 for (const [marker, type] of [['*', 'emphasis'], ['**', 'strong']]) {
@@ -133,4 +134,12 @@ for (const literal of ['{{noisetext=5}}', '{{noise=5}}', '{noise=5}}', '{{noise=
 }
 assert.equal(parse('{noise=2}{noise=3}').length, 2);
 assert.equal(parse('{noise=5}', 4)[0].type, 'text');
-console.log('Noise text: admin-only settings, validated rate and length, one visible-only timer, adjacent Korean emphasis and literal code passed.');
+assert.deepEqual(splitNoiseCodeText('  앞 {noise=5}\n**{noise=2}** 뒤\n', 20), ['  앞 ', 5, '\n**', 2, '** 뒤\n']);
+assert.deepEqual(splitNoiseCodeText('{noise=2}{noise=3}', 20), [2, 3]);
+assert.deepEqual(splitNoiseCodeText('{noise=100}', 100), [100]);
+for (const literal of ['{{noisetext=5}}', '{{noise=5}}', '{noise=5}}', '{{noise=5}', '{noise=5', '{noise=0}', '{noise=01}', '{noise=}', '{noise=21}', '{noise=101}', '{noise=10000}', '{PC}']) {
+  assert.deepEqual(splitNoiseCodeText(literal, 20), [literal]);
+}
+assert.deepEqual(splitNoiseCodeText('{{noise=5}} {noise=2}', 20), ['{{noise=5}} ', 2]);
+assert.deepEqual(splitNoiseCodeText('{noise=5}', 4), ['{noise=5}']);
+console.log('Noise text: admin-only settings, validated rate and length, one visible-only timer, adjacent Korean emphasis and code rendering rules passed.');

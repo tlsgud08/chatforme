@@ -69,6 +69,20 @@ const html = renderToStaticMarkup(h(ReactMarkdown, {
 assert.ok(html.includes('인물 정보'), 'the actual Markdown pipeline retains a multiword title');
 assert.ok(html.includes('  [상태] <strong class="font-bold">평온</strong>'));
 
+
+const { splitNoiseCodeText } = await import(uri(compile('src/lib/noiseTextConfig.ts')));
+const renderNoise = value => splitNoiseCodeText(value, 5).map((part,index) =>
+  typeof part === 'number' ? h('span', {key:index,'data-test-noise':part}, '가'.repeat(part)) : part);
+const noiseRaw = '  앞 {noise=5}\n**{noise=2}** · *{noise=3}*\n{{noise=5}} {noise=6} {noise=0} {noise=';
+for (const {value} of styles.CODE_BLOCK_STYLES) {
+  const markup = renderToStaticMarkup(h(Status, {style:value,renderText:renderNoise}, h('code',null,noiseRaw)));
+  assert.ok(markup.includes('  앞 <span data-test-noise="5">가가가가가</span>\n'), value);
+  assert.ok(markup.includes('<strong class="font-bold"><span data-test-noise="2">가가</span></strong>'), value);
+  assert.ok(markup.includes('<span data-test-noise="3">가가가</span></em>'), value);
+  assert.ok(markup.includes('{{noise=5}} {noise=6} {noise=0} {noise='), value);
+  assert.equal((markup.match(/data-test-noise=/g) || []).length,3);
+}
+
 // The corporate decoration follows live theme accents; body text and every
 // other status style retain the common foreground/secondary-color variables.
 const css=postcss.parse(readFileSync(new URL('../src/components/StatusCodeBlock.css',import.meta.url),'utf8'));

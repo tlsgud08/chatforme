@@ -4,32 +4,33 @@ import LegacyCodeBlock from './MarkdownCodeBlock';
 import { appliedCodeBlockStyle, subscribeCodeBlockStyle, type CodeBlockStyle } from '@/lib/codeBlockStyles';
 import './StatusCodeBlock.css';
 
-function formatEmphasis(value: ReactNode, muted: string): ReactNode {
+function formatEmphasis(value: ReactNode, muted: string, renderText: (value: string) => ReactNode): ReactNode {
   if (typeof value !== 'string') return value;
   const result: ReactNode[] = [];
   let cursor = 0;
   for (const match of value.matchAll(/(\*\*([^*\n]+)\*\*|\*([^*\n]+)\*)/g)) {
     const index = match.index;
-    if (index > cursor) result.push(value.slice(cursor, index));
-    result.push(match[2] ? <strong key={index} className="font-bold">{match[2]}</strong>
-      : <em key={index} className={muted}>{match[3]}</em>);
+    if (index > cursor) result.push(renderText(value.slice(cursor, index)));
+    result.push(match[2] ? <strong key={index} className="font-bold">{renderText(match[2])}</strong>
+      : <em key={index} className={muted}>{renderText(match[3])}</em>);
     cursor = index + match[0].length;
   }
-  if (cursor < value.length) result.push(value.slice(cursor));
-  return result.length ? result.map((part, index) => <Fragment key={index}>{part}</Fragment>) : value;
+  if (cursor < value.length) result.push(renderText(value.slice(cursor)));
+  return result.length ? result.map((part, index) => <Fragment key={index}>{part}</Fragment>) : renderText(value);
 }
 
 /** Keep the existing Legacy component's markup, typography and fixed colors intact. */
-export default function StatusCodeBlock({ children, mutedTextClassName = 'chat-muted-text', style: previewStyle }: {
+export default function StatusCodeBlock({ children, mutedTextClassName = 'chat-muted-text', style: previewStyle, renderText = value => value }: {
   children: ReactNode;
   mutedTextClassName?: string;
   style?: CodeBlockStyle;
+  renderText?: (value: string) => ReactNode;
 }) {
   const appliedStyle = useSyncExternalStore(subscribeCodeBlockStyle, appliedCodeBlockStyle, () => 'basic' as const);
   const style = previewStyle ?? appliedStyle;
   const [collapsed, setCollapsed] = useState(false);
   const paneId = useId();
-  if (style === 'legacy') return <LegacyCodeBlock mutedTextClassName={mutedTextClassName}>{children}</LegacyCodeBlock>;
+  if (style === 'legacy') return <LegacyCodeBlock mutedTextClassName={mutedTextClassName} renderText={renderText}>{children}</LegacyCodeBlock>;
 
   const code = isValidElement<{ className?: string; children?: ReactNode; node?: { data?: { meta?: unknown } } }>(children) ? children : null;
   const language = code?.props.className?.match(/(?:^|\s)language-([^\s]+)/)?.[1] ?? '';
@@ -38,7 +39,7 @@ export default function StatusCodeBlock({ children, mutedTextClassName = 'chat-m
   const content = code?.props.children ?? children;
   // A user bubble's on-accent color does not apply to a page-colored block.
   const blockMutedTextClassName = mutedTextClassName === 'chat-user-muted-text' ? 'cf-user-muted-text' : mutedTextClassName;
-  const body = <pre className="cf-raw"><code>{formatEmphasis(content, blockMutedTextClassName)}</code></pre>;
+  const body = <pre className="cf-raw"><code>{formatEmphasis(content, blockMutedTextClassName, renderText)}</code></pre>;
   const foldable = style !== 'basic';
   const fold = foldable && title ? <button className="cf-fold" type="button" aria-expanded={!collapsed}
     aria-controls={paneId} onClick={() => setCollapsed(value => !value)}>
