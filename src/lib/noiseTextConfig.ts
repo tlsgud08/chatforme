@@ -1,3 +1,5 @@
+export const noiseTextTagPrefix = '{noise=';
+
 export const minNoiseTextRate = 1;
 export const maxNoiseTextRate = 60;
 export const minNoiseTextLength = 1;

@@ -112,7 +112,7 @@ const grammar = readFileSync(new URL('../src/lib/remarkNoiseText.ts', import.met
   .replace("'./noiseTextConfig'", JSON.stringify(configModule));
 const grammarPlugin = (await import(asModule(grammar))).default;
 const parse = (value, maxLength = 20) => unified().use(remarkParse).use(remarkGfm).use(grammarPlugin, { maxLength }).parse(value).children[0].children;
-const tag = '{{noisetext=5}}';
+const tag = '{noise=5}';
 for (const [marker, type] of [['*', 'emphasis'], ['**', 'strong']]) {
   const phrase = parse('나는' + marker + tag + ' 라고 해' + marker);
   assert.equal(phrase[1].type, type);
@@ -125,8 +125,12 @@ assert.equal(parse('나는***' + tag + '***라고 해')[1].children[0].children[
 assert.equal(parse('기존 *강조* ' + tag)[1].type, 'emphasis');
 assert.equal(parse('`*' + tag + '*`')[0].type, 'inlineCode');
 assert.equal(parse('나는\\*' + tag + '*라고 해')[0].value, '나는*');
-assert.equal(parse('{{noisetext=21}}')[0].type, 'text');
-assert.equal(parse('{{noisetext=100}}', 100)[0].data.hProperties['data-noise-text'], 100);
-assert.equal(parse('{{noisetext=33}}', 32)[0].type, 'text');
-assert.equal(parse('{{noisetxt=5}}')[0].type, 'text');
+assert.equal(parse('{noise=21}')[0].type, 'text');
+assert.equal(parse('{noise=100}', 100)[0].data.hProperties['data-noise-text'], 100);
+assert.equal(parse('{noise=33}', 32)[0].type, 'text');
+for (const literal of ['{{noisetext=5}}', '{{noise=5}}', '{noise=5}}', '{{noise=5}', '{noise=5', '{noise=0}', '{noise=01}', '{noise=}', '{PC}']) {
+  assert.deepEqual(parse(literal).map(({ type, value }) => [type, value]), [['text', literal]]);
+}
+assert.equal(parse('{noise=2}{noise=3}').length, 2);
+assert.equal(parse('{noise=5}', 4)[0].type, 'text');
 console.log('Noise text: admin-only settings, validated rate and length, one visible-only timer, adjacent Korean emphasis and literal code passed.');
