@@ -19,7 +19,8 @@ try {
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to authenticated;
     create table public.profiles (id uuid primary key);
-    create table public.sessions (id uuid primary key, user_id uuid, guest_id uuid);
+    create table public.sessions (id uuid primary key, user_id uuid, guest_id uuid, multichat_room_id uuid);
+    create table public.multichat_members (room_id uuid, user_id uuid, primary key(room_id,user_id));
     alter table public.sessions enable row level security;
     grant select on public.sessions to authenticated;
     create policy session_members on public.sessions for select to authenticated
@@ -58,9 +59,43 @@ try {
   await db.exec('reset role');
   await db.query('delete from public.sessions where id = $1', [room]);
   assert.deepEqual((await read()).rows, [{session_id: null, readable: true}]);
+
+  // Existing effective values are frozen; new rooms take the current default.
+  const oldRoom = '20000000-0000-0000-0000-000000000002';
+  const newRoom = '20000000-0000-0000-0000-000000000003';
+  const sharedSession = '20000000-0000-0000-0000-000000000004';
+  const multiRoom = '30000000-0000-0000-0000-000000000001';
+  await db.query('insert into public.sessions (id,user_id) values ($1,$2)', [oldRoom,host]);
+  const snapshot = readdirSync(migrations).find(name => name.endsWith('_chat_wrap_snapshot.sql'));
+  assert.ok(snapshot);
+  await db.exec(readFileSync(new URL(snapshot,migrations), 'utf8'));
+  await asUser(host);
+  assert.deepEqual((await read()).rows, [{session_id:null,readable:true},{session_id:oldRoom,readable:true}]);
+  await write(host,null,false);
+  await db.exec('reset role');
+  await db.query('insert into public.sessions (id,user_id) values ($1,$2)', [newRoom,host]);
+  await db.query('insert into public.sessions (id,user_id,multichat_room_id) values ($1,$2,$3)', [sharedSession,host,multiRoom]);
+  await asUser(host);
+  assert.deepEqual((await read()).rows, [
+    {session_id:null,readable:false},{session_id:oldRoom,readable:true},
+    {session_id:newRoom,readable:false},{session_id:sharedSession,readable:false}
+  ]);
+  await write(host,newRoom,true);
+  await write(host,null,true);
+  assert.equal((await read()).rows.find(row=>row.session_id===newRoom).readable,true);
+  assert.equal((await read()).rows.find(row=>row.session_id===sharedSession).readable,false);
+  await asUser(guest);
+  await write(guest,null,false);
+  await db.exec('reset role');
+  await db.query('insert into public.multichat_members values ($1,$2)', [multiRoom,guest]);
+  await asUser(guest);
+  assert.deepEqual((await read()).rows,[{session_id:null,readable:false},{session_id:sharedSession,readable:false}]);
+  await write(guest,null,true);
+  assert.equal((await read()).rows.find(row=>row.session_id===sharedSession).readable,false);
+  await db.exec('reset role');
   await db.exec('set role anon');
   await assert.rejects(read(), /permission denied/);
-  console.log('Chat wrap: account default, per-participant overrides, inheritance, RLS and room deletion OK');
+  console.log('Chat wrap: account default, per-participant settings, creation snapshots, global changes, RLS and room deletion OK');
 } finally {
   await db.close();
 }
