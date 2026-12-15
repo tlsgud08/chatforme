@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import SceneShareThemeSettings from './SceneShareThemeSettings';
 import TimelineColorSettings from './TimelineColorSettings';
+import NoiseTextSettings from './NoiseTextSettings';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { showConfirmDialog } from '@/lib/dialog';
@@ -102,6 +103,7 @@ export default function AdminSettings() {
 
   return <div data-settings-section="admin" className="flex flex-col gap-6">
     <h2 className="text-lg font-semibold">관리자 설정</h2>
+    <NoiseTextSettings />
     <TimelineColorSettings />
     <fieldset disabled={!draft || saving} className="flex min-w-0 flex-col gap-6 disabled:opacity-60">
       {editors.map(editor => <section key={editor.key} className="rounded-lg border border-yellow-600/30 bg-yellow-950/20 p-4">
