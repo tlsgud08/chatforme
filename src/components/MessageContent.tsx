@@ -2,6 +2,8 @@ import { Component, memo, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkSpoiler from '@/lib/remarkSpoiler';
+import remarkNoiseText, { maxNoiseTextLength } from '@/lib/remarkNoiseText';
+import NoiseText from './NoiseText';
 import Spoiler from './Spoiler';
 import MarkdownImage from './MarkdownImage';
 import StatusCodeBlock from './StatusCodeBlock';
@@ -13,6 +15,8 @@ import GenerationStatus from './GenerationStatus';
 
 const remarkPlugins = [remarkGfm, remarkSpoiler];
 const streamingRemarkPlugins = [remarkGfm, [remarkSpoiler, { streaming: true }] as [typeof remarkSpoiler, { streaming: boolean }]];
+const noiseRemarkPlugins = [...remarkPlugins, remarkNoiseText];
+const streamingNoiseRemarkPlugins = [...streamingRemarkPlugins, remarkNoiseText];
 
 type MarkdownBoundaryProps = { text: string; streaming: boolean; children: ReactNode };
 
@@ -45,8 +49,13 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
   // Keep renderer identities stable as tokens arrive, including image ancestors.
   // Recreating them remounts images and resets their loading/fallback state.
   const components = useMemo<Components>(() => ({
-        span: ({ node, children }) => node?.properties && ('dataSpoiler' in node.properties || 'data-spoiler' in node.properties)
-          ? <Spoiler>{children}</Spoiler> : <span>{children}</span>,
+        span: ({ node, children }) => {
+          const properties = node?.properties;
+          const length = Number(properties?.dataNoiseText ?? properties?.['data-noise-text']);
+          if (Number.isInteger(length) && length >= 1 && length <= maxNoiseTextLength) return <NoiseText key={length} length={length} />;
+          if (properties && ('dataSpoiler' in properties || 'data-spoiler' in properties)) return <Spoiler>{children}</Spoiler>;
+          return <span>{children}</span>;
+        },
         p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
         strong: ({ children }) => <strong className="font-bold">{children}</strong>,
         em: ({ children }) => <em className={mutedTextClassName}>{children}</em>,
@@ -81,11 +90,15 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
         ),
   }), [mutedTextClassName, showImages]);
   const visibleContent = role === 'assistant' ? stripSyncDateTags(stripThemeDirectives(content, status === 'streaming'), status === 'streaming') : content;
+  const hasNoiseText = visibleContent.includes('{{noisetext=');
+  const plugins = status === 'streaming'
+    ? (hasNoiseText ? streamingNoiseRemarkPlugins : streamingRemarkPlugins)
+    : (hasNoiseText ? noiseRemarkPlugins : remarkPlugins);
   if (generationProgress && !visibleContent.trim()) return <GenerationStatus progress={generationProgress} />;
   return (<div className="chat-message-content">
     <MarkdownBoundary text={visibleContent} streaming={status === 'streaming'}>
       <ReactMarkdown
-        remarkPlugins={status === 'streaming' ? streamingRemarkPlugins : remarkPlugins}
+        remarkPlugins={plugins}
         components={components}
       >
         {visibleContent || (status === 'streaming' ? '다른 창에서 응답을 생성하고 있습니다…' : status === 'interrupted' ? '응답이 중단되었습니다.' : '')}

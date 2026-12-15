@@ -18,6 +18,7 @@ import OutputSettingsEditor, { type OutputSettingsValue } from '@/components/Out
 import { useUsdKrwRate } from '@/lib/exchangeRate';
 import { loadTurnPriceWarning, saveTurnPriceWarning, type TurnPriceWarningCurrency } from '@/lib/turnPriceWarning';
 import Toggle from '@/components/Toggle';
+import { useGlobalChatWrapSettings } from '@/lib/chatWrapPreference';
 import { useWorkCredits, saveWorkCredits } from '@/lib/workCredits';
 import ImageCacheSettings from '@/components/ImageCacheSettings';
 
@@ -38,6 +39,7 @@ export default function SettingsPage() {
   const [changingPassword, setChangingPassword] = useState(false);
   const [turnPriceWarning, setTurnPriceWarning] = useState(loadTurnPriceWarning);
   const workCredits = useWorkCredits();
+  const chatWrap = useGlobalChatWrapSettings(user?.id);
   const exchange = useUsdKrwRate();
 
   const [settingsLoadError, setSettingsLoadError] = useState('');
@@ -195,6 +197,13 @@ export default function SettingsPage() {
       </nav>
       <div data-settings-section="appearance">
         <InterfacePreferences />
+        <section className="mt-4 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-white">채팅 줄바꿈 개선</h2>
+            <p className="mt-1 text-xs text-slate-500">띄어쓰기 단위로 줄을 나눕니다. 전역 설정을 따르는 채팅방에 적용됩니다.</p>
+          </div>
+          <Toggle aria-label="채팅 줄바꿈 개선" checked={chatWrap.readable} disabled={chatWrap.busy} onChange={chatWrap.save} />
+        </section>
         {/* 계정 동기화 테마 */}
         <ThemePreferences userId={user!.id}/>
       </div>

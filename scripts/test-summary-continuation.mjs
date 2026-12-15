@@ -105,7 +105,7 @@ const children = Object.fromEntries(['InterfaceIcon', 'SessionMenuFrame', 'Sessi
 const patches = [];
 const room = { id: 'room', user_note: '', total_cost: 0 };
 const menu = vm.runInNewContext(compile(read('src/components/SessionMenu.tsx').replace(/^import .*$/gm, '').replace('export default function', 'function')) + '\nSessionMenu', {
-  jsx: createElement, Fragment, ...hooks, ...children, useAuth: () => ({}), getApiKey: () => '',
+  jsx: createElement, Fragment, useRoomChatWrapSettings: () => ({ mode: 'default', global: true }), ...hooks, ...children, useAuth: () => ({}), getApiKey: () => '',
   normalizeOutputTokens: value => value ?? null, formatKrw: () => '', summaryCompletionWarning: () => null, setTimeout: noop,
   supabase: { from: () => ({ update: patch => ({ eq: async () => { patches.push(patch); return {}; } }) }) },
 });
