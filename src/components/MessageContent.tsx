@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm';
 import remarkSpoiler from '@/lib/remarkSpoiler';
 import remarkNoiseText from '@/lib/remarkNoiseText';
 import { useQuery } from '@tanstack/react-query';
-import { defaultNoiseTextConfig, isNoiseTextLength, noiseTextTagPrefix } from '@/lib/noiseTextConfig';
+import { defaultNoiseTextConfig, isNoiseTextLength, noiseTextTagPrefix, splitNoiseCodeText } from '@/lib/noiseTextConfig';
 import { fetchNoiseTextSettings, noiseTextSettingsQueryKey, noiseTextSettingsStaleTime } from '@/lib/noiseTextSettings';
 import { applyNoiseTextRate } from '@/lib/noiseTextAnimation';
 import NoiseText from './NoiseText';
@@ -19,7 +19,21 @@ import GenerationStatus from './GenerationStatus';
 
 const remarkPlugins = [remarkGfm, remarkSpoiler];
 const streamingRemarkPlugins = [remarkGfm, [remarkSpoiler, { streaming: true }] as [typeof remarkSpoiler, { streaming: boolean }]];
-function NoiseMessageMarkdown({ text, streaming, components }: { text: string; streaming: boolean; components: Components }) {
+type CodeTextRenderer = (value: string) => ReactNode;
+function codeRenderers(mutedTextClassName: string, renderText?: CodeTextRenderer): Components {
+  return {
+    code: ({ children }) => <code className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded bg-surface2 px-1 py-0.5 text-xs font-mono">{typeof children === 'string' && renderText ? renderText(children) : children}</code>,
+    pre: ({ children }) => <StatusCodeBlock mutedTextClassName={mutedTextClassName} renderText={renderText}>{children}</StatusCodeBlock>,
+  };
+}
+
+function renderNoiseCodeText(value: string, maxLength: number): ReactNode {
+  const parts = splitNoiseCodeText(value, maxLength);
+  if (parts.length === 1 && typeof parts[0] === 'string') return parts[0];
+  return parts.map((part, index) => typeof part === 'number' ? <NoiseText key={index + ':' + part} length={part} /> : part);
+}
+
+function NoiseMessageMarkdown({ text, streaming, components, mutedTextClassName }: { text: string; streaming: boolean; components: Components; mutedTextClassName: string }) {
   const { data = defaultNoiseTextConfig } = useQuery({
     queryKey: noiseTextSettingsQueryKey, queryFn: fetchNoiseTextSettings, staleTime: noiseTextSettingsStaleTime,
   });
@@ -28,7 +42,8 @@ function NoiseMessageMarkdown({ text, streaming, components }: { text: string; s
     ...(streaming ? streamingRemarkPlugins : remarkPlugins),
     [remarkNoiseText, { maxLength: data.max_length }] as [typeof remarkNoiseText, { maxLength: number }],
   ], [streaming, data.max_length]);
-  return <ReactMarkdown remarkPlugins={plugins} components={components}>{text}</ReactMarkdown>;
+  const noiseComponents = useMemo(() => ({ ...components, ...codeRenderers(mutedTextClassName, value => renderNoiseCodeText(value, data.max_length)) }), [components, mutedTextClassName, data.max_length]);
+  return <ReactMarkdown remarkPlugins={plugins} components={noiseComponents}>{text}</ReactMarkdown>;
 }
 
 type MarkdownBoundaryProps = { text: string; streaming: boolean; children: ReactNode };
@@ -75,8 +90,7 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
         ul: ({ children }) => <ul className="mb-2 list-outside list-disc pl-5">{children}</ul>,
         ol: ({ children }) => <ol className="mb-2 list-outside list-decimal pl-5">{children}</ol>,
         li: ({ children }) => <li className="mb-0.5">{children}</li>,
-        code: ({ children }) => <code className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded bg-surface2 px-1 py-0.5 text-xs font-mono">{children}</code>,
-        pre: ({ children }) => <StatusCodeBlock mutedTextClassName={mutedTextClassName}>{children}</StatusCodeBlock>,
+        ...codeRenderers(mutedTextClassName),
         blockquote: ({ children }) => <blockquote className="mb-2 border-l-2 border-slate-500 pl-3 text-slate-300">{children}</blockquote>,
         h1: ({ children }) => <h1 className="mb-2 text-xl font-bold">{children}</h1>,
         h2: ({ children }) => <h2 className="mb-2 text-lg font-bold">{children}</h2>,
@@ -108,7 +122,7 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
   if (generationProgress && !visibleContent.trim()) return <GenerationStatus progress={generationProgress} />;
   return (<div className="chat-message-content">
     <MarkdownBoundary text={visibleContent} streaming={status === 'streaming'}>
-      {hasNoiseText ? <NoiseMessageMarkdown text={visibleContent} streaming={streaming} components={components} /> :
+      {hasNoiseText ? <NoiseMessageMarkdown text={visibleContent} streaming={streaming} components={components} mutedTextClassName={mutedTextClassName} /> :
         <ReactMarkdown remarkPlugins={streaming ? streamingRemarkPlugins : remarkPlugins} components={components}>
           {visibleContent || (streaming ? '다른 창에서 응답을 생성하고 있습니다…' : status === 'interrupted' ? '응답이 중단되었습니다.' : '')}
         </ReactMarkdown>}
