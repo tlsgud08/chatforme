@@ -137,6 +137,27 @@ button:active {
 
 /* Account-selected weights apply to message text and fenced status content. */
 .chat-message-content { font-weight: var(--chat-font-weight, 400); }
+.chat-message-list[data-readable-wrap] .chat-message-content {
+  word-break: keep-all;
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+:where(.chat-message-list[data-readable-wrap] .chat-message-content) :where(code, pre, table, .status-code-frame, .legacy-status-body) {
+  word-break: normal;
+  line-break: auto;
+}
+.chat-noise-text {
+  display: inline-flex;
+  inline-size: calc(var(--noise-text-length) * 1em);
+  max-inline-size: 100%;
+  overflow: clip;
+  white-space: nowrap;
+  letter-spacing: normal;
+}
+.chat-noise-text > span {
+  flex: none;
+}
+
 .chat-message-content strong { font-weight: var(--chat-bold-weight, 700); }
 .chat-message-content .status-code-frame.cf-basic .cf-raw,
 .chat-message-content .status-code-frame .cf-raw,

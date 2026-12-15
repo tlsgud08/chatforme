@@ -24,6 +24,7 @@ import SessionPluginSettings from './SessionPluginSettings';
 import SessionWorkCombinationSettings from './SessionWorkCombinationSettings';
 import SessionThemeSettings from './SessionThemeSettings';
 import Toggle from './Toggle';
+import { useRoomChatWrapSettings, type ChatWrapMode } from '@/lib/chatWrapPreference';
 import SessionInformationSettings from './SessionInformationSettings';
 import SessionTimeline from './SessionTimeline';
 import SemiSessionSettings from './SemiSessionSettings';
@@ -97,6 +98,7 @@ export default function SessionMenu({
   onGenerateSummary, onMergeSummaries, summaryGenerating, summarySaving = false, summaryContent = '', onStopSummary, onSummaryDraftChange, onRetrySummarySave, storyNotes, onStoryNotesChange, sessionTurnCount, sending, onWorkCombinationSavingChange, onPublishSemiSummary, onTimelineNavigate,
 }: Props) {
   const { user, isAdmin } = useAuth();
+  const chatWrap = useRoomChatWrapSettings(user?.id, session.id);
   const [sceneShareOpen, setSceneShareOpen] = useState(false);
   const canShareScene = !multichat && !session.multichat_room_id && user?.id === session.user_id;
   const [note, setNote] = useState(session.user_note);
@@ -468,6 +470,15 @@ export default function SessionMenu({
           <label className="inu-switch-row inu-tall"><span>응답별 크레딧 사용량<small>실제 비용과 전체 출력 토큰</small></span><Toggle aria-label="응답별 크레딧 사용량 보기" checked={showCost} onChange={onShowCostToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>소비 비용 원화로 표시<small>모든 채팅방에 적용 · 환율 {exchange.rate.toLocaleString('ko-KR')}원</small></span><Toggle aria-label="소비 비용 원화로 표시" checked={showCostKrw} onChange={onShowCostKrwToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>캐시 토큰 보기<small>OpenRouter 캐시 읽기·쓰기 토큰</small></span><Toggle aria-label="캐시 토큰 보기" checked={showCacheTokens} onChange={onShowCacheTokensToggle} /></label>
+          <label className="inu-field-label">
+            채팅 줄바꿈
+            <select className="mt-1 block w-full rounded-lg bg-surface2 px-3 py-2 text-sm text-white" value={chatWrap.mode} disabled={chatWrap.busy}
+              onChange={event => chatWrap.save(event.currentTarget.value as ChatWrapMode)}>
+              <option value="default">전역 설정 따르기 ({chatWrap.global ? '개선형' : '기존 방식'})</option>
+              <option value="readable">개선형 · 띄어쓰기 단위 우선</option>
+              <option value="legacy">기존 방식</option>
+            </select>
+          </label>
           <label className="inu-switch-row inu-tall"><span>이미지 보기<small>끄면 이미지를 흐린 링크로 표시</small></span><Toggle aria-label="마크다운 이미지 보기" checked={showImages} onChange={onShowImagesToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>자랑모드<small>유저 말풍선의 내용을 스포일러로 가립니다. 누르면 볼 수 있어요</small></span><Toggle aria-label="자랑모드" checked={showOffMode} onChange={onShowOffModeToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>디버그 모드<small>숨겨진 메시지를 채팅창에 표시</small></span><Toggle aria-label="디버그 모드" checked={debugMode} onChange={onDebugToggle} /></label>

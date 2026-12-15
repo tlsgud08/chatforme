@@ -12,7 +12,7 @@ const compile = source => ts.transpileModule(source, { compilerOptions: {
 } }).outputText;
 function loadComponent(file, name, env) {
   const source = read(file).replace(/^import .*$/gm, '').replace('export default function', 'function');
-  return vm.runInNewContext(compile(source).replace('export {};', '') + '\n' + name, { jsx: createElement, Fragment, lazy, Suspense, ...env });
+  return vm.runInNewContext(compile(source).replace('export {};', '') + '\n' + name, { jsx: createElement, Fragment, useRoomChatWrapSettings: () => ({ mode: 'default', global: true }), lazy, Suspense, ...env });
 }
 function nodes(node, predicate, result = []) {
   if (!node || typeof node !== 'object') return result;
@@ -159,7 +159,7 @@ assert.equal(errors.length,1,'a saved partial summary reports once and does not 
 props = { ...props, storyNotes: [], summaryGenerating: true, summarySaving: false, summaryContent: '첫 조각', sending: true, onStopSummary: () => { stops++; }, onSummaryDraftChange: text => { props = { ...props, summaryContent: text }; } };
 let stops = 0;
 state.length = 0;
-const LiveMenu = vm.runInNewContext(compile(read('src/components/SessionMenu.tsx').replace(/^import .*$/gm, '').replace('export default function', 'function').replace('const [summaryOpen, setSummaryOpen] = useState(false)', 'const [summaryOpen, setSummaryOpen] = useState(true)')).replace('export {};', '') + '\nSessionMenu', { jsx: createElement, Fragment, lazy, Suspense, ...shared });
+const LiveMenu = vm.runInNewContext(compile(read('src/components/SessionMenu.tsx').replace(/^import .*$/gm, '').replace('export default function', 'function').replace('const [summaryOpen, setSummaryOpen] = useState(false)', 'const [summaryOpen, setSummaryOpen] = useState(true)')).replace('export {};', '') + '\nSessionMenu', { jsx: createElement, Fragment, useRoomChatWrapSettings: () => ({ mode: 'default', global: true }), lazy, Suspense, ...shared });
 const renderLive = () => { cursor = 0; return LiveMenu(props); };
 tree = renderLive();
 let stopButton = nodes(tree, node => node.type === 'button' && [node.props.children].flat(Infinity).includes('요약 생성 중지'))[0];

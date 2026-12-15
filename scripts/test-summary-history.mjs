@@ -28,7 +28,7 @@ const children = Object.fromEntries(['InterfaceIcon', 'SessionMenuFrame', 'Sessi
   'OutputSettingsEditor', 'PromptCacheSettings', 'SessionPluginSettings', 'SessionWorkCombinationSettings', 'SessionThemeSettings',
   'SessionInformationSettings', 'SemiSessionSettings', 'MultichatApiSettings', 'MultichatProgressSettings', 'PersonaDeathSettings'].map(name => [name, name]));
 const Menu = vm.runInNewContext(compile(source).replace('export {};', '') + '\nSessionMenu', {
-  jsx: createElement, Fragment, lazy, Suspense, ...hooks, ...children,
+  jsx: createElement, Fragment, useRoomChatWrapSettings: () => ({ mode: 'default', global: true }), lazy, Suspense, ...hooks, ...children,
   useQuery: () => ({}), useQueryClient: () => ({}),
   useAuth: () => ({ user: null }), getApiKey: () => '', normalizeOutputTokens: value => value ?? null, formatKrw: () => '', setTimeout: () => 0,
   summaryCompletionWarning: reason => reason === 'user_stop' ? '사용자 중지' : null,

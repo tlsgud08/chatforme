@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import MessageContent from '@/components/MessageContent';
+import { useRoomChatWrap } from '@/lib/chatWrapPreference';
 import Spoiler from '@/components/Spoiler';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
@@ -293,6 +294,7 @@ export default function ChatPage() {
   const [showCost, setShowCost] = useState(() => localStorage.getItem('chatforme.showCost') !== '0');
   const [showCostKrw, setShowCostKrw] = useState(() => localStorage.getItem('inuchat.showCostKrw') === '1');
   const [showCacheTokens, setShowCacheTokens] = useState(() => localStorage.getItem('inuchat.showCacheTokens') === '1');
+  const { readable: readableWrap } = useRoomChatWrap(user?.id, sessionId);
   const [showImages, setShowImages] = useState(() => localStorage.getItem('inuchat.showImages') !== '0');
   const [showOffMode, setShowOffMode] = useState(() => {
     try { return localStorage.getItem('inuchat.showOffMode') === '1'; }
@@ -1554,7 +1556,7 @@ export default function ChatPage() {
         {visibleMessages.length === 0 && (
           <p className="mt-8 text-center text-sm text-slate-500">메시지를 입력해 시작하세요.</p>
         )}
-        <div className="chat-message-list flex w-full flex-col gap-3">
+        <div className="chat-message-list flex w-full flex-col gap-3" data-readable-wrap={readableWrap || undefined}>
           {hasOlderDisplayMessages && (
             <div ref={olderMessagesSentinelRef} className="py-1 text-center text-xs text-slate-500" aria-live="polite">
               <button type="button" onClick={revealOlderMessages} disabled={loadingOlderMessages} className="disabled:opacity-60">

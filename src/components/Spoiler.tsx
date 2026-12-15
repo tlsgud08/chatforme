@@ -1,9 +1,12 @@
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import './Spoiler.css';
+
+export const SpoilerConcealed = createContext(false);
 
 /** Conceal visually and from assistive technology while preserving layout. */
 export default function Spoiler({ children, block = false }: { children: ReactNode; block?: boolean }) {
   const [revealed, setRevealed] = useState(false);
+  const insideConcealedSpoiler = useContext(SpoilerConcealed);
   const Tag = block ? 'div' : 'span';
   return (
     <Tag
@@ -20,7 +23,7 @@ export default function Spoiler({ children, block = false }: { children: ReactNo
       }}
     >
       <Tag className="chat-spoiler-content" aria-hidden={revealed ? undefined : true} {...(revealed ? {} : { inert: '' })}>
-        {children}
+        <SpoilerConcealed.Provider value={!revealed || insideConcealedSpoiler}>{children}</SpoilerConcealed.Provider>
       </Tag>
     </Tag>
   );
