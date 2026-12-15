@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm';
 import remarkSpoiler from '@/lib/remarkSpoiler';
 import remarkNoiseText from '@/lib/remarkNoiseText';
 import { useQuery } from '@tanstack/react-query';
-import { defaultNoiseTextConfig, isNoiseTextLength } from '@/lib/noiseTextConfig';
+import { defaultNoiseTextConfig, isNoiseTextLength, noiseTextTagPrefix } from '@/lib/noiseTextConfig';
 import { fetchNoiseTextSettings, noiseTextSettingsQueryKey, noiseTextSettingsStaleTime } from '@/lib/noiseTextSettings';
 import { applyNoiseTextRate } from '@/lib/noiseTextAnimation';
 import NoiseText from './NoiseText';
@@ -103,7 +103,7 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
         ),
   }), [mutedTextClassName, showImages]);
   const visibleContent = role === 'assistant' ? stripSyncDateTags(stripThemeDirectives(content, status === 'streaming'), status === 'streaming') : content;
-  const hasNoiseText = visibleContent.includes('{{noisetext=');
+  const hasNoiseText = visibleContent.includes(noiseTextTagPrefix);
   const streaming = status === 'streaming';
   if (generationProgress && !visibleContent.trim()) return <GenerationStatus progress={generationProgress} />;
   return (<div className="chat-message-content">

@@ -2,10 +2,11 @@ import { attention } from 'micromark-core-commonmark';
 import type { Code, Construct, Extension, State, Tokenizer } from 'micromark-util-types';
 import type { Extension as MdastExtension } from 'mdast-util-from-markdown';
 import type { Processor } from 'unified';
-import { defaultNoiseTextConfig } from './noiseTextConfig';
+import { defaultNoiseTextConfig, noiseTextTagPrefix } from './noiseTextConfig';
 
-const prefix = '{{noisetext=';
 const asterisk = 42;
+const openingBrace = 123;
+const closingBrace = 125;
 
 declare module 'micromark-util-types' {
   interface TokenTypeMap { noiseText: 'noiseText'; }
@@ -28,17 +29,17 @@ function noiseTextConstruct(maxLength: number): Construct {
     return readPrefix;
 
     function readPrefix(code: Code): State | undefined {
-      if (code !== prefix.charCodeAt(prefixIndex)) return nok(code);
+      if (code !== noiseTextTagPrefix.charCodeAt(prefixIndex)) return nok(code);
       if (prefixIndex === 0) effects.enter('noiseText');
       effects.consume(code);
       prefixIndex += 1;
-      return prefixIndex === prefix.length ? readLength : readPrefix;
+      return prefixIndex === noiseTextTagPrefix.length ? readLength : readPrefix;
     }
 
     function readLength(code: Code): State | undefined {
-      if (code === 125 && length > 0) {
+      if (code === closingBrace && length > 0) {
         effects.consume(code);
-        return close;
+        return finish;
       }
       if (code === null || code < 48 || code > 57 || (length === 0 && code === 48)) return nok(code);
       length = length * 10 + code - 48;
@@ -47,15 +48,14 @@ function noiseTextConstruct(maxLength: number): Construct {
       return readLength;
     }
 
-    function close(code: Code): State | undefined {
-      if (code !== 125) return nok(code);
-      effects.consume(code);
+    function finish(code: Code): State | undefined {
+      if (code === closingBrace) return nok(code);
       effects.exit('noiseText');
-      return ok;
+      return ok(code);
     }
   };
 
-  return { name: 'noiseText', tokenize, resolveTo(events, context) {
+  return { name: 'noiseText', previous: code => code !== openingBrace, tokenize, resolveTo(events, context) {
     // An adjacent valid tag stands for text when asterisks determine emphasis.
     const preceding = events[events.length - 3];
     if (preceding?.[0] === 'exit' && preceding[1].type === 'attentionSequence' &&
@@ -80,7 +80,7 @@ const noiseTextAttention: Construct = {
 const mdast: MdastExtension = {
   enter: {
     noiseText(token) {
-      const length = Number(this.sliceSerialize(token).slice(prefix.length, -2));
+      const length = Number(this.sliceSerialize(token).slice(noiseTextTagPrefix.length, -1));
       this.enter({ type: 'noiseText', data: { hName: 'span', hProperties: { 'data-noise-text': length } } }, token);
     },
   },
@@ -88,7 +88,7 @@ const mdast: MdastExtension = {
 };
 
 export default function remarkNoiseText(this: Processor, { maxLength = defaultNoiseTextConfig.max_length } = {}) {
-  const syntax: Extension = { text: { [asterisk]: noiseTextAttention, 123: noiseTextConstruct(maxLength) } };
+  const syntax: Extension = { text: { [asterisk]: noiseTextAttention, [openingBrace]: noiseTextConstruct(maxLength) } };
   const data = this.data();
   (data.micromarkExtensions ??= []).push(syntax);
   (data.fromMarkdownExtensions ??= []).push(mdast);

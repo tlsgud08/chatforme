@@ -50,7 +50,7 @@ export default function NoiseTextSettings() {
     <form className="rounded-lg border border-brand/30 p-4" onSubmit={save}>
       <h3 className="font-semibold">노이즈 텍스트</h3>
       <p className="my-2 text-xs text-slate-400">
-        모든 채팅방의 <code>{'{{noisetext=5}}'}</code> 연출에 적용돼요. 기본값은 초당 {defaultNoiseTextConfig.frames_per_second}회, 최대 {defaultNoiseTextConfig.max_length}자예요.
+        모든 채팅방의 <code>{'{noise=5}'}</code> 연출에 적용돼요. 기본값은 초당 {defaultNoiseTextConfig.frames_per_second}회, 최대 {defaultNoiseTextConfig.max_length}자예요.
       </p>
       <fieldset className="flex flex-wrap items-end gap-2" disabled={unavailable}>
         <label className="flex flex-col gap-1 text-sm">
