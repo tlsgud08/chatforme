@@ -43,7 +43,6 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.2",
     "autoprefixer": "^10.4.20",
-    "mdast-util-from-markdown": "^2.0.3",
     "micromark-util-types": "^2.0.2",
     "playwright": "1.62.1",
     "postcss": "^8.4.47",
