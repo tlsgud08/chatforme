@@ -14,7 +14,7 @@ import { showToast } from '@/lib/toast';
 export default function WorkDetailPage() {
   const { workId } = useParams();
   const navigate = useNavigate();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, canManageSettings } = useAuth();
   const queryClient = useQueryClient();
   const favoriteLock = useRef(false);
   const [starting, setStarting] = useState(false);
@@ -171,6 +171,7 @@ export default function WorkDetailPage() {
   if (!work) return <p className="p-6 text-amber-400">작품을 찾을 수 없습니다.</p>;
 
   const isCreator = user?.id === work.creator_id;
+  const canOperatorEdit = isAdmin || (canManageSettings && (work.visibility === 'public' || work.visibility === 'unlisted'));
   if (work.visibility === 'private' && !isCreator && !isAdmin) {
     return (
       <div className="p-6 text-center">
@@ -192,7 +193,7 @@ export default function WorkDetailPage() {
       <div className="work-detail-main">
       <div className="work-detail-title relative mt-4 flex items-start gap-2">
         <h1 className="flex-1 text-xl font-bold text-white">{work.title || '(제목 없음)'}</h1>
-        {(isCreator || isAdmin) && (
+        {(isCreator || canOperatorEdit) && (
           <div data-popup-menu className="relative shrink-0">
             <button
               type="button"
@@ -205,7 +206,7 @@ export default function WorkDetailPage() {
             </button>
             {menuOpen && (
               <div className="absolute right-0 top-8 z-20 w-32 overflow-hidden rounded-lg border border-surface2 bg-surface shadow-xl">
-                {isCreator && (
+                {(isCreator || canOperatorEdit) && (
                   <button
                     type="button"
                     onClick={() => navigate(`/create/${work.id}`)}
@@ -214,13 +215,13 @@ export default function WorkDetailPage() {
                     작품 수정
                   </button>
                 )}
-                <button
+                {(isCreator || isAdmin) && <button
                   type="button"
                   onClick={() => { setMenuOpen(false); setConfirmDelete(true); }}
                   className="w-full px-4 py-3 text-left text-sm text-red-400 active:bg-surface2"
                 >
                   작품 삭제
-                </button>
+                </button>}
               </div>
             )}
           </div>
