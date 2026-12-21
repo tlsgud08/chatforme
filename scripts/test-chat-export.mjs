@@ -29,7 +29,18 @@ function declaration(name) {
 }
 const calls = [];
 let rows = [], failPage = -1;
-globalThis.__chatExportDb = { from(table) {
+let rpcCalls = [], rpcError = 'PGRST202';
+globalThis.__chatExportDb = {
+ async rpc(name, args) {
+  assert.equal(name, 'read_session_transcript');
+  assert.equal(args.target_session, 'room');
+  assert.equal(args.batch_size, 500);
+  rpcCalls.push(args.start_at);
+  if (rpcError) return { error: { code: rpcError } };
+  return { data: rows.filter(row => row.session_id === args.target_session)
+   .sort((a,b) => a.turn_index - b.turn_index).slice(args.start_at,args.start_at + args.batch_size) };
+ },
+ from(table) {
   assert.equal(table, 'messages');
   const request = { filters: {}, orders: [] };
   const chain = {
@@ -101,6 +112,17 @@ assert.equal(all[0].content, '응답 1');
 assert.equal(all.at(-1).content, '응답 1207');
 assert.deepEqual(calls.map(({ from, to }) => [from, to]), [[0, 499], [500, 999], [1000, 1499]]);
 assert.ok(!formatConversationText(all).includes('다른 방'));
+assert.deepEqual(rpcCalls,[0]);
+rpcCalls = [];
+rpcError = null;
+const viaRpc = await fetchAllSessionMessages('room');
+assert.deepEqual(viaRpc, all);
+assert.equal(formatConversationText(viaRpc),formatConversationText(all));
+assert.deepEqual(rpcCalls,[0,500,1000]);
+rpcError = '42501';
+await assert.rejects(fetchAllSessionMessages('room'),e => e.code === '42501');
+assert.equal(calls.length,3,'permission errors must not fall back');
+rpcError = 'PGRST202';
 rows = rows.slice(0, 1000);
 assert.equal((await fetchAllSessionMessages('room')).length, 1000, 'exact page multiples finish after an empty page');
 failPage = 500;

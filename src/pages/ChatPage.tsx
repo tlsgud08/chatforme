@@ -69,8 +69,14 @@ const DRAFT_SAVE_INTERVAL_MS = 1000;
 const MESSAGE_FETCH_BATCH_SIZE = 500;
 async function fetchAllSessionMessages(sessionId: string): Promise<Message[]> {
   const messages: Message[] = [];
+  // Support clients deployed before the optional shared-transcript migration.
+  let useBatchRpc = true;
   for (let from = 0; ; from += MESSAGE_FETCH_BATCH_SIZE) {
-    const { data, error } = await supabase.from('messages')
+    const batchResult = useBatchRpc ? await supabase.rpc('read_session_transcript', {
+      target_session: sessionId, start_at: from, batch_size: MESSAGE_FETCH_BATCH_SIZE,
+    }) : null;
+    if (batchResult?.error?.code === 'PGRST202') useBatchRpc = false;
+    const { data, error } = useBatchRpc && batchResult ? batchResult : await supabase.from('messages')
       .select('*')
       .eq('session_id', sessionId)
       .order('turn_index', { ascending: true })
