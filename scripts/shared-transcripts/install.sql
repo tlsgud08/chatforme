@@ -1,6 +1,16 @@
 -- Inuchat shared transcripts. Run as postgres in staging before scheduling backfill.
 begin;
 set local lock_timeout='2s';
+-- Store only DDL, never transcript text. Keep the pre-install definitions for rollback.
+create table private.transcript_restore_ddl as
+select pg_get_functiondef(oid) as ddl from pg_proc where prokind='f'
+ and pronamespace in ('public'::regnamespace,'private'::regnamespace)
+ and proname in ('branch_session_at_message_with_archives','multichat_mirror_message',
+ 'mutate_session_message','save_generated_summary','touch_session_response',
+ 'recover_expired_session_responses','guard_session_persona_death','select_session_variant','session_generation_context')
+union all select pg_get_triggerdef(oid) from pg_trigger
+ where tgrelid='public.messages'::regclass and tgname='bump_message_content_version';
+revoke all on private.transcript_restore_ddl from public,anon,authenticated,service_role;
 alter table public.messages set schema private;
 alter table private.messages rename to message_rows;
 revoke truncate,trigger,references on private.message_rows from authenticated,anon;
@@ -17,7 +27,8 @@ revoke all on private.transcript_bodies from public,anon,authenticated;
 grant select on private.transcript_bodies to authenticated,service_role;
 create policy readable_body on private.transcript_bodies for select to authenticated
  using(exists(select from private.message_rows r where r.body_id=transcript_bodies.id));
--- Preserve the existing private schema ACL; invoker writes require USAGE.
+-- The invoker writer resolves private.message_rows for backend writes too.
+grant usage on schema private to service_role;
 do $$ begin
  if not has_schema_privilege('authenticated','private','usage') then raise exception 'Review private schema ACL'; end if;
 end $$;
@@ -163,7 +174,7 @@ begin
  src:=replace(src,'insert into public.messages select (copied).*',$copy$
     -- Cold pre-migration source. Only pay promotion cost once.
     if m.body_id is null and octet_length(m.content)>=512 then
-      update private.message_rows set content=content where id=m.id returning body_id,content into copied.body_id,copied.content;
+      update private.message_rows set body_id=null where id=m.id and body_id is null returning body_id,content into copied.body_id,copied.content;
     end if;
     insert into private.message_rows select (copied).*$copy$);
  src:=replace(src,'update public.messages set is_summarized','update private.message_rows set is_summarized');
@@ -208,7 +219,7 @@ declare item record; done integer:=0;
 begin
  for item in select p.id,r.content,r.content_version from transcript_pending p
  join message_rows r on r.id=p.id order by p.id limit greatest(1,least(batch,250)) for update of p,r skip locked loop
-  update message_rows set content=content where id=item.id and body_id is null
+  update message_rows set body_id=null where id=item.id and body_id is null
     and generation_status<>'streaming' and octet_length(content)>=512;
   if found and not exists(select from public.messages where id=item.id and content_version=item.content_version
      and content collate "C"=item.content collate "C") then raise exception 'Transcript verification failed'; end if;
