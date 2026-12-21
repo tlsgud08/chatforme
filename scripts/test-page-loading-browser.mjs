@@ -1156,6 +1156,11 @@ try {
         // The actual editor keeps changes made after a submitted snapshot.
         const editorContext = await browser.newContext({serviceWorkers:'block'});
         await setup(editorContext);
+        let editorPermission = false;
+        await editorContext.route('https://loading-check.test/rest/v1/rpc/can_edit_work', async route => {
+            assert.equal(route.request().postDataJSON().target_work_id, workId);
+            await route.fulfill({ json: editorPermission });
+        });
         let releaseEditorSave, editorSaveBody;
         await editorContext.route('https://loading-check.test/rest/v1/rpc/save_work_editor',async route=>{
             editorSaveBody=route.request().postDataJSON();
@@ -1164,6 +1169,10 @@ try {
         });
         const editorPage = await editorContext.newPage();
         await editorPage.goto(origin+'/create/'+workId);
+        await editorPage.getByText('작품을 수정할 권한이 없습니다.', { exact: true }).waitFor();
+        assert.equal(await editorPage.locator('.work-editor').count(), 0);
+        editorPermission = true;
+        await editorPage.reload();
         const titleInput=editorPage.locator('.editor-basic input:not([type="file"])').first();
         await titleInput.waitFor();
         await titleInput.fill('Submitted title');
