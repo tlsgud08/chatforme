@@ -12,7 +12,7 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import { showToast } from '@/lib/toast';
 
 export default function CreatePage() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, canManageSettings } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [menuId, setMenuId] = useState<string | null>(null);
@@ -26,7 +26,7 @@ export default function CreatePage() {
   }, [menuId]);
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['my-works', user?.id, isAdmin],
+    queryKey: ['my-works', user?.id, isAdmin, canManageSettings],
     queryFn: async () => {
       let editableIds: string[] = [];
       if (!isAdmin) {
@@ -37,9 +37,10 @@ export default function CreatePage() {
       }
       let query = supabase.from('works').select(WORK_LIST_COLUMNS).order('updated_at', { ascending: false });
       if (!isAdmin) {
-        query = editableIds.length
-          ? query.or(`creator_id.eq.${user!.id},id.in.(${editableIds.join(',')})`)
-          : query.eq('creator_id', user!.id);
+        const scopes = [`creator_id.eq.${user!.id}`];
+        if (editableIds.length) scopes.push(`id.in.(${editableIds.join(',')})`);
+        if (canManageSettings) scopes.push('visibility.in.(public,unlisted)');
+        query = query.or(scopes.join(','));
       }
       const { data, error } = await query;
       if (error) throw error;
@@ -95,7 +96,7 @@ export default function CreatePage() {
 
   return (
     <div className="create-page p-4">
-      <ModernPageHeading title="제작" description="내 작품과 공동 편집 작품을 관리합니다." />
+      <ModernPageHeading title="제작" description={canManageSettings ? '편집 권한이 있는 작품을 관리합니다.' : '내 작품과 공동 편집 작품을 관리합니다.'} />
       <button
         onClick={createWork}
         className="create-work-button mb-4 w-full rounded-lg bg-brand py-3 font-semibold text-white"
@@ -121,7 +122,7 @@ export default function CreatePage() {
                   <p className="truncate font-semibold text-white">{w.title || '(제목 없음)'}</p>
                   <p className="truncate text-xs text-slate-500">
                     {w.visibility === 'public' ? '전체 공개' : w.visibility === 'unlisted' ? '링크 공개' : '비공개'}
-                    {w.creator_id !== user?.id && (isAdmin ? ' · 운영자 권한' : ' · 공동 편집')}
+                    {w.creator_id !== user?.id && (isAdmin ? ' · 운영자 권한' : canManageSettings && w.visibility !== 'private' ? ' · 서브 운영자 편집' : ' · 공동 편집')}
                   </p>
                 </div>
               </Link>

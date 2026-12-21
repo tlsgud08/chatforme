@@ -58,7 +58,7 @@ export default function SettingsAccessManager() {
   if (!isAdmin) return null;
   return <section data-settings-section="admin" className="rounded-xl border border-brand/30 p-4">
     <h2 className="font-semibold">운영자 설정 접근 권한</h2>
-    <p className="my-3 text-xs text-slate-400">지정한 사용자는 전역 프롬프트·모델·회원가입 마스터 비밀번호를 수정할 수 있어요. 권한 부여·회수는 기존 운영자만 할 수 있고 즉시 적용돼요. 다른 사용자의 비공개 작품·채팅 접근 권한은 부여되지 않아요.</p>
+    <p className="my-3 text-xs text-slate-400">지정한 사용자는 전역 프롬프트·모델·회원가입 마스터 비밀번호를 수정할 수 있어요. 공개·링크 공개 작품도 편집할 수 있어요. 작품 삭제·공개 범위 변경이나 비공개 작품·채팅 접근 권한은 부여되지 않아요. 권한 부여·회수는 기존 운영자만 할 수 있고 즉시 적용돼요.</p>
     <form className="flex gap-2" onSubmit={event => { event.preventDefault(); void find(); }}><input aria-label="권한을 부여할 사용자 검색" value={search} onChange={event => setSearch(event.target.value)} placeholder="닉네임 또는 사용자 ID" className="min-w-0 flex-1 rounded-lg bg-surface p-3 text-sm" /><button type="submit" disabled={loading || !search.trim()} className="rounded-lg bg-surface2 px-3 text-sm">{loading ? '검색 중…' : '사용자 검색'}</button></form>
     {people.map(person => <div key={person.id} className="mt-3 flex items-center gap-3 rounded-lg bg-surface p-3"><div className="min-w-0 flex-1"><p>{person.display_name || '이름 없음'}</p><p className="break-all text-xs text-slate-500">{person.id}</p></div><button type="button" disabled={saving || person.id === user?.id || grants.some(row => row.user_id === person.id)} onClick={() => void change(person.id, true)} className="shrink-0 text-sm text-brand disabled:opacity-40">{grants.some(row => row.user_id === person.id) ? '권한 있음' : '권한 부여'}</button></div>)}
     <h3 className="mb-2 mt-5 text-sm font-semibold">권한을 가진 사용자</h3>

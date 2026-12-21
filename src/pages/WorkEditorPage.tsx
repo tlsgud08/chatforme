@@ -55,7 +55,7 @@ function saveErrorMessage(error: unknown) {
 export default function WorkEditorPage() {
   const { workId } = useParams();
   const navigate = useNavigate();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, canManageSettings } = useAuth();
 
   const [tab, setTab] = useState<Tab>('basic');
   const [extensionTab, setExtensionTab] = useState<'commands' | 'plugins'>('commands');
@@ -72,6 +72,7 @@ export default function WorkEditorPage() {
   const [candidates, setCandidates] = useState<UserCandidate[]>([]);
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [ready, setReady] = useState(false);
+  const [canChangeVisibility, setCanChangeVisibility] = useState(false);
   const [dirty, setDirty] = useState(false);
   useCreatingActivity(ready && work?.id === workId ? workId : null);
   const baselineRef = useRef('');
@@ -86,22 +87,34 @@ export default function WorkEditorPage() {
   editorRouteRef.current = workId;
 
   useEffect(() => {
-    if (!workId) return;
+    if (!workId || !user) return;
     let cancelled = false;
     setReady(false);
+    setCanChangeVisibility(false);
+    setWork(null);
     setLoadError('');
     serverBaselineRef.current = null;
-    void Promise.all([
+    void (async () => {
+      const permission = await supabase.rpc('can_edit_work', { target_work_id: workId });
+      if (cancelled) return;
+      if (permission.error || permission.data !== true) {
+        setLoadError('작품을 수정할 권한이 없습니다.');
+        return;
+      }
+      await Promise.all([
       supabase.from('works').select('*').eq('id', workId).single(),
       supabase.from('keyword_books').select('*').eq('work_id', workId).order('sort_order'),
       supabase.from('start_configs').select('*').eq('work_id', workId).order('sort_order'),
-    ]).then(async ([workResult, keywordResult, configResult]) => {
+      supabase.from('work_editors').select('work_id').eq('work_id', workId).eq('user_id', user.id).maybeSingle(),
+    ]).then(async ([workResult, keywordResult, configResult, editorResult]) => {
       if (cancelled) return;
       if (workResult.error || keywordResult.error || configResult.error || !workResult.data) {
         setLoadError('작품을 수정할 권한이 없거나 데이터를 불러오지 못했습니다.');
         return;
       }
       const serverWork = workResult.data as Work;
+      const visibilityAllowed = isAdmin || serverWork.creator_id === user.id || !!editorResult.data;
+      setCanChangeVisibility(visibilityAllowed);
       const serverKeywords = (keywordResult.data as KeywordBook[]) ?? [];
       const configs = (configResult.data as StartConfig[]) ?? [];
       serverBaselineRef.current = { work: serverWork, starts: configs.map(value => ({ ...value })), keywords: serverKeywords };
@@ -125,7 +138,7 @@ export default function WorkEditorPage() {
           );
           if (cancelled) return;
           if (restore) {
-            setWork(draft.work);
+            setWork({ ...draft.work, visibility: visibilityAllowed ? draft.work.visibility : serverWork.visibility });
             setStartConfigs(draft.startConfigs);
             setKeywordBooks(draft.keywordBooks);
             setKwInputs(draft.kwInputs ?? {});
@@ -138,8 +151,9 @@ export default function WorkEditorPage() {
       }
       if (!cancelled) setReady(true);
     });
+    })().catch(() => { if (!cancelled) setLoadError('작품을 불러오지 못했습니다.'); });
     return () => { cancelled = true; };
-  }, [workId]);
+  }, [workId, user?.id, isAdmin]);
 
   useEffect(() => {
     if (!ready || !work || !workId) return;
@@ -409,7 +423,7 @@ export default function WorkEditorPage() {
       <div className="work-editor-header flex items-center gap-2 px-4 py-3">
         <button onClick={() => void confirmLeave().then((leave) => leave && navigate('/create'))} aria-label="제작 목록으로" className="editor-back text-sm text-slate-400"><InterfaceIcon name="back" /><span> 목록</span></button>
         <ModernPageHeading title={work.title || '제목 없는 작품'} description="작품 편집" />
-        {isAdmin && !isCreator && <span className="editor-admin-badge rounded-full bg-brand/20 px-2 py-1 text-[11px] text-brand">운영자 편집</span>}
+        {!isCreator && (isAdmin || canManageSettings && work.visibility !== 'private') && <span className="editor-admin-badge rounded-full bg-brand/20 px-2 py-1 text-[11px] text-brand">{isAdmin ? '운영자 편집' : '서브 운영자 편집'}</span>}
         <button
           onClick={save}
           disabled={saving}
@@ -488,6 +502,7 @@ export default function WorkEditorPage() {
 
             <div>
               <label className="mb-2 block text-xs text-slate-400">공개 범위</label>
+              {!canChangeVisibility && <p className="mb-2 text-xs text-slate-500">서브 운영자 권한으로는 공개 범위를 변경할 수 없습니다.</p>}
               <div className="flex flex-col gap-2">
                 {([
                   ['public', '전체 공개', '작품 목록에 노출, 누구나 플레이'],
@@ -495,7 +510,7 @@ export default function WorkEditorPage() {
                   ['private', '비공개', '본인만 플레이 가능'],
                 ] as ['public' | 'unlisted' | 'private', string, string][]).map(([val, label, desc]) => (
                   <label key={val} className="flex cursor-pointer items-start gap-3 rounded-lg bg-surface p-3">
-                    <input type="radio" name="visibility" value={val}
+                    <input type="radio" name="visibility" value={val} disabled={!canChangeVisibility}
                       checked={(work.visibility ?? 'public') === val}
                       onChange={() => patch({ visibility: val })} className="mt-0.5" />
                     <div>
