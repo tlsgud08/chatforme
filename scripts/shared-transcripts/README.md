@@ -35,3 +35,22 @@ a table lock. Roll back failed staging runs by restoring the disposable clone.
 The 512-byte cutoff keeps short text inline. Newly completed large single-player
 messages use immutable per-owner bodies. Existing singletons are promoted on
 first fork. A fingerprint match alone never justifies discarding content.
+
+## Read paths and measurements
+
+Export and summary source retrieval use read_session_transcript in pages of 500.
+The function checks ownership or multichat membership before looking up any
+body. Keep this check aligned with the two messages SELECT policies. Only
+PGRST202 (missing function during rollout) uses the original paginated read.
+The generation RPC selects metadata under invoker RLS and resolves content
+only inside the active, non-omitted CASE branch. The small message window and
+locking queries keep their index-friendly single-relation view.
+
+The test splits the installation at the generation optimization to compare
+old and new context responses. Labels "before" and "after" measure the original
+table and the compatibility view, NOT the export RPC. Export and summary source
+benchmarks sum two 500-row reads and the final empty read, taking the median
+of seven runs after warmup. They exclude client rendering, transport and LLM
+latency. AI fixtures include 500 user turns, 480 summarized, with persona/hash
+dependencies stubbed. Fork timing is a single synthetic copy loop, excluding
+archive, billing and summary logic. Check production-like data separately.
