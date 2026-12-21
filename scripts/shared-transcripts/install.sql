@@ -229,5 +229,49 @@ begin
   perform cron.schedule('inuchat-unused-transcripts','13 18 * * *','select private.sweep_transcripts()');
  end if;
 end $$;
+-- FOR UPDATE must keep working on public.messages. Use a separate, bounded
+-- read path for full history, with the same owner/member rules as the table.
+do $ddl$
+declare cols text;
+begin
+ select string_agg(case when attname='content' then
+  'case when r.body_id is null then r.content else b.body end as content'
+  else format('r.%I',attname) end,', ' order by attnum) into cols
+ from pg_attribute where attrelid='public.messages'::regclass and attnum>0 and not attisdropped;
+ execute format($definition$
+ create function public.read_session_transcript(target_session uuid, start_at integer default 0, batch_size integer default 500)
+ returns setof public.messages language plpgsql stable security definer set search_path=pg_catalog as $rpc$
+ begin
+  if auth.uid() is null or not (
+   exists(select 1 from public.sessions where id=target_session and user_id=auth.uid())
+   or public.is_multichat_member(target_session) is true
+  ) then raise exception 'Session is inaccessible' using errcode='42501'; end if;
+  return query select %s
+  from (select * from private.message_rows where session_id=target_session
+    order by turn_index,created_at,id limit least(500,greatest(1,batch_size)) offset greatest(start_at,0)) r
+  left join private.transcript_bodies b on b.id=r.body_id
+  order by r.turn_index,r.created_at,r.id;
+ end $rpc$
+ $definition$,cols);
+end $ddl$;
+revoke all on function public.read_session_transcript(uuid,integer,integer) from public,anon;
+grant execute on function public.read_session_transcript(uuid,integer,integer) to authenticated;
+
+-- Calculate positions using only metadata. The CASE only fetches bodies
+-- for active messages that are actually sent to the model. Keep invoker RLS.
+do $$
+declare fn regprocedure:='public.session_generation_context(uuid,integer,integer,boolean)'::regprocedure;
+ src text:=pg_get_functiondef(fn);
+begin
+ if position('from public.messages m where session_id=target_session' in src)=0
+    or position('then to_jsonb(p.message)' in src)=0 then raise exception 'Review generation context RPC'; end if;
+ src:=replace(src,'from public.messages m where session_id=target_session',
+                  'from private.message_rows m where session_id=target_session');
+ execute replace(src,'then to_jsonb(p.message)', $new$then
+  case when (p.message).body_id is null then to_jsonb(p.message)-'body_id'
+  else (to_jsonb(p.message)-'body_id') || jsonb_build_object('content',
+   (select b.body from private.transcript_bodies b where b.id=(p.message).body_id)) end$new$);
+end $$;
+
 notify pgrst,'reload schema';
 commit;
