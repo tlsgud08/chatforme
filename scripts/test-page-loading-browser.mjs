@@ -428,6 +428,20 @@ async function verifyFluidSceneReading() {
         await page.goto(origin + '/chat/' + sessionId);
         await paletteColor('.chat-composer', later.main);
         const scroll = page.locator('.chat-scroll');
+        const atBottom = () => page.waitForFunction(() => {
+            const viewport = document.querySelector('.chat-scroll');
+            return viewport && Math.abs(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop) < 2;
+        });
+        await atBottom();
+        await scroll.evaluate(viewport => {
+            const placeholder = document.createElement('div');
+            placeholder.id = 'late-entry-image-size';
+            placeholder.style.height = '560px';
+            [...viewport.querySelectorAll('[data-scroll-anchor]')].at(-1).appendChild(placeholder);
+        });
+        await atBottom();
+        await page.locator('#late-entry-image-size').evaluate(placeholder => placeholder.remove());
+        await atBottom();
         const boundary = page.locator('[data-scene-row="' + messages[9].id + '"]');
         await boundary.evaluate(row => {
             const viewport = row.closest('.chat-scroll');
