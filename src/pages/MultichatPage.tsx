@@ -87,7 +87,6 @@ export default function MultichatPage() {
   const lock = useRef(false), submitLock = useRef(false), summaryLock = useRef(false), combinationLock = useRef(false), mutationLock = useRef(false);
   const controller = useRef<AbortController | null>(null), autoAttempt = useRef(''), readSequence = useRef(0), mounted = useRef(true);
   const exchange = useUsdKrwRate();
-  const { scrollRef, rememberScroll } = useChatScroll(roomId, !!data, editing !== null);
   const me = data?.members.find(member => member.user_id === user?.id), isHost = data?.room.host_user_id === user?.id;
   const { others: otherEditors, connectedUserIds, presenceReady } = useMultichatEditing(me ? roomId : undefined, me ? user?.id : undefined, editing);
   const room = data?.room, session = data?.session;
@@ -101,6 +100,7 @@ export default function MultichatPage() {
   const expired = !!streaming?.generation_user_id && Date.now() - Date.parse(streaming.claimed_at ?? '') > 8 * 60_000;
   const summaryQueued = !!data?.room.summary_request_id;
   const writing = !!streaming || generating || summaryGenerating || summaryQueued;
+  const { scrollRef, rememberScroll } = useChatScroll(roomId, !!room && room.id === roomId && room.status !== 'lobby' && !!me, editing !== null, writing || busy);
   const participantName = (slot: number) => multichatParticipantName(slot, data?.members ?? []);
   const patchRoom = useCallback((value: MultichatRoom) => { readSequence.current++; setData(old => old && value.id === old.room.id && value.progress_revision >= old.room.progress_revision ? { ...old, room: value } : old); }, []);
   const patchSession = useCallback((patch: Partial<Session>) => { setData(old => old?.session ? { ...old, session: { ...old.session, ...patch } } : old); requestThemeRefresh(); }, []);

@@ -64,12 +64,23 @@ const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.Modu
 const { useChatScroll } = await import(uri(compiled.replace("from 'react'", `from '${hooks}'`)));
 globalThis.__scroll = { refs: [], effects: [], index: 0 };
 let rows = ['a', 'b', 'c', 'd'].map(id => ({ id, height: 300 }));
-let scrollTop = 0;
+let scrollTop = 0, clientHeight = 400;
+let resizeSync, loadSync;
+const originalResizeObserver = globalThis.ResizeObserver;
+globalThis.ResizeObserver = class {
+  constructor(sync) { resizeSync = sync; }
+  observe() {}
+  disconnect() {}
+};
 const element = {
-  get scrollTop() { return scrollTop; },
-  set scrollTop(value) { scrollTop = Math.max(0, Math.min(value, this.scrollHeight - 400)); },
+  get scrollTop() { return scrollTop = Math.max(0, Math.min(scrollTop, this.scrollHeight - this.clientHeight)); },
+  set scrollTop(value) { scrollTop = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)); },
+  get clientHeight() { return clientHeight; },
   get scrollHeight() { return rows.reduce((sum, row) => sum + row.height, 0); },
-  getBoundingClientRect: () => ({ top: 0, bottom: 400 }),
+  getBoundingClientRect: () => ({ top: 0, bottom: clientHeight }),
+  querySelector() { return {}; },
+  addEventListener(name, sync) { if (name === 'load') loadSync = sync; },
+  removeEventListener() {},
   querySelectorAll() {
     let y = 0;
     return rows.map(row => {
@@ -78,14 +89,24 @@ const element = {
     });
   },
 };
-function render(id = 'one', editing = false) {
+function render(id = 'one', editing = false, sending = false, ready = true) {
   const state = globalThis.__scroll; state.index = 0; state.effects = [];
-  const hook = useChatScroll(id, true, editing); hook.scrollRef.current = element;
+  const hook = useChatScroll(id, ready, editing, sending); hook.scrollRef.current = element;
   state.effects.forEach(effect => effect()); return hook;
 }
 try {
   const hook = render();
   assert.equal(element.scrollTop, 800, 'first opening requests the latest turn');
+  // A late image in the last message grows below the existing anchor. It must
+  // not leave the opening viewport stranded inside that message.
+  rows.at(-1).height += 700; resizeSync();
+  assert.equal(element.scrollTop, 1500, 'late last-message height settles at the very bottom');
+  clientHeight = 500; resizeSync();
+  assert.equal(element.scrollTop, 1400, 'late room UI resizing keeps the bottom visible');
+  rows.at(-1).height -= 700; clientHeight = 400; loadSync();
+  assert.equal(element.scrollTop, 800, 'entry follows both growth and shrinkage');
+  element.scrollTop = 760; render();
+  assert.equal(element.scrollTop, 760, 'entry pin does not interrupt a native gesture before its scroll event');
   element.scrollTop = 760; hook.rememberScroll();
   element.scrollTop = 740; render();
   assert.equal(element.scrollTop, 740, 'a render between a native gesture and its scroll event must not undo the gesture');
@@ -109,5 +130,21 @@ try {
   assert.equal(element.scrollTop, 150, 'editor focus and internal navigation do not replace the pre-edit viewport');
   render('two');
   assert.equal(element.scrollTop, element.scrollHeight - 400, 'opening another room initializes independently');
-} finally { delete globalThis.__scroll; }
+  // A send from the bottom must retain the existing non-following behavior.
+  const beforeSend = element.scrollTop;
+  rows.push({ id: 'new-response', height: 500 }); render('two', false, true);
+  assert.equal(element.scrollTop, beforeSend, 'generation releases the entry pin');
+  render('two', false, false, false);
+  element.scrollTop = 0;
+  render('two');
+  assert.equal(element.scrollTop, element.scrollHeight - 400, 'reopened viewport initializes even with the same room id');
+  // The time-line jump calls rememberScroll after moving programmatically.
+  element.scrollTop = 200; hook.rememberScroll();
+  rows.at(-1).height += 200; render('two');
+  assert.equal(element.scrollTop, 200, 'explicit history navigation releases entry pin');
+} finally {
+  delete globalThis.__scroll;
+  if (originalResizeObserver === undefined) delete globalThis.ResizeObserver;
+  else globalThis.ResizeObserver = originalResizeObserver;
+}
 console.log('Loading regressions: transient RPC failure without fan-out, bounded old-schema fallback, cancellation, independent scroll through streaming/completion/edit/prepend passed.');

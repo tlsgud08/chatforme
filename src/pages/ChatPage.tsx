@@ -338,7 +338,7 @@ export default function ChatPage() {
   const streamMessageId = useRef<string>();
   const [streamingContent, setStreamingContent] = useState('');
   const abortControllerRef = useRef<AbortController | null>(null);
-  const { scrollRef, rememberScroll } = useChatScroll(sessionId, !!session && !!work, editingId !== null);
+  const { scrollRef, rememberScroll } = useChatScroll(sessionId, !!session && session.id === sessionId && !!work && !loadError, editingId !== null, sending);
   const olderMessagesSentinelRef = useRef<HTMLDivElement>(null);
   const olderMessagesInFlightRef = useRef(false);
   const olderMessagesRevisionRef = useRef(0);
