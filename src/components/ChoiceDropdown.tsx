@@ -31,10 +31,10 @@ export default function ChoiceDropdown<T extends string>({
       onClick={() => setOpen(current => !current)} onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); }
         if (event.key === 'Escape') close();
-      }} className={`inline-flex items-center gap-1 ${triggerClass}`}>
+      }} className={`inline-flex max-w-full break-all items-center gap-1 ${triggerClass}`}>
       {available.find(choice => choice.value === value)?.label}<InterfaceIcon name="down" />
     </button>
-    {open && <div role="menu" aria-label={label + " 기준"} className={`absolute ${start ? "left-0" : "right-0"} top-full z-30 mt-1 w-28 overflow-hidden rounded-lg border border-surface2 bg-surface shadow-xl`}
+    {open && <div role="menu" aria-label={label + " 기준"} className={`absolute ${start ? "left-0" : "right-0"} top-full z-30 mt-1 w-36 max-h-60 overflow-y-auto break-all rounded-lg border border-surface2 bg-surface shadow-xl`}
       onKeyDown={event => {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
         const index = options.current.findIndex(option => option === document.activeElement);
