@@ -12,7 +12,7 @@ export function remarkIntroductionHtml() {
       if (node.type !== 'code' || node.lang || !node.position) return node;
       const start = node.position.start.offset;
       if (start === undefined || !/^(?: {4}|\t)/.test(source.slice(start))) return node;
-      if (!/^\s*<\/?[a-z][\w-]*(?=[\s/>])/i.test(node.value)) return node;
+      if (!/^\s*(?:<!--|<!doctype\s|<\/?[a-z][\w-]*(?=[\s/>]))/i.test(node.value)) return node;
       return { type: 'html', value: node.value, position: node.position };
     });
   };
