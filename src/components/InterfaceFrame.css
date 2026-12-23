@@ -262,3 +262,18 @@
   max-width: 450px;
   margin-inline: auto;
 }
+
+.catalog-page .category-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.interface-frame[data-interface='modern'] .category-tabs > button[aria-pressed='true'] svg {
+  color: rgb(var(--color-brand));
+}
+@container interface (max-width: 355px) {
+  .interface-frame[data-interface='modern'] .category-tabs { gap: 10px; }
+  .catalog-page .category-tabs > button { gap: 3px; }
+  .catalog-page .category-tabs svg { width: 14px; }
+}
