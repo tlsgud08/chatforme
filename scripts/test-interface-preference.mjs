@@ -8,6 +8,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 const {
   loadInterfaceMode, loadInterfaceDesign, saveInterfaceDesign, subscribeInterfaceDesign,
+  loadChatGradient, saveChatGradient,
   loadAppWidthLimited, saveAppWidthLimited, loadChatWidthLimited, saveChatWidthLimited, subscribeInterfaceWidth,
 } = await import(
   'data:text/javascript;base64,' + Buffer.from(compiled).toString('base64')
@@ -47,6 +48,9 @@ try {
   storageChanged(null);
   assert.equal(changes, 3, 'unmounted subscribers are removed');
 
+  assert.equal(loadChatGradient(), true, 'the v2 chat gradient is enabled by default');
+  assert.equal(saveChatGradient(false), true);
+  assert.equal(loadChatGradient(), false, 'a saved false overrides the enabled gradient default');
   assert.equal(loadAppWidthLimited(), false, 'the whole interface is responsive by default');
   assert.equal(loadChatWidthLimited(), true, 'chat messages are limited to 450px by default');
   let widthChanges = 0;
