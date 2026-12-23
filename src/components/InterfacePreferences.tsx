@@ -1,12 +1,11 @@
 import { useState, useSyncExternalStore } from 'react';
 import {
-  loadInterfaceMode, loadLiquid, saveLiquid, saveInterfaceDesign, subscribeInterfaceDesign,
+  loadInterfaceMode, saveInterfaceDesign, subscribeInterfaceDesign,
   loadTimelineLayout, saveTimelineLayout,
   loadAppWidthLimited, saveAppWidthLimited, loadChatWidthLimited, saveChatWidthLimited, subscribeInterfaceWidth,
 } from '@/lib/interfacePreference';
 
 export default function InterfacePreferences() {
-  const liquid = useSyncExternalStore(subscribeInterfaceDesign, loadLiquid);
   const design = useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceMode, () => 'modern' as const);
   const timelineLayout = useSyncExternalStore(subscribeInterfaceDesign, loadTimelineLayout, () => 'side' as const);
   const appWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadAppWidthLimited, () => false);
@@ -36,10 +35,6 @@ export default function InterfacePreferences() {
           </button>
         ))}
       </div>
-      {design === 'v2' && <label className="mt-3 flex items-center justify-between rounded-xl bg-surface p-3 text-sm">
-        리퀴드 글래스 사용
-        <input type="checkbox" role="switch" checked={liquid} onChange={e=>setError(saveLiquid(e.target.checked)?'':saveError)} />
-      </label>}
       <fieldset className="mt-4">
         <legend className="mb-2 text-sm font-semibold text-white">시간선 배치</legend>
         <div className="grid grid-cols-2 gap-2">
