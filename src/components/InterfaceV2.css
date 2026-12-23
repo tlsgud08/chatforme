@@ -185,3 +185,16 @@
   & .inu-item-main {align-items:flex-start}
   & .inu-icon {height:28px}
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .interface-frame[data-v2] .settings-navigation button {
+    transition: background-color 180ms ease, box-shadow 180ms ease, color 160ms ease;
+  }
+  .interface-frame[data-v2] .settings-page > [data-settings-section] {
+    animation: v2-settings-in 210ms cubic-bezier(.22,.75,.25,1);
+  }
+  @keyframes v2-settings-in {
+    from { opacity: 0; translate: 0 4px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+}
