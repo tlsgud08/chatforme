@@ -11,6 +11,7 @@ const bundle = await build({
     function App() {
       const [work,set] = useState({main_prompt:'first'});
       window.work=work;
+      window.newWork=()=>set({main_prompt:'',start_with_parts:true});
       return <Editor work={work} patch={p=>set({...work,...p})} count={(s,n)=>s.length+'/'+n}/>;
     }
     createRoot(document.body).render(<App/>);
@@ -54,5 +55,11 @@ try {
   await click('삭제');
   await page.locator('textarea').waitFor({state:'detached'});
   assert.equal(await text(),'');
+  await page.evaluate(()=>window.newWork());
+  await page.getByLabel('파트 1 유형').selectOption('other');
+  assert.equal(await page.locator('section').evaluate(el=>el.style.borderColor),'rgb(251, 191, 36)');
+  await click('레거시로 전환');
+  await page.getByRole('button',{name:'파트로 전환'}).waitFor();
+  assert.equal(await page.evaluate(()=>window.work.prompt_parts.mode),'legacy');
   console.log('Prompt parts UI passed');
 } finally { await browser.close(); }

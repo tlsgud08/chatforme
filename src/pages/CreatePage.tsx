@@ -51,7 +51,7 @@ export default function CreatePage() {
   async function createWork() {
     const { data, error } = await supabase
       .from('works')
-      .insert({ creator_id: user!.id, title: '새 작품' })
+      .insert({ creator_id: user!.id, title: '새 작품', start_with_parts: true })
       .select('id')
       .single();
     if (error) {
