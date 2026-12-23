@@ -7,7 +7,7 @@ process.env.VITE_SUPABASE_ANON_KEY='mock-anon-key';
 const v2=process.argv.includes('--v2');
 const userId='10000000-0000-0000-0000-000000000001',workId='20000000-0000-0000-0000-000000000001';
 const user={id:userId,email:'fixture@example.test',aud:'authenticated',role:'authenticated'};
-const work={id:workId,creator_id:userId,title:'빅토리아 3',description:'첫 번째 소개',detailed_description:['## 설명','<b>정보</b><script>throw 1</script>','<div style="padding: 8px">','','    <div style="margin-bottom: 16px;">','      <strong style="color: #e5c158; font-size: 1.1em;" onclick="throw 1">도쿄 특구</strong>','      <p style="margin: 6px 0 0; color: #d0c8b8; font-size: 0.95em;">소개 본문</p>','    </div>','','</div>','','<div style="background-image: url(https://fixture.invalid/blocked); position: fixed; z-index: 999999; color: red">안전 확인</div>','','<style>body { display: none }</style>','','<a href="javascript:alert(1)">안전 링크</a>','','```html','<div>코드 예제</div>','```'].join('\n'),visibility:'public',thumbnail_url:'/logo-128.png',created_at:'2026-01-01',updated_at:'2026-01-01'};
+const work={id:workId,creator_id:userId,title:'빅토리아 3',description:'첫 번째 소개',detailed_description:['## 설명','<b>정보</b><script>throw 1</script>','<div style="padding: 8px">','','    <!-- nested HTML starts with a comment -->','    <div style="margin-bottom: 16px;">','      <strong style="color: #e5c158; font-size: 1.1em;" onclick="throw 1">도쿄 특구</strong>','      <p style="margin: 6px 0 0; color: #d0c8b8; font-size: 0.95em;">소개 본문</p>','    </div>','','    <!-- character cards -->','    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px;">','','        <div style="background: #1b1916; padding: 10px;">','          <img src="/logo-128.png" alt="인물 표지" style="width: 100%; height: 210px; object-fit: cover;" />','          <h4>인물 이름</h4>','        </div>','','    </div>','','</div>','','<div style="background-image: url(https://fixture.invalid/blocked); position: fixed; z-index: 999999; color: red">안전 확인</div>','','<style>body { display: none }</style>','','<a href="javascript:alert(1)">안전 링크</a>','','```html','<div>코드 예제</div>','```'].join('\n'),visibility:'public',thumbnail_url:'/logo-128.png',created_at:'2026-01-01',updated_at:'2026-01-01'};
 const server=await createServer({server:{host:'127.0.0.1',port:0}});
 await server.listen();
 const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
@@ -108,6 +108,10 @@ try {
   assert.equal(await safe.evaluate(el=>getComputedStyle(el).backgroundImage),'none');
   assert.equal(await safe.evaluate(el=>getComputedStyle(el).color),'rgb(255, 0, 0)');
   assert.equal(await page.getByText('안전 링크',{exact:true}).getAttribute('href'),null);
+  const portrait=page.locator('.v2-description img[alt="인물 표지"]');
+  await portrait.waitFor();
+  assert.equal(await portrait.evaluate(el=>getComputedStyle(el).objectFit),'cover');
+  assert.equal(await portrait.evaluate(el=>getComputedStyle(el.parentElement.parentElement).display),'grid');
   assert.equal(await page.locator('.v2-description pre').count(),1);
   assert.match(await page.locator('.v2-description pre').textContent(),/<div>코드 예제<\/div>/);
   for(const mode of ['modern','legacy','v2']) {
