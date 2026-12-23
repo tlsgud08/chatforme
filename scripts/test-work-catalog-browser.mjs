@@ -27,6 +27,7 @@ try {
   const single=req.headers().accept?.includes('vnd.pgrst.object');let data=[];
   if(url.pathname==='/auth/v1/user')data=user;
   else if(path==='works')data=single?work:[work];
+  else if(['commands','plugins','themes'].includes(path))data=[{id:'item',owner_id:userId,work_id:null,name:'목록 테스트',description:'작품 설명',is_published:true,dark_colors:{main:'#151515',mainText:'#ffffff',accent:'#5566cc',accentText:'#ffffff'}}];
   else if(path==='profiles')data=single?{id:userId,display_name:'Fixture'}:[{id:userId,display_name:'Fixture'}];
   else if(path==='public_profiles')data=[{id:userId,display_name:'Fixture'}];
   else if(path==='rpc/is_settings_admin')data=false;
@@ -92,6 +93,22 @@ try {
    },mode);
    await page.locator(mode==='v2'?'.v2-actions':'.interface-frame[data-interface='+mode+']:not([data-v2])').waitFor();
    if(mode!=='v2') assert.equal(await page.locator('.v2-actions').count(),0);
+  }
+ }
+ if(v2) {
+  for(const category of ['commands','plugins','themes']){
+   await page.goto(origin+'/works?category='+category);
+   await page.locator('[data-catalog]').getByText('목록 테스트',{exact:true}).first().waitFor({timeout:8000});
+   const search=page.locator('[data-catalog] input[type=search]');
+   const tabs=page.locator('[data-catalog] button[aria-pressed]').first();
+   assert((await search.boundingBox()).y < (await tabs.boundingBox()).y);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+   if(category==='themes'){
+    await page.getByRole('button',{name:'미리 적용'}).click();
+    await page.getByText('메시지 예시').first().waitFor({timeout:4000});
+   }
+   await search.fill('NO_MATCH');
+   assert.equal(await page.getByText('목록 테스트',{exact:true}).count(),0);
   }
  }
  assert.deepEqual(errors,[],'no runtime errors');

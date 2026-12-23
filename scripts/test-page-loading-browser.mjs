@@ -748,6 +748,12 @@ try {
         console.log(JSON.stringify({ messageReadRecovery: true, contextReadRecovery: true, singleModelCall: true, boundedOutageDraftRestore: true }));
         await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
         const timeline = page.locator('.inu-timeline');
+        for (let i=0;i<3;i++) {
+            await page.locator('.inu-tabs button').nth(1).click();
+            assert.equal(await timeline.count(),0);
+            await page.locator('#session-tab-chat').click();
+            assert.equal(await timeline.count(),1);
+        }
         await timeline.getByText('Shared branch memo', { exact: false }).waitFor();
         const dot = (roomId, turn) => timeline.locator(`[data-timeline-dot="${roomId}:${turn}"]`);
         const mainEnd = dot(sessionId, 70);
