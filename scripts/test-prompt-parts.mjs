@@ -85,5 +85,26 @@ try {
   await filter('전체');
   assert.equal(await page.locator('textarea').count(),3);
   assert.equal(await page.getByLabel('블록 2 본문').inputValue(),'middle');
+  const original = await text();
+  await click('블록 유형 추가');
+  await page.getByLabel('유형 이름').fill('장소');
+  await page.getByRole('button',{name:'추가',exact:true}).click();
+  assert.equal(await text(),original);
+  const labels = await page.getByRole('group').getByRole('button').allTextContents();
+  assert.ok(labels.join(' ').includes('장소0 기타2'));
+  await click('장소 블록 추가');
+  await page.getByLabel('블록 4 본문').fill('city');
+  await click('레거시로 전환');
+  await click('프롬프트 블록으로 전환');
+  await filter('장소');
+  await click('유형 편집');
+  await page.getByLabel('유형 이름').fill('지역');
+  await click('적용');
+  await filter('지역');
+  await click('유형 편집');
+  await click('유형 삭제');
+  await filter('기타');
+  assert.equal(await page.getByLabel('블록 4 본문').inputValue(),'city');
+  assert.equal(await text(),original+'\n\ncity');
   console.log('Prompt blocks UI passed');
 } finally { await browser.close(); }

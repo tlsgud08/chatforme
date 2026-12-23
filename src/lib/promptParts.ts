@@ -1,10 +1,16 @@
 export interface PromptPart {
   id: string;
   name: string;
-  type: 'system' | 'world' | 'character' | 'other';
+  type: 'system' | 'world' | 'character' | 'other' | `custom-${string}`;
   body: string;
 }
+export interface CustomKind {
+  value: `custom-${string}`;
+  label: string;
+  color: string;
+}
 export interface PromptDocument {
+  customKinds?: CustomKind[];
   mode: 'legacy' | 'parts';
   parts: PromptPart[];
 }
