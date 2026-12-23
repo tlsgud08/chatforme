@@ -1,12 +1,12 @@
 import WorkThumbnail from '@/components/WorkThumbnail';
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
 import { canLeaveCurrentPage } from '@/lib/navigationGuard';
 import {
-  loadInterfaceDesign, subscribeInterfaceDesign,
+  loadInterfaceDesign, loadChatGradient, subscribeInterfaceDesign,
   loadAppWidthLimited, loadChatWidthLimited, subscribeInterfaceWidth,
 } from '@/lib/interfacePreference';
 import InterfaceIcon, { type InterfaceIconName } from './InterfaceIcon';
@@ -23,8 +23,9 @@ const NAVIGATION: { to: string; label: string; icon: InterfaceIconName }[] = [
 type SidebarSession = { id: string; title: string; works: { title: string; thumbnail_url: string | null } | null };
 
 export default function InterfaceFrame({ children }: { children: ReactNode }) {
-  const v2 = useV2();
-  const design = useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceDesign, () => 'modern' as const);
+  const chatGradient = useSyncExternalStore(subscribeInterfaceDesign, loadChatGradient, () => false);
+  const preferredV2 = useV2();
+  const preferredDesign = useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceDesign, () => 'modern' as const);
   const appWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadAppWidthLimited, () => false);
   const chatWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadChatWidthLimited, () => true);
   const [collapsed, setCollapsed] = useState(() => window.matchMedia('(max-width: 920px)').matches);
@@ -38,6 +39,11 @@ export default function InterfaceFrame({ children }: { children: ReactNode }) {
   const userId = user?.id;
   const queryClient = useQueryClient();
   const { pathname } = useLocation();
+  // Work details have one presentation, independent of device preference.
+  // Keep the saved mode untouched so all other routes restore it automatically.
+  const unifiedWorkDetail = !!matchPath('/works/:workId', pathname);
+  const design = unifiedWorkDetail ? 'modern' : preferredDesign;
+  const v2 = unifiedWorkDetail || preferredV2;
   const navigate = useNavigate();
   const focusedView = /^\/(chat|multichat)\/(?!new(?:\/|$))/.test(pathname) ? 'chat'
     : /^\/create\/[^/]+/.test(pathname) ? 'editor' : undefined;
@@ -79,7 +85,7 @@ export default function InterfaceFrame({ children }: { children: ReactNode }) {
 
   return (
     <div className="interface-viewport" data-interface={design} data-app-width-limited={design === 'modern' && appWidthLimited || undefined}>
-    <div className="interface-frame" data-v2={v2 || undefined} data-interface={design} data-chat-width-limited={design === 'modern' && chatWidthLimited || undefined} data-focused-view={focusedView} data-login={!showNavigation || undefined} data-collapsed={collapsed || undefined}>
+    <div className="interface-frame" data-v2={v2 || undefined} data-chat-gradient={preferredV2 && chatGradient && focusedView === 'chat' || undefined} data-interface={design} data-chat-width-limited={design === 'modern' && chatWidthLimited || undefined} data-focused-view={focusedView} data-login={!showNavigation || undefined} data-collapsed={collapsed || undefined}>
       {showNavigation && <>
         <header className="interface-topbar modern-only">
           <Link to="/works" onClick={event => void guardedNavigate(event, '/works')} className="interface-brand" aria-label="Inuchat 홈으로 이동">

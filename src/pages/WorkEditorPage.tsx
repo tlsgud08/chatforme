@@ -503,10 +503,10 @@ export default function WorkEditorPage() {
               />
             </div>
 
-            {v2 && <label className="block text-xs text-slate-400">상세 소개 · HTML 및 마크다운
+            <label className="block text-xs text-slate-400">상세 소개 · HTML 및 마크다운
               <textarea rows={10} value={work.detailed_description ?? ''} onChange={e=>patch({detailed_description:e.target.value})}
                 className="mt-2 block w-full rounded-xl bg-surface p-3 text-sm text-white" />
-            </label>}
+            </label>
             {user && <WorkThemeSettings userId={user.id} workId={work.id} themeId={work.default_theme_id} variant={work.default_theme_variant} onChange={(id,variant)=>patch({default_theme_id:id,default_theme_variant:variant})}/>}
 
             <div>

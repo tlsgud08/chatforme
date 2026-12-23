@@ -1,6 +1,6 @@
 import { useSceneHistory } from '@/hooks/useSceneHistory';
 import { useSceneEdges } from '@/hooks/useSceneEdges';
-import { sceneStyle } from '@/lib/sceneStyles';
+import { sceneStyle, chatGradientStyle } from '@/lib/sceneStyles';
 import { useRoomThemeCatalog } from '@/hooks/useRoomThemeCatalog';
 import { summaryCompletionWarning, summaryResultMetadata } from '@/lib/summaryCompletion';
 import { prepareKnowledge, queueKnowledge, cancelKnowledge } from '@/lib/knowledge/runtime';
@@ -418,7 +418,7 @@ export default function MultichatPage() {
   const changeDisplay = (name: keyof Display) => (value: boolean) => setDisplay(old => ({ ...old, [name]: value }));
   const menuSession = session && me ? { ...session, persona_id: me.persona_id, user_note: me.user_note ?? '' } : null;
   const lastAI = [...data.game].filter(m => m.role === 'assistant' && m.round_number === room.current_round - 1 && m.is_active_variant).sort((a, b) => b.reroll_index - a.reroll_index)[0];
-  return <div className="chat-page mx-auto flex h-full min-h-0 max-w-app flex-col bg-bg">
+  return <div style={chatGradientStyle(edges.top, edges.bottom)} className="chat-page mx-auto flex h-full min-h-0 max-w-app flex-col bg-bg">
     <header data-scene-surface={edges.top ? true : undefined} style={sceneStyle(edges.top)} className="chat-header flex items-center gap-2 border-b border-surface2 px-3 py-2.5"><button aria-label="채팅방 목록으로" onClick={() => navigate('/sessions?tab=multichat')} className="text-slate-400"><InterfaceIcon name="back" /></button><div className="min-w-0 flex-1"><div className="flex min-w-0 items-center gap-2"><p className="min-w-0 truncate text-sm font-semibold text-white">{room.title}</p><SameWorkFriends workId={room.work_id} /></div><p className="text-xs text-slate-500">{data.members.map(m => `${participantName(m.slot)}`).join(' · ')}{room.status === 'active' ? ` · ${room.current_round}턴${room.progress_mode === 'solo' ? ` · ${participantName(room.solo_slot!)} 혼자 진행 중` : ''}` : ' · 시작 전'}</p></div>{me && <button aria-label="세션 메뉴 열기" onClick={() => session && room.status !== 'lobby' ? setMenuOpen(true) : setBillingOpen(true)} className="px-2 text-slate-300"><InterfaceIcon name="menu" /></button>}</header>
     {room.status === 'lobby' ? <div className="min-h-0 flex-1 overflow-y-auto p-5">
       <p className="mb-5 text-sm text-slate-400">목록에 공개된 방이에요. 빈자리에 바로 참가할 수 있어요.</p>

@@ -1,6 +1,7 @@
 export type InterfaceDesign = 'modern' | 'legacy';
 
 const KEY = 'inuchat.interface-design.v1';
+const CHAT_GRADIENT_KEY = 'inuchat.interface-chat-gradient.v1';
 const TIMELINE_KEY = 'inuchat.timeline-layout.v1';
 const CHANGE_EVENT = 'inuchat:interface-design-changed';
 export type TimelineLayout = 'center' | 'side';
@@ -46,9 +47,21 @@ export function saveInterfaceDesign(design: InterfaceDesign | 'v2'): boolean {
   return true;
 }
 
+export function loadChatGradient(): boolean {
+  try { return window.localStorage.getItem(CHAT_GRADIENT_KEY) === 'true'; }
+  catch { return false; }
+}
+
+export function saveChatGradient(enabled: boolean): boolean {
+  try { window.localStorage.setItem(CHAT_GRADIENT_KEY, String(enabled)); }
+  catch { return false; }
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+  return true;
+}
+
 export function subscribeInterfaceDesign(listener: () => void): () => void {
   const storageChanged = (event: StorageEvent) => {
-    if (event.key === KEY || event.key === TIMELINE_KEY || event.key === null) listener();
+    if (event.key === KEY || event.key === TIMELINE_KEY || event.key === CHAT_GRADIENT_KEY || event.key === null) listener();
   };
   window.addEventListener(CHANGE_EVENT, listener);
   window.addEventListener('storage', storageChanged);

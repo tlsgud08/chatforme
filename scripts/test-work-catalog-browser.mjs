@@ -16,7 +16,7 @@ try {
  browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  await context.addInitScript(({user,v2})=>{
-  if(v2){
+  if(v2 && !localStorage.getItem('inuchat.interface-design.v1')){
   localStorage.setItem('inuchat.interface-design.v1','v2');}
   localStorage.setItem('sb-catalog-check-auth-token',JSON.stringify({access_token:'fixture-access',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user}));
   localStorage.setItem('inuchat.exchange.usd-krw',JSON.stringify({rate:1400,fallback:false,updatedAt:Date.now()}));
@@ -119,11 +119,25 @@ try {
     localStorage.setItem('inuchat.interface-design.v1',mode);
     window.dispatchEvent(new Event('inuchat:interface-design-changed'));
    },mode);
-   await page.locator(mode==='v2'?'.v2-actions':'.interface-frame[data-interface='+mode+']:not([data-v2])').waitFor();
-   if(mode!=='v2'){
-    assert.equal(await page.locator('.v2-actions').count(),0);
-    assert.equal(await art.count(),0);
-   }
+   await page.locator('.interface-frame[data-interface=modern][data-v2] .v2-actions').waitFor();
+   assert.equal(await art.count(),1);
+   assert.equal(await page.locator('.v2-description strong').filter({hasText:'도쿄 특구'}).count(),1);
+   assert.equal(await page.locator('.work-detail-page select').count(),0);
+   assert.equal(await page.getByRole('button',{name:'페르소나',exact:true}).count(),1);
+   assert.equal(await page.getByRole('button',{name:'시작 설정',exact:true}).count(),1);
+   assert.equal(await header.evaluate(el=>getComputedStyle(el).backgroundImage),'none');
+   assert.equal(await page.evaluate(()=>localStorage.getItem('inuchat.interface-design.v1')),mode);
+   await page.getByRole('link',{name:'Inuchat 홈으로 이동'}).click();
+   await page.waitForURL('**/works');
+   const expectedFrame=mode==='v2'?'.interface-frame[data-interface=modern][data-v2]':'.interface-frame[data-interface='+mode+']:not([data-v2])';
+   await page.locator(expectedFrame).waitFor();
+   await page.locator('.work-poster-cover').first().waitFor();
+   assert.equal(await art.count(),0);
+   assert.equal(await page.locator('.v2-actions').count(),0);
+   await page.goto(origin+'/works/'+workId);
+   await page.locator('.interface-frame[data-interface=modern][data-v2] .v2-actions').waitFor();
+   await htmlTitle.waitFor();
+   assert.equal(await page.evaluate(()=>localStorage.getItem('inuchat.interface-design.v1')),mode);
   }
  }
  if(v2) {
@@ -160,6 +174,20 @@ try {
  }
  if(v2){
   await page.goto(origin+'/settings');
+  const gradient=page.getByRole('switch',{name:'채팅방 배경 그라데이션'});
+  await gradient.waitFor();
+  assert.equal(await gradient.isChecked(),false);
+  await gradient.check();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('inuchat.interface-chat-gradient.v1')),'true');
+  await page.reload();
+  await gradient.waitFor();
+  assert.equal(await gradient.isChecked(),true);
+  await page.getByRole('button',{name:'개선형 화면 너비에 맞춘 배치',exact:true}).click();
+  await gradient.waitFor({state:'detached'});
+  await page.getByRole('button',{name:'개선형 v2 반투명 메뉴와 부드러운 전환',exact:true}).click();
+  await gradient.waitFor();
+  assert.equal(await gradient.isChecked(),true);
+  await gradient.uncheck();
   const nav=page.locator('.settings-navigation');
   await nav.getByText('출력 설정',{exact:true}).click({timeout:6000});
   const lens=nav.locator('.v2-lens');

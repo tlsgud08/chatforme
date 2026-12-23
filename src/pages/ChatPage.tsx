@@ -3,7 +3,7 @@ import {Play,ArrowUp,Square} from 'lucide-react';
 import { useRoomThemeCatalog } from '@/hooks/useRoomThemeCatalog';
 import { useSceneHistory } from '@/hooks/useSceneHistory';
 import { useSceneEdges } from '@/hooks/useSceneEdges';
-import { sceneStyle } from '@/lib/sceneStyles';
+import { sceneStyle, chatGradientStyle } from '@/lib/sceneStyles';
 import { summaryCompletionWarning, summaryResultMetadata } from '@/lib/summaryCompletion';
 import { prepareKnowledge, queueKnowledge, cancelKnowledge } from '@/lib/knowledge/runtime';
 import { applyKnowledge } from '@/lib/knowledge/core';
@@ -1532,7 +1532,7 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="chat-page mx-auto flex h-full min-h-0 max-w-app flex-col bg-bg">
+    <div style={chatGradientStyle(sceneEdges.top, sceneEdges.bottom)} className="chat-page mx-auto flex h-full min-h-0 max-w-app flex-col bg-bg">
       <header data-scene-surface={sceneEdges.top ? true : undefined} style={sceneStyle(sceneEdges.top)} className="chat-header flex items-center gap-2 border-b border-surface2 px-3 py-2.5">
         <button onClick={() => navigate(sessionListPath)} aria-label="채팅방 목록으로" className="text-slate-400"><InterfaceIcon name="back" /></button>
         <div className="flex min-w-0 flex-1 items-center gap-2"><button onClick={() => navigate(`/works/${work.id}`)} className="min-w-0 text-left">
