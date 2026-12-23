@@ -48,8 +48,8 @@ export function saveInterfaceDesign(design: InterfaceDesign | 'v2'): boolean {
 }
 
 export function loadChatGradient(): boolean {
-  try { return window.localStorage.getItem(CHAT_GRADIENT_KEY) === 'true'; }
-  catch { return false; }
+  try { return window.localStorage.getItem(CHAT_GRADIENT_KEY) !== 'false'; }
+  catch { return true; }
 }
 
 export function saveChatGradient(enabled: boolean): boolean {

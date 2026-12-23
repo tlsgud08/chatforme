@@ -7,7 +7,7 @@ import {
 
 export default function InterfacePreferences() {
   const design = useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceMode, () => 'modern' as const);
-  const chatGradient = useSyncExternalStore(subscribeInterfaceDesign, loadChatGradient, () => false);
+  const chatGradient = useSyncExternalStore(subscribeInterfaceDesign, loadChatGradient, () => true);
   const timelineLayout = useSyncExternalStore(subscribeInterfaceDesign, loadTimelineLayout, () => 'side' as const);
   const appWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadAppWidthLimited, () => false);
   const chatWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadChatWidthLimited, () => true);
