@@ -37,6 +37,7 @@ try {
   await route.fulfill({status:200,contentType:'application/json',headers:{'content-range':'0-0/0'},body:JSON.stringify(data)});
  });
  await page.goto(origin+'/works');
+ await page.locator(".work-poster-cover").first().waitFor(); assert.equal(await page.locator(".work-poster-card button").count(),0);
 
  const trigger=page.getByRole('button',{name:'작품 정렬',exact:true});await trigger.waitFor();
  assert.equal(await page.locator('select[aria-label="작품 정렬"]').count(),0,'no native select popup');
@@ -69,6 +70,7 @@ try {
  await page.reload();await trigger.waitFor();assert((await trigger.textContent()).includes('메시지'));
  await trigger.click();await page.screenshot({path:'/tmp/inuchat-sort-dropdown.png'});
  await page.goto(origin+'/works/'+workId);
+ await page.getByRole("button",{name:"하트",exact:true}).waitFor();
  await page.getByText('12세션',{exact:true}).waitFor();
  await page.getByText('1,956턴',{exact:true}).waitFor();
  assert.equal(await page.getByLabel('작품 총 사용 금액').count(),0);
