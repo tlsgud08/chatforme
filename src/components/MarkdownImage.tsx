@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { chatImageSource, imageCacheRevision, subscribeImageCacheRevision } from '@/lib/imageCache';
 
 function subscribeToController(listener: () => void) {
@@ -9,10 +9,16 @@ function subscribeToController(listener: () => void) {
 type MarkdownImageProps = {
   src?: string;
   alt?: string;
+  title?: string;
+  width?: number | string;
+  height?: number | string;
+  style?: CSSProperties;
+  className?: string;
+  referrerPolicy?: React.HTMLAttributeReferrerPolicy;
 };
 
-/** Restricts the service-worker image cache to images rendered from chat Markdown. */
-export default function MarkdownImage({ src = '', alt = '' }: MarkdownImageProps) {
+/** Uses the shared service-worker image cache for Markdown images. */
+export default function MarkdownImage({ src = '', alt = '', className = 'my-2 block h-auto max-w-full', ...props }: MarkdownImageProps) {
   const generation = useSyncExternalStore(subscribeImageCacheRevision, imageCacheRevision, () => 0);
   const controlled = useSyncExternalStore(subscribeToController, () => !!navigator.serviceWorker?.controller, () => false);
   const cachedSrc = controlled ? chatImageSource(src, window.location.href, generation) : src;
@@ -21,9 +27,10 @@ export default function MarkdownImage({ src = '', alt = '' }: MarkdownImageProps
 
   return (
     <img
+      {...props}
       src={displaySrc}
       alt={alt}
-      className="my-2 block h-auto max-w-full"
+      className={className}
       loading="lazy"
       onError={() => {
         // Preserve ordinary image loading if the worker cannot load this URL.
