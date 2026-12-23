@@ -23,6 +23,8 @@ const tree = {
           :root { --neon-pink: #ff4ecd; }
           .guide-container { max-width: 1200px; color: var(--neon-pink); position: relative; }
           .faction-card:hover { transform: translateY(-3px); transition: transform .2s; }
+          body { color: #e4e7eb; padding: 30px 15px; }
+          .header h1 { background: linear-gradient(135deg, #00f0ff, #ff2a85); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
           .bad { position: fixed; background-image: url(https://example.com/x.png); color: red; }
           body { color: blue; }
           @media (max-width: 600px) { .guide-container { padding: 16px; } }
@@ -47,6 +49,8 @@ assert.match(css, new RegExp(`\\.${scope} \\{ --neon-pink: #ff4ecd \\}`));
 assert.match(css, new RegExp(`\\.${scope} \\.${scope}-guide-container \\{[^}]*color: var\\(--neon-pink\\)`));
 assert.match(css, /:hover \{ transform: translateY\(-3px\); transition: transform \.2s \}/);
 assert.match(css, /@media \(max-width: 600px\)/);
+assert.match(css, new RegExp(`\\.${scope} \\{ color: #e4e7eb; padding: 30px 15px \\}`));
+assert.match(css, /-webkit-background-clip: text; -webkit-text-fill-color: transparent/);
 assert.doesNotMatch(css, /position: fixed|url\(|body \{/);
 const content = wrapper.children[1];
 assert.deepEqual(content.properties.className, [`${scope}-guide-container`]);
