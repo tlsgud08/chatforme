@@ -413,7 +413,7 @@ export default function SessionMenu({
     </nav>
     <main className="inu-main-scroll" ref={scrollRef}>
       <div className="inu-content" id="session-panel-chat" role="tabpanel" aria-labelledby="session-tab-chat" hidden={activeTab !== 'chat'}>
-        {activeTab === 'chat' && canShareScene && onTimelineNavigate && <SessionTimeline key={session.id} sessionId={session.id} onNavigate={onTimelineNavigate} />}
+        {activeTab === 'chat' && canShareScene && onTimelineNavigate && <SessionTimeline key={`timeline:${session.id}`} sessionId={session.id} onNavigate={onTimelineNavigate} />}
         <section className="inu-section">
           <h3><InterfaceIcon name="my" />페르소나</h3>
           <select aria-label="페르소나 선택" value={session.persona_id ?? ''} disabled={sending || personaSaving} onChange={event => void selectPersona(availablePersonas.find(item => item.id === event.target.value) ?? (currentPersona?.id === event.target.value ? currentPersona : null))}>
@@ -433,7 +433,7 @@ export default function SessionMenu({
           <div className="inu-note-footer"><span className="inu-help">{note !== session.user_note ? '저장하지 않은 변경사항' : '이 채팅방에만 전달됩니다.'}</span><button type="button" className="inu-button inu-primary" onClick={() => void saveNote()} disabled={noteSaving}>{noteSaving ? '저장 중…' : '노트 저장'}</button></div>
         </section>
         {user && <SessionPluginSettings compact session={session} userId={user.id} busy={sending || summaryGenerating} onUpdate={onUpdate} />}
-        {user && <SessionWorkCombinationSettings key={session.id} session={session} userId={user.id} includeUnlisted={isAdmin} busy={sending || summaryGenerating} onUpdate={onUpdate} onSavingChange={onWorkCombinationSavingChange} />}
+        {user && <SessionWorkCombinationSettings key={`combination:${session.id}`} session={session} userId={user.id} includeUnlisted={isAdmin} busy={sending || summaryGenerating} onUpdate={onUpdate} onSavingChange={onWorkCombinationSavingChange} />}
         {!semiActive && semiSettings}
         {!semiActive && archiveSettings}
       </div>

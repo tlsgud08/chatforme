@@ -1,3 +1,5 @@
+import CatalogLabel from './CatalogLabel';
+import { useV2 } from '@/components/InterfaceV2';
 import InterfaceIcon from './InterfaceIcon';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -21,6 +23,8 @@ const emptyDraft: Draft = { name: '', description: '', prompt: '' };
 const tabLabels: Record<Tab, string> = { all: '전체', work: '작품', mine: '내 명령어', hub: '명령어 허브', favorites: '즐겨찾기' };
 
 export default function CommandMenu({ userId, onClose, onSelect, embedded = false, workId, allowWorkCreate = false }: Props) {
+  const v2 = useV2();
+  const mainCatalog = v2 && embedded && !workId;
   const [commands, setCommands] = useState<Command[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [authors, setAuthors] = useState<Record<string, string>>({});
@@ -225,16 +229,17 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
 
   return (
     <div className={embedded ? "w-full" : "fixed inset-0 z-40 flex items-end justify-center bg-black/60"} onMouseDown={(event) => !embedded && event.target === event.currentTarget && onClose?.()}>
-      <section className={embedded ? "flex w-full flex-col bg-bg" : "flex h-[72dvh] w-full max-w-app flex-col rounded-t-3xl bg-bg shadow-2xl"}>
-        <header className="flex items-center justify-between px-4 pb-2 pt-4"><div>{!embedded && <h2 className="text-lg font-bold text-white">명령어</h2>}<p className="text-xs text-slate-500">{targetWorkId ? '이 작품의 이용자가 사용할 명령어를 관리합니다.' : embedded ? '명령어를 만들고 편집하거나 허브에 공개하세요.' : '메뉴에서 선택해야 명령어가 활성화됩니다.'}</p></div>{!embedded && <button onClick={onClose} aria-label="닫기" className="p-2 text-xl text-slate-400"><InterfaceIcon name="close" /></button>}</header>
+      <section data-catalog={v2 ? "command" : undefined} className={embedded ? "flex w-full flex-col bg-bg" : "flex h-[72dvh] w-full max-w-app flex-col rounded-t-3xl bg-bg shadow-2xl"}>
+        {mainCatalog ? <header className="catalog-top"><h1>명령어</h1><button className="catalog-new" onClick={()=>beginEdit()}><InterfaceIcon name="plus"/> 새 명령어</button></header> : <header className="flex items-center justify-between px-4 pb-2 pt-4"><div>{!embedded && <h2 className="text-lg font-bold text-white">명령어</h2>}<p className="text-xs text-slate-500">{targetWorkId ? '이 작품의 이용자가 사용할 명령어를 관리합니다.' : embedded ? '명령어를 만들고 편집하거나 허브에 공개하세요.' : '메뉴에서 선택해야 명령어가 활성화됩니다.'}</p></div>{!embedded && <button onClick={onClose} aria-label="닫기" className="p-2 text-xl text-slate-400"><InterfaceIcon name="close" /></button>}</header>}
         <div className="flex shrink-0 overflow-x-auto border-b border-surface2 px-3">
-          {(['all', 'work', 'mine', 'hub', 'favorites'] as Tab[]).map((value) => <button key={value} onClick={() => { setTab(value); setOpenMenu(null); }} aria-pressed={tab === value} className={`whitespace-nowrap border-b-2 px-2.5 py-3 text-sm ${tab === value ? 'border-brand font-semibold text-white' : 'border-transparent text-slate-500'}`}>{tabLabels[value]}</button>)}
+          {(['all', 'work', 'mine', 'hub', 'favorites'] as Tab[]).map((value) => <button key={value} onClick={() => { setTab(value); setOpenMenu(null); }} aria-pressed={tab === value} className={`whitespace-nowrap border-b-2 px-2.5 py-3 text-sm ${tab === value ? 'border-brand font-semibold text-white' : 'border-transparent text-slate-500'}`}>{v2 && value==='hub'?'허브':tabLabels[value]}</button>)}
         </div>
         <div className="shrink-0 border-b border-surface2 p-3">
           <div className="flex items-center gap-2 rounded-xl bg-surface px-3">
+            {v2 && <InterfaceIcon name="search"/>}
             <input type="search" aria-label={`${tabLabels[tab]} 명령어 검색`} value={query}
               onChange={(event) => { setQuery(event.target.value); setOpenMenu(null); }}
-              placeholder={`${tabLabels[tab]}에서 이름, 설명, 작성자 검색`}
+              placeholder={v2?'이름, 설명, 작성자 검색':`${tabLabels[tab]}에서 이름, 설명, 작성자 검색`}
               className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none" />
             {query && <button type="button" aria-label="검색어 지우기" onClick={() => setQuery('')}
               className="shrink-0 p-2 text-sm text-slate-400"><InterfaceIcon name="close" /></button>}
@@ -246,10 +251,13 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
             const canManage = command.work_id ? command.work_id === targetWorkId : mine;
             return <div key={command.id} className={`relative flex gap-3 border-b border-surface2/70 px-4 py-3 ${embedded ? 'flex-wrap' : ''}`}>
               <button onClick={() => void chooseItem(command)} className="min-w-0 flex-1 text-left">
+                {v2 ? <CatalogLabel kind="command" item={command} workName={command.work_id ? workNames[command.work_id] ?? '접근 가능한 작품' : null}
+                  author={mine ? '나' : authors[command.owner_id] ?? '사용자'} /> : <>
                 <p className="truncate font-semibold text-white"><span className="text-brand">/</span>{command.name} {command.work_id && <span className="ml-1 rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">작품 전용</span>} {mine && <span className="ml-1 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] text-amber-400">나</span>} {command.is_published && <span className="ml-1 rounded bg-blue-400/15 px-1.5 py-0.5 text-[10px] text-blue-400">허브</span>}</p>
                 <p className="mt-1 truncate text-xs text-slate-400">{command.description || '설명 없음'}</p>
                 {command.work_id && <p className="mt-1 text-[11px] text-slate-500">작품 · {workNames[command.work_id]??'접근 가능한 작품'}</p>}
                 {command.is_published && <p className="mt-1 text-[11px] text-slate-500">올린 사람 · {mine ? '나' : authors[command.owner_id] ?? '사용자'}</p>}
+                </>}
               </button>
               {embedded && viewing === command.id && <div className="order-last w-full rounded-lg bg-surface p-3">
                 <p className="mb-2 text-xs font-semibold text-slate-400">프롬프트 본문</p>
@@ -264,7 +272,7 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
             </div>;
           })}
         </div>
-        <button onClick={() => beginEdit()} className="m-3 rounded-xl border border-brand/40 py-3 text-sm font-semibold text-brand">＋ {allowWorkCreate ? '작품 전용 명령어' : '명령어'} 추가</button>
+        {!mainCatalog && <button onClick={() => beginEdit()} className="m-3 rounded-xl border border-brand/40 py-3 text-sm font-semibold text-brand">＋ {allowWorkCreate ? '작품 전용 명령어' : '명령어'} 추가</button>}
       </section>
     </div>
   );

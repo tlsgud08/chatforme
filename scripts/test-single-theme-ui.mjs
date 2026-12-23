@@ -79,6 +79,8 @@ baseImports['./FontWeightSettings'] = unrelatedFontControl;
 baseImports['./ChatFontSizeSettings'] = unrelatedFontControl;
 const Toggle=(await import(toggleUri)).default;
 const editorUri=componentUri('ThemePaletteEditor');
+baseImports['./InterfaceV2']=uri('export const useV2=()=>false;');
+baseImports['@/lib/works']=uri('export const fetchWorkCreators=async()=>({});');
 const ThemeMenu=(await import(componentUri('ThemeMenu',{'./ThemePaletteEditor':editorUri}))).default;
 const ThemePreferences=(await import(componentUri('ThemePreferences'))).default;
 const WorkThemeSettings=(await import(componentUri('WorkThemeSettings'))).default;

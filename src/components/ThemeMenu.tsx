@@ -1,3 +1,5 @@
+import { useV2 } from './InterfaceV2';
+import { fetchWorkCreators } from '@/lib/works';
 import InterfaceIcon from './InterfaceIcon';
 import { SessionMenuPage } from './SessionMenuFrame';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -43,6 +45,8 @@ function useCurrentVariant() {
   return variant;
 }
 export default function ThemeMenu({userId,workId,workIds,multichatRoomId,allowWorkCreate=false,embedded=false,drawer=false,scope,selectedId,onSelect,onClose}:Props){
+  const v2=useV2();
+  const mainCatalog=v2 && embedded && !workId && !drawer;
   const catalogScope=scope??(workId?'all':'global');
   const workScopeKey=(workIds??(workId?[workId]:[])).join(',');
   const scopeWorkIds=useMemo(()=>workScopeKey?workScopeKey.split(','):[],[workScopeKey]);
@@ -58,6 +62,8 @@ export default function ThemeMenu({userId,workId,workIds,multichatRoomId,allowWo
   const [busy,setBusy]=useState(false);
   const [opened,setOpened]=useState<string|null>(null);
   const [bulkStyle,setBulkStyle]=useState<CodeBlockStyle>('basic');
+  const [authors,setAuthors]=useState<Record<string,string>>({});
+  const [sample,setSample]=useState<string|null>(null);
   const bulkSaving=useRef(false);
   const loadGeneration=useRef(0);
   const load=useCallback(async()=>{
@@ -74,7 +80,8 @@ export default function ThemeMenu({userId,workId,workIds,multichatRoomId,allowWo
       const items: SavedTheme[] = [];
       for(let start=0;;start+=500){
         let query=supabase.from('themes').select('*');
-        if(catalogScope==='global')query=query.is('work_id',null);
+        if(mainCatalog)query=query.or(`work_id.is.null,owner_id.eq.${userId}`);
+        else if(catalogScope==='global')query=query.is('work_id',null);
         else if(catalogScope==='work')query=query.eq('work_id',workId!);
         else query=query.or(`work_id.is.null,work_id.eq.${workId}`);
         const {data,error}=await query
@@ -105,23 +112,26 @@ export default function ThemeMenu({userId,workId,workIds,multichatRoomId,allowWo
       if(run!==loadGeneration.current)return;
       catalogWorkNames=Object.fromEntries((works??[]).map(w=>[w.id,w.title]));
     }
+    if(mainCatalog) void fetchWorkCreators(data.map(t=>t.owner_id)).then(names=>{
+      if(run===loadGeneration.current)setAuthors(names);
+    }).catch(()=>{});
     setThemes(data);
     setWorkNames(catalogWorkNames);
     setFavorites(new Set(stars));
-  },[userId,workId,catalogScope,combinedScope,scopeWorkIds,multichatRoomId]);
+  },[userId,workId,catalogScope,combinedScope,scopeWorkIds,multichatRoomId,mainCatalog]);
   useEffect(()=>{void load();return()=>{loadGeneration.current++;};},[load]);
   const visible=useMemo(()=>themes.filter(t=>{
-    const inWorkScope=!!t.work_id&&scopeWorkIds.includes(t.work_id);
+    const inWorkScope=!!t.work_id&&(mainCatalog?t.owner_id===userId:scopeWorkIds.includes(t.work_id));
     if(t.work_id&&!inWorkScope)return false;
     if(catalogScope==='work'&&!inWorkScope)return false;
-    if(catalogScope==='global'&&t.work_id)return false;
+    if(!mainCatalog&&catalogScope==='global'&&t.work_id)return false;
     const active=tab==='all'?(t.work_id===null||inWorkScope)
       :tab==='work'?inWorkScope
       :tab==='mine'?t.work_id===null&&t.owner_id===userId
       :tab==='hub'?t.work_id===null&&t.is_published
       :favorites.has(t.id);
-    return active&&(!search.trim()||[t.name,t.description,combinedScope?workNames[t.work_id??'']:''].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
-  }).sort((a,b)=>combinedScope?scopeWorkIds.indexOf(a.work_id!)-scopeWorkIds.indexOf(b.work_id!):0),[themes,tab,scopeWorkIds,userId,favorites,search,catalogScope,combinedScope,workNames]);
+    return active&&(!search.trim()||[t.name,t.description,authors[t.owner_id],combinedScope||mainCatalog?workNames[t.work_id??'']:''].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  }).sort((a,b)=>combinedScope?scopeWorkIds.indexOf(a.work_id!)-scopeWorkIds.indexOf(b.work_id!):0),[themes,tab,scopeWorkIds,userId,favorites,search,catalogScope,combinedScope,workNames,mainCatalog,authors]);
   // Bulk changes belong to the current work, independently of search results.
   const bulkTargets=themes.filter(t=>t.work_id===workId&&(
     t.work_shared!==false?allowWorkCreate:t.owner_id===userId
@@ -235,15 +245,15 @@ export default function ThemeMenu({userId,workId,workIds,multichatRoomId,allowWo
     </fieldset>
     <button disabled={busy} onClick={()=>void save()} className="rounded-lg bg-brand px-4 py-3 text-sm font-bold text-white disabled:opacity-50">테마 저장</button>
   </div></SessionMenuPage>;
-  return <section className={`flex flex-col ${drawer?'inu-catalog':''}`}>
-    <header className="flex items-center justify-between px-3 pt-3">
+  return <section data-catalog={mainCatalog?"theme":undefined} className={`flex flex-col ${drawer?'inu-catalog':''}`}>
+    {mainCatalog ? <header className="catalog-top"><h1>테마</h1><button className="catalog-new" onClick={()=>edit()}><InterfaceIcon name="plus"/> 새 테마</button></header> : <header className="flex items-center justify-between px-3 pt-3">
       <strong className="text-white">테마 {workId?'선택 및 관리':''}</strong>
       {onClose&&<button className="text-slate-400" onClick={onClose} aria-label="닫기"><InterfaceIcon name="close" /></button>}
-    </header>
+    </header>}
     {(!drawer||catalogScope!=='work')&&<nav aria-label="테마 목록" className="flex gap-2 overflow-x-auto px-3 py-3">
-      {(['all','work','mine','hub','favorites']as const).filter(t=>catalogScope==='work'?t==='work':catalogScope==='global'?t!=='work':true).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)} className={`shrink-0 rounded-full px-3 py-2 text-xs ${tab===t?'bg-brand text-white':'bg-surface2 text-slate-400'}`}>{drawer&&t==='hub'?'허브':labels[t]}</button>)}
+      {(['all','work','mine','hub','favorites']as const).filter(t=>mainCatalog?true:catalogScope==='work'?t==='work':catalogScope==='global'?t!=='work':true).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)} className={`shrink-0 rounded-full px-3 py-2 text-xs ${tab===t?'bg-brand text-white':'bg-surface2 text-slate-400'}`}>{(drawer||mainCatalog)&&t==='hub'?'허브':labels[t]}</button>)}
     </nav>}
-    <div className="px-3 pb-3"><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="테마 이름·설명 검색" className="w-full rounded-lg bg-surface px-3 py-2 text-sm text-white"/></div>
+    <div className="px-3 pb-3">{mainCatalog && <InterfaceIcon name="search"/>}<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={mainCatalog?'이름, 설명, 작성자 검색':'테마 이름·설명 검색'} className="w-full rounded-lg bg-surface px-3 py-2 text-sm text-white"/></div>
     {allowWorkCreate&&workId&&(catalogScope==='work'||tab==='work')&&<fieldset disabled={busy||bulkTargets.length===0} className="mx-3 mb-3 rounded-lg border border-surface2 p-3">
       <CodeBlockStyleSelect label="상태창 유형 일괄 변경" value={bulkStyle} onChange={setBulkStyle} disabled={busy||bulkTargets.length===0}/>
       <p className="mt-2 text-xs text-slate-400">검색과 관계없이 {combinedScope?'메인 작품':'이 작품'}의 수정 가능한 테마 전체 {bulkTargets.length}개에 적용합니다.</p>
@@ -265,6 +275,28 @@ export default function ThemeMenu({userId,workId,workIds,multichatRoomId,allowWo
           <div className="inu-swatch-row">{([['light',t.light_colors],['dark',t.dark_colors]]as const).filter(([,p])=>!!p).map(([name,p])=><button key={name} type="button" disabled={!editable} className="inu-palette-edit" aria-label={`${t.name} ${dual?(name==='dark'?'다크':'라이트')+' 버전':'단일 테마'} 수정`} onClick={()=>edit(t,name)}><InterfaceIcon name={dual?(name==='dark'?'moon':'sun'):'palette'}/>{[p!.accent,p!.accentText,p!.main,p!.mainText,p!.secondaryText??p!.mainText].map((color,index)=><span key={index} className="inu-swatch" style={{background:color}}/>)}</button>)}</div>
           <details className="inu-small-details"><summary>관리</summary><div className="inu-item-actions">{editable&&<button type="button" onClick={()=>edit(t)}>수정</button>}{!t.work_id&&<button type="button" onClick={()=>void copy(t)}>내 테마로 복사</button>}{editable&&!t.work_id&&<button type="button" onClick={()=>void togglePublish(t)}>{t.is_published?'비공개':'허브 공개'}</button>}{editable&&<button type="button" className="inu-danger" onClick={()=>void remove(t)}>삭제</button>}</div></details>
         </article></Fragment>;
+        if(mainCatalog) return <article key={t.id} className="theme-entry">
+          <div className="flex items-center">
+            <button className="flex flex-1 min-w-0 items-center gap-2" onClick={()=>setOpened(opened===t.id?null:t.id)}>
+              <span className="theme-strip">{[palette.accent,palette.main,palette.secondaryText||palette.mainText].map((color,i)=><i key={i} style={{background:color}}/>)}</span>
+              <strong className="truncate">{t.name}</strong>
+            </button>
+            <button onClick={()=>void toggleFavorite(t)} aria-pressed={favorites.has(t.id)} disabled={!!t.work_id} aria-label="즐겨찾기"><InterfaceIcon name="star" filled={favorites.has(t.id)}/></button>
+            <button onClick={()=>setOpened(opened===t.id?null:t.id)} aria-label="테마 메뉴"><InterfaceIcon name="more"/></button>
+          </div>
+          <p className="catalog-description">{t.description||'설명 없음'}</p>
+          <div className="catalog-meta"><b data-scope={t.work_id?'work':t.is_published?'hub':'mine'}>{t.work_id?'작품 전용':t.is_published?'허브 공개':'내 테마'}</b>
+            <span className="truncate">{t.work_id?workNames[t.work_id]:t.owner_id===userId?'나':authors[t.owner_id]}</span>
+            <button className="catalog-new" aria-expanded={sample===t.id} onClick={()=>setSample(sample===t.id?null:t.id)}>{sample===t.id?'접기':'미리 적용'}</button>
+          </div>
+          {sample===t.id && <div className="flex flex-wrap gap-2 pt-2">{[t.light_colors,t.dark_colors].map((p,i)=>p&&<div key={i} className="flex-1 rounded-xl p-3 text-sm" style={{background:p.main,color:p.mainText}}>{dual?(i?'다크':'라이트'):t.name}<p className="mt-2 rounded-lg p-2" style={{background:p.accent,color:p.accentText}}>메시지 예시</p></div>)}</div>}
+          {opened===t.id && <div className="mt-3 flex flex-wrap gap-3 text-sm">
+            {editable&&<button onClick={()=>edit(t)}>수정</button>}
+            {editable&&!t.work_id&&<button onClick={()=>void togglePublish(t)}>{t.is_published?'비공개':'전체 공개'}</button>}
+            {!t.work_id&&<button onClick={()=>void copy(t)}>내 테마로 복사</button>}
+            {editable&&<button className="text-red-400" onClick={()=>void remove(t)}>삭제</button>}
+          </div>}
+        </article>;
         return <Fragment key={t.id}>{heading}<article className="theme-card" data-preview-variant={dual?(preview?.variant ?? variant):'single'}
           style={{backgroundColor:palette.main,color:palette.mainText}}>
           <div className="theme-card-header" style={{backgroundColor:palette.accent,color:palette.accentText}}>
@@ -304,6 +336,6 @@ export default function ThemeMenu({userId,workId,workIds,multichatRoomId,allowWo
         </article></Fragment>;
       })}
     </div>
-    <button onClick={()=>edit()} className="m-3 rounded-xl border border-brand/40 py-3 text-sm font-semibold text-brand">{drawer?<InterfaceIcon name="plus" />:'＋'} {allowWorkCreate?'작품 공용 테마':combinedScope?'내 메인 작품 전용 테마':scope==='work'?'내 작품 전용 테마':'내 테마'} 제작</button>
+    {!mainCatalog && <button onClick={()=>edit()} className="m-3 rounded-xl border border-brand/40 py-3 text-sm font-semibold text-brand">{drawer?<InterfaceIcon name="plus" />:'＋'} {allowWorkCreate?'작품 공용 테마':combinedScope?'내 메인 작품 전용 테마':scope==='work'?'내 작품 전용 테마':'내 테마'} 제작</button>}
   </section>;
 }
