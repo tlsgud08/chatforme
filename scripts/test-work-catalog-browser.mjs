@@ -27,6 +27,7 @@ try {
   const single=req.headers().accept?.includes('vnd.pgrst.object');let data=[];
   if(url.pathname==='/auth/v1/user')data=user;
   else if(path==='works')data=single?work:[work];
+  else if(single && ['commands','plugins'].includes(path))data={id:'item',prompt:'본문 테스트 '.repeat(60)};
   else if(['commands','plugins','themes'].includes(path))data=[{id:'item',owner_id:userId,work_id:null,name:'목록 테스트',description:'작품 설명',is_published:true,dark_colors:{main:'#151515',mainText:'#ffffff',accent:'#5566cc',accentText:'#ffffff'}}];
   else if(path==='profiles')data=single?{id:userId,display_name:'Fixture'}:[{id:userId,display_name:'Fixture'}];
   else if(path==='public_profiles')data=[{id:userId,display_name:'Fixture'}];
@@ -105,6 +106,13 @@ try {
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
    if(category!=="themes"){
     const row=page.locator("[data-catalog] .relative:has(.catalog-label)").first();
+    const toggle=row.locator('button[aria-expanded]');
+    await toggle.click();
+    await row.locator('pre').getByText('본문 테스트',{exact:false}).waitFor({timeout:4000});
+    const title=await toggle.boundingBox(), body=await row.locator('pre').boundingBox();
+    assert(title.width>300 && title.y+title.height<=body.y);
+    await toggle.click();
+    assert.equal(await row.locator('pre').count(),0);
     assert((await row.boundingBox()).height<=91,category+" should retain compact row height");
    }
    if(category==='themes'){
@@ -114,6 +122,15 @@ try {
    await search.fill('NO_MATCH');
    assert.equal(await page.getByText('목록 테스트',{exact:true}).count(),0);
   }
+ }
+ if(v2){
+  await page.goto(origin+'/settings');
+  const nav=page.locator('.settings-navigation');
+  await nav.getByText('출력 설정',{exact:true}).click({timeout:6000});
+  const lens=nav.locator('.v2-lens');
+  await lens.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+  const target=await nav.locator('[aria-current=page]').boundingBox();
+  assert(Math.abs((await lens.boundingBox()).x-target.x)<1);
  }
  assert.deepEqual(errors,[],'no runtime errors');
  console.log('Mobile browser: custom dropdown, selection, outside/Escape, keyboard, detail turns/coin, USD/KRW, no overflow or runtime errors passed');

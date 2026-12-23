@@ -36,7 +36,7 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
   const [viewing, setViewing] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [previewText, setPreviewText] = useState('');
+  const [previewText, setPreviewText] = useState<string | null>(null);
   const contentRead = useRef<AbortController | null>(null);
   const copying = useRef(false);
   const targetWorkId = allowWorkCreate ? workId : undefined;
@@ -111,9 +111,23 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
   }
 
   async function chooseItem(item: Command) {
-    if (embedded && viewing === item.id) { setViewing(null); return; }
-    const full = await readContent(item);
-    if (!full) return;
+    if (embedded && viewing === item.id) {
+      contentRead.current?.abort();
+      setViewing(null);
+      return;
+    }
+    if (embedded && v2) {
+      setViewing(item.id);
+      setPreviewText(null);
+    }
+    const request = readContent(item);
+    const controller = contentRead.current;
+    const full = await request;
+    if (controller?.signal.aborted) return;
+    if (!full) {
+      if (embedded && v2) setViewing(null);
+      return;
+    }
     if (embedded) { setPreviewText(full.prompt); setViewing(full.id); }
     else { onSelect?.(full); onClose?.(); }
   }
@@ -250,7 +264,7 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
             const mine = command.owner_id === userId;
             const canManage = command.work_id ? command.work_id === targetWorkId : mine;
             return <div key={command.id} className={`relative flex gap-3 border-b border-surface2/70 px-4 py-3 ${embedded ? 'flex-wrap' : ''}`}>
-              <button onClick={() => void chooseItem(command)} className="min-w-0 flex-1 text-left">
+              <button aria-expanded={embedded ? viewing === command.id : undefined} onClick={() => void chooseItem(command)} className="min-w-0 flex-1 text-left">
                 {v2 ? <CatalogLabel kind="command" item={command} workName={command.work_id ? workNames[command.work_id] ?? '접근 가능한 작품' : null}
                   author={mine ? '나' : authors[command.owner_id] ?? '사용자'} /> : <>
                 <p className="truncate font-semibold text-white"><span className="text-brand">/</span>{command.name} {command.work_id && <span className="ml-1 rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">작품 전용</span>} {mine && <span className="ml-1 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] text-amber-400">나</span>} {command.is_published && <span className="ml-1 rounded bg-blue-400/15 px-1.5 py-0.5 text-[10px] text-blue-400">허브</span>}</p>
@@ -261,7 +275,7 @@ export default function CommandMenu({ userId, onClose, onSelect, embedded = fals
               </button>
               {embedded && viewing === command.id && <div className="order-last w-full rounded-lg bg-surface p-3">
                 <p className="mb-2 text-xs font-semibold text-slate-400">프롬프트 본문</p>
-                <pre className="whitespace-pre-wrap break-words text-sm text-slate-200">{previewText}</pre>
+                <pre className="whitespace-pre-wrap break-words text-sm text-slate-200">{previewText ?? '불러오는 중…'}</pre>
               </div>}
               <button disabled={!!command.work_id} aria-label={`/${command.name} ${favoriteIds.has(command.id) ? '즐겨찾기 해제' : '즐겨찾기 추가'}`} aria-pressed={favoriteIds.has(command.id)} onClick={() => void toggleFavorite(command)} className={`self-start px-1 text-2xl leading-none ${favoriteIds.has(command.id) ? 'text-amber-400' : 'text-slate-500'}`}><InterfaceIcon name="star" filled={favoriteIds.has(command.id)} /></button>
               {(canManage || !command.work_id) && <button aria-label="명령어 메뉴" onClick={() => setOpenMenu(openMenu === command.id ? null : command.id)} className="self-start px-1 text-xl text-slate-500"><InterfaceIcon name="more" /></button>}
