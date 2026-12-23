@@ -47,6 +47,17 @@ try {
  assert.equal((await query('select save_work_editor($1,$2,$3) v',[work,old,next]))[0].v,true);
  assert.deepEqual(await snapshot(),next);
  assert.equal((await query('select save_work_editor($1,$2,$3) v',[work,old,next]))[0].v,true,'lost acknowledgement replay');
+ const parts={...next,prompt_parts:{mode:'parts',parts:[{id:'1',name:'A',type:'system',body:next.work.main_prompt}]}};
+ const saveParts=(before,after)=>query('select save_work_editor_parts($1,$2,$3)',[work,before,after]);
+ await saveParts(next,parts);
+ await saveParts(next,parts);
+ const renamed=structuredClone(parts);renamed.prompt_parts.parts[0].name='B';
+ await saveParts(parts,renamed);
+ await assert.rejects(saveParts(next,parts),/Work changed/);
+ assert.deepEqual((await query('select document from work_prompt_parts'))[0].document,renamed.prompt_parts);
+ await login(b);
+ assert.equal((await query('select * from work_prompt_parts')).length,0);
+ await login(a);
  const changed=structuredClone(next);changed.work.title='Stale write';
  await assert.rejects(db.query('select save_work_editor($1,$2,$3)',[work,old,changed]),/Work changed/);
  await login(b);await assert.rejects(db.query('select save_work_editor($1,$2,$3)',[work,next,changed]),/inaccessible/);

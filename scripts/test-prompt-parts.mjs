@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
+
+const bundle = await build({
+  stdin: { loader:'tsx', resolveDir:process.cwd(), contents:`
+    import {createRoot} from 'react-dom/client';
+    import {useState} from 'react';
+    import Editor from './src/components/PromptPartsEditor';
+    window.addEventListener('inuchat:confirm-dialog', e=>e.detail.resolve(true));
+    function App() {
+      const [work,set] = useState({main_prompt:'first'});
+      window.work=work;
+      return <Editor work={work} patch={p=>set({...work,...p})} count={(s,n)=>s.length+'/'+n}/>;
+    }
+    createRoot(document.body).render(<App/>);
+  ` }, bundle:true, write:false, jsx:'automatic',
+});
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+try {
+  const page = await browser.newPage({viewport:{width:375,height:800}});
+  page.setDefaultTimeout(3000);
+  await page.route('http://localhost/',route=>route.fulfill({contentType:'text/html',body:'<body></body>'}));
+  await page.goto('http://localhost/');
+  await page.addScriptTag({content:bundle.outputFiles[0].text});
+  const click = name=>page.getByRole('button',{name}).first().click();
+  const text = ()=>page.evaluate(()=>window.work.main_prompt);
+  await click('파트로 전환');
+  await page.getByLabel('파트 1 이름').fill('hidden');
+  await page.getByLabel('파트 1 유형').selectOption('world');
+  await click('파트 추가');
+  await page.getByLabel('파트 2 본문').fill('second');
+  await click('아래로 이동');
+  assert.equal(await text(),'second\n\nfirst');
+  await click('레거시로 전환');
+  await click('파트로 전환');
+  assert.equal(await page.getByLabel('파트 2 이름').inputValue(),'hidden');
+  assert.equal(await page.getByLabel('파트 2 유형').inputValue(),'world');
+  await click('레거시로 전환');
+  await page.locator('textarea').fill('edited');
+  await click('파트로 전환');
+  await click('취소');
+  assert.equal(await text(),'edited');
+  await click('파트로 전환');
+  await click('이전 파트');
+  await page.getByLabel('파트 2 이름').waitFor();
+  assert.equal(await text(),'second\n\nfirst');
+  await click('레거시로 전환');
+  await page.locator('textarea').fill('x'.repeat(32001));
+  await click('파트로 전환');
+  await click('현재 본문');
+  await page.getByLabel('파트 1 본문').waitFor();
+  assert.equal((await text()).length,32001);
+  await click('삭제');
+  await page.locator('textarea').waitFor({state:'detached'});
+  assert.equal(await text(),'');
+  console.log('Prompt parts UI passed');
+} finally { await browser.close(); }
