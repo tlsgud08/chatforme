@@ -22,7 +22,7 @@ export default function PromptColorSettings() {
     },
   });
   return <section className="rounded-lg border border-brand/30 p-4">
-    <h3 className="font-semibold">프롬프트 파트 테두리 색상</h3>
+    <h3 className="font-semibold">프롬프트 블록 테두리 색상</h3>
     <p className="my-2 text-xs text-slate-400">모든 작품의 편집 화면에 공통으로 적용돼요.</p>
     {query.isError && <button onClick={() => query.refetch()}>색상 다시 불러오기</button>}
     <fieldset disabled={!query.data || save.isPending} className="flex flex-wrap gap-2 text-sm">
