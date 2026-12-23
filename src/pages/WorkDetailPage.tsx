@@ -1,3 +1,4 @@
+import ChoiceDropdown from '@/components/ChoiceDropdown';
 import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import WorkUsageStats from '@/components/WorkUsageStats';
@@ -11,7 +12,12 @@ import type { Persona, StartConfig, Work } from '@/types/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { showToast } from '@/lib/toast';
 
+import {useV2} from "@/components/InterfaceV2";
+import WorkIntroduction, {WorkActions} from '@/components/WorkIntroduction';
+import {fetchWorkCreators} from '@/lib/works';
+import {MessageCirclePlus,Users} from 'lucide-react';
 export default function WorkDetailPage() {
+  const v2 = useV2();
   const { workId } = useParams();
   const navigate = useNavigate();
   const { user, isAdmin, canManageSettings } = useAuth();
@@ -44,6 +50,18 @@ export default function WorkDetailPage() {
     staleTime: 30_000,
   });
 
+  const {data:creator} = useQuery({
+    queryKey:['v2-author',work?.creator_id],enabled:v2 && !!work,
+    queryFn:async ({signal})=>(await fetchWorkCreators([work!.creator_id],signal))[work!.creator_id],
+  });
+  const {data:intro} = useQuery({
+    queryKey:['work',workId,'detailed_description'],enabled:v2 && !!work,
+    queryFn:async ({signal})=>{
+      const {data,error}=await supabase.from('works').select('detailed_description').eq('id',workId!).abortSignal(signal).single();
+      if(error) throw error;
+      return data.detailed_description as string || '';
+    },
+  });
   const { data: startConfigs = [], isLoading: configsLoading, isError: configsError, refetch: refetchConfigs } = useQuery({
     queryKey: ['start-configs', workId],
     queryFn: async ({ signal }) => {
@@ -182,9 +200,30 @@ export default function WorkDetailPage() {
     );
   }
 
+  const actions = (
+        <div className="flex gap-2">
+          <button
+            onClick={startChat}
+            disabled={starting || configsLoading || personasLoading || configsError || personasError}
+            className="min-w-0 flex-1 rounded-lg bg-brand py-3 font-semibold text-white disabled:opacity-50"
+          >
+            {v2 && <MessageCirclePlus size={17}/>}{starting ? '시작 중…' : '새 채팅 시작'}
+          </button>
+          {(
+            <button
+              type="button"
+              onClick={() => navigate(`/multichat/new?workId=${work.id}`)}
+              className="shrink-0 rounded-lg bg-surface2 px-3 py-3 text-sm font-semibold text-slate-200 active:bg-surface"
+            >
+              {v2 && <Users size={17}/>}멀티챗 생성
+            </button>
+          )}
+        </div>
+    );
   return (
     <div className="work-detail-page p-4">
       <button onClick={() => navigate(-1)} className="mb-3 text-sm text-slate-400"><InterfaceIcon name="back" /> 뒤로</button>
+      {v2 && work.thumbnail_url && <div className="v2-art"><WorkThumbnail src={work.thumbnail_url} alt="" className="h-full w-full object-cover"/></div>}
       <div className="work-detail-grid">
       <div className="work-detail-cover mx-auto aspect-[2/3] w-full max-w-[240px] overflow-hidden rounded-xl bg-surface2">
         {work.thumbnail_url ? <WorkThumbnail src={work.thumbnail_url} alt="" className="h-full w-full object-cover" /> : <div className="poster-fallback modern-only" aria-hidden="true"><small>작품</small><strong>{work.title || '(제목 없음)'}</strong></div>}
@@ -237,17 +276,26 @@ export default function WorkDetailPage() {
         )}
       </div>
 
+      {v2 && <div className="v2-author">{creator}</div>}
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
         <span><InterfaceIcon name="heart" /> {formatCount(favoriteCount)}</span>
         <WorkUsageStats key={work.id} workId={work.id} />
       </div>
 
-      <p className="mt-3 whitespace-pre-wrap text-sm text-slate-300">{work.description}</p>
+      {v2 && work.description ? (
+        <details className="v2-summary mt-3 text-sm">
+          <summary className="truncate cursor-pointer">{work.description}</summary>
+          <p className="whitespace-pre-wrap break-words">{work.description}</p>
+        </details>
+      ) : <p className="mt-3 whitespace-pre-wrap text-sm text-slate-300">{work.description}</p>}
 
       <div className="mt-6 flex flex-col gap-3">
         {personas.length > 0 && (
           <div>
             <label className="mb-1 block text-xs text-slate-400">페르소나</label>
+            {v2 ? <ChoiceDropdown label="페르소나" start triggerClass="w-full justify-between py-3 text-sm"
+              available={personas.map((row,i)=>({value:row.id,label:row.name || '설정 '+(i+1)}))}
+              value={selectedPersonaId} onChange={setSelectedPersonaId} /> :
             <select
               value={selectedPersonaId}
               onChange={(e) => setSelectedPersonaId(e.target.value)}
@@ -256,7 +304,7 @@ export default function WorkDetailPage() {
               {personas.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
-            </select>
+            </select>}
           </div>
         )}
         {!personasLoading && !personasError && personas.length === 0 && (
@@ -268,6 +316,9 @@ export default function WorkDetailPage() {
         {startConfigs.length > 0 && (
           <div>
             <label className="mb-1 block text-xs text-slate-400">시작 설정</label>
+            {v2 ? <ChoiceDropdown label="시작 설정" start triggerClass="w-full justify-between py-3 text-sm"
+              available={startConfigs.map((row,i)=>({value:row.id,label:row.name || '설정 '+(i+1)}))}
+              value={selectedConfigId} onChange={setSelectedConfigId} /> :
             <select
               value={selectedConfigId}
               onChange={(e) => setSelectedConfigId(e.target.value)}
@@ -276,33 +327,17 @@ export default function WorkDetailPage() {
               {startConfigs.map((c) => (
                 <option key={c.id} value={c.id}>{c.name || `설정 ${startConfigs.indexOf(c) + 1}`}</option>
               ))}
-            </select>
+            </select>}
           </div>
         )}
 
         {(configsError || personasError) && <p role="alert" className="text-sm text-amber-400">시작 설정을 불러오지 못했습니다. <button type="button" className="underline" onClick={() => { void refetchConfigs(); void refetchPersonas(); }}>시작 설정 다시 불러오기</button></p>}
         {(configsLoading || personasLoading) && <p role="status" className="text-xs text-slate-400">시작 설정을 불러오는 중…</p>}
-        <div className="flex gap-2">
-          <button
-            onClick={startChat}
-            disabled={starting || configsLoading || personasLoading || configsError || personasError}
-            className="min-w-0 flex-1 rounded-lg bg-brand py-3 font-semibold text-white disabled:opacity-50"
-          >
-            {starting ? '시작 중…' : '새 채팅 시작'}
-          </button>
-          {(
-            <button
-              type="button"
-              onClick={() => navigate(`/multichat/new?workId=${work.id}`)}
-              className="shrink-0 rounded-lg bg-surface2 px-3 py-3 text-sm font-semibold text-slate-200 active:bg-surface"
-            >
-              멀티챗 생성
-            </button>
-          )}
-        </div>
+        {v2 ? <WorkActions>{actions}</WorkActions> : actions}
       </div>
       </div>
       </div>
+      {v2 && intro && <WorkIntroduction text={intro}/>}
       {confirmDelete && (
         <ConfirmDialog
           title="작품을 삭제할까요?"

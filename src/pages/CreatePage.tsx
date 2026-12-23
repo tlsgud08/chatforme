@@ -11,7 +11,11 @@ import { WORK_LIST_COLUMNS, type WorkListItem } from '@/lib/works';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { showToast } from '@/lib/toast';
 
+import {useV2} from "@/components/InterfaceV2";
+import {fetchWorkRankings} from '@/lib/workRanking';
+import {MessagesSquare,MessageCircle} from 'lucide-react';
 export default function CreatePage() {
+  const v2 = useV2();
   const { user, isAdmin, canManageSettings } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -94,6 +98,9 @@ export default function CreatePage() {
     navigate(`/create/${data}`);
   }
 
+  const ids=data?.map(w=>w.id) ?? [];
+  const {data:stats}=useQuery({queryKey:['v2-my-stats',user?.id,ids],enabled:v2 && !!ids.length,
+    queryFn:({signal})=>fetchWorkRankings(ids,signal),staleTime:60000,retry:false});
   return (
     <div className="create-page p-4">
       <ModernPageHeading title="제작" description={canManageSettings ? '편집 권한이 있는 작품을 관리합니다.' : '내 작품과 공동 편집 작품을 관리합니다.'} />
@@ -124,6 +131,7 @@ export default function CreatePage() {
                     {w.visibility === 'public' ? '전체 공개' : w.visibility === 'unlisted' ? '링크 공개' : '비공개'}
                     {w.creator_id !== user?.id && (isAdmin ? ' · 운영자 권한' : canManageSettings && w.visibility !== 'private' ? ' · 서브 운영자 편집' : ' · 공동 편집')}
                   </p>
+                  {v2 && stats?.[w.id] && <span className="v2-count"><MessagesSquare size={14}/>{stats[w.id].sessions.toLocaleString()} <MessageCircle size={14}/>{stats[w.id].messages.toLocaleString()}</span>}
                 </div>
               </Link>
               <Link to={`/works/${w.id}`} aria-label={`${w.title || '작품'} 미리보기`} className="px-3 py-3 text-slate-500 active:text-white">

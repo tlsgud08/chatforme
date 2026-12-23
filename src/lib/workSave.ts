@@ -15,8 +15,14 @@ export function workEditorSnapshot(value: WorkEditorState) {
 /** A guarded replay can only acknowledge this exact saved snapshot. */
 export async function saveWorkEditor(previous: WorkEditorState, next: WorkEditorState): Promise<void> {
   const args = { target_work: next.work.id, previous: workEditorSnapshot(previous), desired: workEditorSnapshot(next) };
+  const hasDetail = (previous.work.detailed_description ?? '') !== (next.work.detailed_description ?? '');
+  const detailArgs = {
+    target_work: args.target_work,
+    previous: {...args.previous, detailed_description: previous.work.detailed_description ?? ''},
+    desired: {...args.desired, detailed_description: next.work.detailed_description ?? ''},
+  };
   for (let attempt = 0; attempt < 2; attempt++) {
-    const { data, error } = await supabase.rpc('save_work_editor_parts', args);
+    const { data, error } = hasDetail ? await supabase.rpc('save_work_editor_v2', detailArgs) : await supabase.rpc('save_work_editor_parts', args);
     if (!error && data === true) return;
     if (error?.code === '40001') throw new Error('다른 화면에서 작품이 변경되었습니다. 수정 내용은 보존했으니 최신 작품과 비교해 주세요.');
     if (error?.code === 'PGRST202') throw new Error('작품 저장을 위한 서버 업데이트가 필요합니다. 수정 내용은 보존했습니다.');

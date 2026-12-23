@@ -1,3 +1,6 @@
+import {useV2, LiquidSurface} from "@/components/InterfaceV2";
+import {Play,ArrowUp,Square} from 'lucide-react';
+import {subscribeInterfaceDesign, loadLiquid} from '@/lib/interfacePreference';
 import { useRoomThemeCatalog } from '@/hooks/useRoomThemeCatalog';
 import { useSceneHistory } from '@/hooks/useSceneHistory';
 import { useSceneEdges } from '@/hooks/useSceneEdges';
@@ -5,7 +8,7 @@ import { sceneStyle } from '@/lib/sceneStyles';
 import { summaryCompletionWarning, summaryResultMetadata } from '@/lib/summaryCompletion';
 import { prepareKnowledge, queueKnowledge, cancelKnowledge } from '@/lib/knowledge/runtime';
 import { applyKnowledge } from '@/lib/knowledge/core';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import MessageContent from '@/components/MessageContent';
@@ -238,6 +241,10 @@ function CacheDiagnosticPanel({ diagnostic }: { diagnostic: CacheDiagnostic }) {
 }
 
 export default function ChatPage() {
+  const v2 = useV2();
+  const liquid = useSyncExternalStore(subscribeInterfaceDesign,loadLiquid);
+  const lastScroll = useRef(0);
+  const [writing,setWriting] = useState(false);
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const { state: navigationState, key: navigationKey } = useLocation();
@@ -1496,6 +1503,16 @@ export default function ChatPage() {
   const live = activeGenerations.get(sessionId ?? '');
   const liveId = live ? live.messageId : streamMessageId.current;
   const sceneHistory = useSceneHistory(session, work, profile, workThemes, messages, hasOlderServerMessages, sending ? liveId : undefined);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const t = composerRef.current;
+    if (!t || !v2) return;
+    t.style.height = 'auto';
+    const height = input ? Math.min(128, Math.max(44,t.scrollHeight)) : 44;
+    t.style.height = writing || input || selectedCommand ? height+'px' : '36px';
+    t.parentElement?.style.setProperty('--input-h',height+'px');
+    return () => { t.style.removeProperty('height'); t.parentElement?.style.removeProperty('--input-h'); };
+  }, [v2, input, writing, selectedCommand, sessionId, work]);
   const sceneEdges = useSceneEdges(scrollRef, sceneHistory);
   const displayableMessages = messages.filter((m) => !(hasLocalGeneration && m.generation_status === 'streaming') && !(sending && m.id === liveId) && m.is_active_variant !== false && (!m.is_hidden || debugMode));
   const hasOlderDisplayMessages = hasOlderServerMessages;
@@ -1548,6 +1565,13 @@ export default function ChatPage() {
       <div className="chat-scroll-container relative min-h-0 flex-1">
       <div ref={scrollRef} data-scene-history={sceneHistory.size ? true : undefined} onScroll={(event) => {
         const element = event.currentTarget;
+        if(v2) {
+          const dy=element.scrollTop-lastScroll.current;
+          if(Math.abs(dy)>20 || element.scrollTop<10){
+            element.closest('.chat-page')?.classList.toggle('v2-reading',dy>0 && element.scrollTop>30 && element.scrollTop+element.clientHeight<element.scrollHeight-2);
+            lastScroll.current=element.scrollTop;
+          }
+        }
         rememberScroll();
         if (scrollUpdateFrame.current) return;
         // A scroll caused by restoring the viewport during a commit must not
@@ -1664,15 +1688,19 @@ export default function ChatPage() {
         <span className="min-w-0 flex-1 truncate text-xs text-slate-400">{selectedCommand.description}</span>
         <button onClick={() => setSelectedCommand(null)} aria-label="선택한 명령어 해제" className="text-slate-500">×</button>
       </div>}
-      <div data-scene-surface={sceneEdges.bottom ? true : undefined} style={sceneStyle(sceneEdges.bottom)} className="chat-composer flex shrink-0 items-end gap-2 border-t border-surface2 p-2">
+      <div data-scene-surface={sceneEdges.bottom ? true : undefined} style={sceneStyle(sceneEdges.bottom)} data-open={v2 && (!!input || writing || !!selectedCommand) || undefined} className="chat-composer flex shrink-0 items-end gap-2 border-t border-surface2 p-2">
+        {v2 && liquid && <LiquidSurface target=".chat-scroll"/>}
         <button onClick={() => setCommandMenuOpen(true)} aria-label="명령어 메뉴 열기" className={`chat-command-button flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-semibold ${selectedCommand ? 'bg-brand text-white' : 'bg-surface text-slate-400'}`}>/</button>
         <textarea
           value={input}
+          onFocus={v2?()=>setWriting(true):undefined}
+          onBlur={v2?()=>setWriting(false):undefined}
+          ref={composerRef}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && shouldSubmitOnEnter()) { e.preventDefault(); void send(); } }}
           rows={1}
           aria-label="메시지 입력"
-          placeholder="메시지 입력…"
+          placeholder={v2 && !writing ? '':'메시지 입력…'}
           className="max-h-32 flex-1 resize-none rounded-2xl bg-surface px-4 py-2.5 text-sm outline-none"
         />
         {sending ? (
@@ -1681,7 +1709,7 @@ export default function ChatPage() {
             onClick={() => (sessionId ? activeGenerations.get(sessionId)?.controller : abortControllerRef.current)?.abort('사용자가 응답 생성을 중단했습니다.')}
             className="chat-send-button rounded-full bg-red-500 px-4 py-2.5 text-sm font-semibold text-white"
           >
-            중단
+            {v2?<Square size={15} fill="currentColor"/>:'중단'}
           </button>
         ) : (
           <button
@@ -1690,7 +1718,7 @@ export default function ChatPage() {
             aria-label={input.trim() || selectedCommand ? '메시지 전송' : '계속'}
             className="chat-send-button rounded-full bg-brand px-4 py-2.5 text-sm font-semibold text-white"
           >
-            {input.trim() || selectedCommand ? '전송' : '계속'}
+            {v2 ? (input.trim() || selectedCommand ? <ArrowUp size={21}/> : <Play size={16} fill="currentColor"/>) : input.trim() || selectedCommand ? '전송' : '계속'}
           </button>
         )}
       </div>

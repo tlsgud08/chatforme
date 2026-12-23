@@ -93,7 +93,8 @@ function visit(node) {
     const aria = node.openingElement.attributes.properties.find(attr => attr.name?.getText(ast) === 'aria-label');
     if (aria?.initializer?.getText(ast).includes("'메시지 전송'")) {
       label = aria.initializer.expression.getText(ast);
-      content = node.children.find(ts.isJsxExpression)?.expression?.getText(ast);
+      const expression = node.children.find(ts.isJsxExpression)?.expression;
+      content = expression?.condition?.getText(ast) === 'v2' ? expression.whenFalse.getText(ast) : expression?.getText(ast);
     }
   }
   ts.forEachChild(node, visit);

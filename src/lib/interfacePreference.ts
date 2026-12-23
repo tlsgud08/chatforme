@@ -32,7 +32,19 @@ export function loadInterfaceDesign(): InterfaceDesign {
   }
 }
 
-export function saveInterfaceDesign(design: InterfaceDesign): boolean {
+const GLASS = 'inuchat.v2.liquid';
+export function loadInterfaceMode(): InterfaceDesign | 'v2' {
+  try { return window.localStorage.getItem(KEY) === 'v2' ? 'v2' : loadInterfaceDesign(); }
+  catch { return loadInterfaceDesign(); }
+}
+export function loadLiquid() { return loadWidthLimit(GLASS, false); }
+export function saveLiquid(enabled:boolean) {
+  try { window.localStorage.setItem(GLASS,String(enabled)); }
+  catch { return false; }
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+  return true;
+}
+export function saveInterfaceDesign(design: InterfaceDesign | 'v2'): boolean {
   try {
     window.localStorage.setItem(KEY, design);
   } catch {
@@ -44,7 +56,7 @@ export function saveInterfaceDesign(design: InterfaceDesign): boolean {
 
 export function subscribeInterfaceDesign(listener: () => void): () => void {
   const storageChanged = (event: StorageEvent) => {
-    if (event.key === KEY || event.key === TIMELINE_KEY || event.key === null) listener();
+    if (event.key === KEY || event.key === GLASS || event.key === TIMELINE_KEY || event.key === null) listener();
   };
   window.addEventListener(CHANGE_EVENT, listener);
   window.addEventListener('storage', storageChanged);

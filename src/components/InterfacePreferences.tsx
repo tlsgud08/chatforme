@@ -1,12 +1,13 @@
 import { useState, useSyncExternalStore } from 'react';
 import {
-  loadInterfaceDesign, saveInterfaceDesign, subscribeInterfaceDesign,
+  loadInterfaceMode, loadLiquid, saveLiquid, saveInterfaceDesign, subscribeInterfaceDesign,
   loadTimelineLayout, saveTimelineLayout,
   loadAppWidthLimited, saveAppWidthLimited, loadChatWidthLimited, saveChatWidthLimited, subscribeInterfaceWidth,
 } from '@/lib/interfacePreference';
 
 export default function InterfacePreferences() {
-  const design = useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceDesign, () => 'modern' as const);
+  const liquid = useSyncExternalStore(subscribeInterfaceDesign, loadLiquid);
+  const design = useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceMode, () => 'modern' as const);
   const timelineLayout = useSyncExternalStore(subscribeInterfaceDesign, loadTimelineLayout, () => 'side' as const);
   const appWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadAppWidthLimited, () => false);
   const chatWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadChatWidthLimited, () => true);
@@ -19,8 +20,9 @@ export default function InterfacePreferences() {
       <p className="mb-3 mt-1 text-xs text-slate-500">
         이 기기에서 사용할 화면 구성을 선택하세요. 색상 테마와 작품의 테마 전환 설정은 그대로 유지됩니다.
       </p>
-      <div className="grid grid-cols-2 gap-2" role="group" aria-label="화면 디자인">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-label="화면 디자인">
         {([{ value: 'modern', label: '개선형', description: '화면 너비에 맞춘 배치' },
+          { value: 'v2', label: '개선형 v2', description: '반투명 메뉴와 부드러운 전환' },
           { value: 'legacy', label: '레거시', description: '기존 480px 화면과 하단 탭' }] as const).map(option => (
           <button
             key={option.value}
@@ -34,6 +36,10 @@ export default function InterfacePreferences() {
           </button>
         ))}
       </div>
+      {design === 'v2' && <label className="mt-3 flex items-center justify-between rounded-xl bg-surface p-3 text-sm">
+        리퀴드 글래스 사용
+        <input type="checkbox" role="switch" checked={liquid} onChange={e=>setError(saveLiquid(e.target.checked)?'':saveError)} />
+      </label>}
       <fieldset className="mt-4">
         <legend className="mb-2 text-sm font-semibold text-white">시간선 배치</legend>
         <div className="grid grid-cols-2 gap-2">
@@ -48,7 +54,7 @@ export default function InterfacePreferences() {
           ))}
         </div>
       </fieldset>
-      {design === 'modern' && (
+      {design !== 'legacy' && (
         <fieldset className="mt-4 space-y-2">
           <legend className="mb-2 text-sm font-semibold text-white">화면 너비</legend>
           <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-surface px-3 py-3">
