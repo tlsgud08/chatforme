@@ -108,7 +108,7 @@ const timelinePresets = [
 messages = messages.map(message => ({ ...message, content_version: 0 }));
 const errors = [];
 async function setup(context) {
-    await context.addInitScript(({ userId }) => { localStorage.setItem('chatforme.apiKeys', JSON.stringify({ openrouter: 'mock-only-key' })); localStorage.setItem('sb-loading-check-auth-token', JSON.stringify({ access_token: 'test-access-token', refresh_token: 'test-refresh-token', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: userId, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } })); }, { userId });
+    await context.addInitScript(({ userId }) => { localStorage.setItem('inuchat.interface-design.v2-migrated.v1', 'true'); localStorage.setItem('chatforme.apiKeys', JSON.stringify({ openrouter: 'mock-only-key' })); localStorage.setItem('sb-loading-check-auth-token', JSON.stringify({ access_token: 'test-access-token', refresh_token: 'test-refresh-token', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: userId, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } })); }, { userId });
     await context.route('https://loading-check.test/**', async (route) => {
         const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/rest/v1/', '');
         requests.push({ path, search: url.search, method: request.method(), at: Date.now() });
