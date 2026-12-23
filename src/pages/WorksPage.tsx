@@ -88,12 +88,6 @@ export default function WorksPage() {
     <div className="catalog-page flex flex-col pb-4">
       <div className="catalog-heading sticky top-0 z-10 flex items-center border-b border-surface2 bg-bg px-4 py-3">
         <h1 className="font-bold text-white">{labels[selected]}</h1>
-        <svg aria-hidden="true" width="104" height="12" viewBox="0 0 104 12"
-          className="mx-3 max-w-[26%] shrink-0 text-brand" fill="currentColor">
-          <path d="M0 6 4 2 8 6 4 10Z" opacity=".85" />
-          <path d="M11 6 13.5 3.5 16 6 13.5 8.5Z" opacity=".5" />
-          <path d="M20 5.3 104 6 20 6.7Z" opacity=".45" />
-        </svg>
         {selected === 'works' && <WorkSortDropdown value={sort} creditsEnabled={creditsEnabled}
           onChange={value => { setSavedSort(value); saveWorkSort(value); setParams(current => {
             const next = new URLSearchParams(current); if (value === 'latest') next.delete('sort'); else next.set('sort', value); return next;
