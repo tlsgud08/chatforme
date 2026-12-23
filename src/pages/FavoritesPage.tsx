@@ -67,7 +67,7 @@ export default function FavoritesPage() {
         <div className="flex flex-col items-center gap-3 p-10 text-center">
           <p className="text-4xl"><InterfaceIcon name="heart" /></p>
           <p className="text-sm text-slate-400">하트한 작품이 없습니다.</p>
-          <p className="text-xs text-slate-500">작품 상세 화면이나 목록에서 하트를 눌러 추가하세요.</p>
+          <p className="text-xs text-slate-500">작품 상세 화면에서 하트를 눌러 추가하세요.</p>
         </div>
       ) : (
         <ul className="divide-y divide-surface2">
@@ -81,16 +81,16 @@ export default function FavoritesPage() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold text-white">{f.works.title || '(제목 없음)'}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">플레이하기 →</p>
+                  <p className="mt-0.5 text-xs text-slate-500">작품 상세 보기 →</p>
                 </div>
               </Link> : <div className="min-w-0 flex-1 p-4"><p className="text-sm text-slate-400">접근할 수 없는 작품</p><p className="mt-1 text-xs text-slate-500">비공개 또는 삭제된 작품입니다.</p></div>}
-              <button
+              {!f.works && <button
                 onClick={() => removeFav(f.work_id)}
                 disabled={!!removing} aria-label="하트 목록에서 삭제"
-                className="shrink-0 px-4 py-4 text-lg leading-none disabled:opacity-50"
+                className="shrink-0 px-4 py-4 text-xs leading-none disabled:opacity-50"
               >
-                <InterfaceIcon name="heart" filled />
-              </button>
+                목록에서 삭제
+              </button>}
             </li>
           ))}
         </ul>
