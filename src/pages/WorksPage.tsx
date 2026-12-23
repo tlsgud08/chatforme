@@ -1,4 +1,3 @@
-import { BookOpen, Palette, PawPrint, Puzzle, SquareTerminal } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import CommandMenu from '@/components/CommandMenu';
 import PluginMenu from '@/components/PluginMenu';
@@ -14,8 +13,6 @@ import { useWorkCredits } from '@/lib/workCredits';
 import { measureOperation } from '@/lib/operationTiming';
 import { showToast } from '@/lib/toast';
 import { useEffect, useRef, useState } from 'react';
-
-const categoryIcons = { works: BookOpen, commands: SquareTerminal, plugins: Puzzle, themes: Palette };
 
 export default function WorksPage() {
   const { user, isAdmin } = useAuth();
@@ -90,10 +87,13 @@ export default function WorksPage() {
   return (
     <div className="catalog-page flex flex-col pb-4">
       <div className="catalog-heading sticky top-0 z-10 flex items-center border-b border-surface2 bg-bg px-4 py-3">
-        <h1 className="flex items-center gap-2 font-bold text-white">
-          {labels[selected]}
-          <PawPrint aria-hidden="true" size={15} className="rotate-12 text-brand" fill="currentColor" strokeWidth={1.4} />
-        </h1>
+        <h1 className="font-bold text-white">{labels[selected]}</h1>
+        <svg aria-hidden="true" width="104" height="12" viewBox="0 0 104 12"
+          className="mx-3 max-w-[26%] shrink-0 text-brand" fill="currentColor">
+          <path d="M0 6 4 2 8 6 4 10Z" opacity=".85" />
+          <path d="M11 6 13.5 3.5 16 6 13.5 8.5Z" opacity=".5" />
+          <path d="M20 5.3 104 6 20 6.7Z" opacity=".45" />
+        </svg>
         {selected === 'works' && <WorkSortDropdown value={sort} creditsEnabled={creditsEnabled}
           onChange={value => { setSavedSort(value); saveWorkSort(value); setParams(current => {
             const next = new URLSearchParams(current); if (value === 'latest') next.delete('sort'); else next.set('sort', value); return next;
@@ -101,16 +101,12 @@ export default function WorksPage() {
         />}
       </div>
       <nav aria-label="콘텐츠 종류" className="category-tabs flex gap-2 overflow-x-auto px-4 py-3">
-        {(['works', 'commands', 'plugins', 'themes'] as const).map((value) => {
-          const Icon = categoryIcons[value];
-          return <button key={value} type="button"
-            aria-pressed={selected === value}
-            onClick={() => setParams((current) => { const next = new URLSearchParams(current); next.set('category', value); return next; })}
-            className={`rounded-full border px-5 py-2 text-sm font-semibold ${selected === value ? 'border-brand bg-brand text-white' : 'border-surface2 bg-surface text-slate-400'}`}>
-            <Icon aria-hidden="true" size={16} strokeWidth={1.8} />
-            {labels[value]}
-          </button>;
-        })}
+        {(['works', 'commands', 'plugins', 'themes'] as const).map((value) => <button key={value} type="button"
+          aria-pressed={selected === value}
+          onClick={() => setParams((current) => { const next = new URLSearchParams(current); next.set('category', value); return next; })}
+          className={`rounded-full border px-5 py-2 text-sm font-semibold ${selected === value ? 'border-brand bg-brand text-white' : 'border-surface2 bg-surface text-slate-400'}`}>
+          {labels[value]}
+        </button>)}
       </nav>
       {selected === 'commands' && <CommandMenu userId={user!.id} embedded />}
       {selected === 'plugins' && <PluginMenu userId={user!.id} embedded />}
