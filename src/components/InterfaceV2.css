@@ -121,6 +121,7 @@
 
 .interface-frame[data-interface=modern][data-v2] {
   & .interface-topbar {background:linear-gradient(90deg,rgb(var(--color-brand)/.19),rgb(var(--color-brand)/.06))}
+  & .desktop-sidebar {background:linear-gradient(180deg,rgb(var(--color-brand)/.19),rgb(var(--color-brand)/.06) 174px,transparent 320px),color-mix(in srgb,var(--page-text) 2.5%,rgb(var(--color-bg)))}
   & .app-main:has(:is(.catalog-page,.sessions-page,.settings-page,.my-page,.create-page)) {
     background:linear-gradient(transparent,var(--v-bg) 174px),linear-gradient(90deg,rgb(var(--color-brand)/.19),rgb(var(--color-brand)/.06));
   }
