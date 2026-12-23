@@ -1,3 +1,4 @@
+import PromptPartsEditor from '@/components/PromptPartsEditor';
 import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import ModernPageHeading from '@/components/ModernPageHeading';
@@ -102,7 +103,7 @@ export default function WorkEditorPage() {
         return;
       }
       await Promise.all([
-      supabase.from('works').select('*').eq('id', workId).single(),
+      supabase.from('works').select('*, work_prompt_parts(document)').eq('id', workId).single(),
       supabase.from('keyword_books').select('*').eq('work_id', workId).order('sort_order'),
       supabase.from('start_configs').select('*').eq('work_id', workId).order('sort_order'),
       supabase.from('work_editors').select('work_id').eq('work_id', workId).eq('user_id', user.id).maybeSingle(),
@@ -112,7 +113,8 @@ export default function WorkEditorPage() {
         setLoadError('작품을 수정할 권한이 없거나 데이터를 불러오지 못했습니다.');
         return;
       }
-      const serverWork = workResult.data as Work;
+      const { work_prompt_parts, ...row } = workResult.data;
+      const serverWork: Work = { ...row, prompt_parts: work_prompt_parts?.document ?? null };
       const visibilityAllowed = isAdmin || serverWork.creator_id === user.id || !!editorResult.data;
       setCanChangeVisibility(visibilityAllowed);
       const serverKeywords = (keywordResult.data as KeywordBook[]) ?? [];
@@ -138,7 +140,7 @@ export default function WorkEditorPage() {
           );
           if (cancelled) return;
           if (restore) {
-            setWork({ ...draft.work, visibility: visibilityAllowed ? draft.work.visibility : serverWork.visibility });
+            setWork({ ...draft.work, prompt_parts: draft.work.prompt_parts ?? serverWork.prompt_parts, visibility: visibilityAllowed ? draft.work.visibility : serverWork.visibility });
             setStartConfigs(draft.startConfigs);
             setKeywordBooks(draft.keywordBooks);
             setKwInputs(draft.kwInputs ?? {});
@@ -528,23 +530,7 @@ export default function WorkEditorPage() {
 
         {/* 메인 프롬프트 탭 */}
         {tab === 'prompt' && (
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-xs text-slate-400">
-                {work.main_prompt.length > 6000 ? <><InterfaceIcon name="warning" /> 6000자 권장 초과</> : '6000자 이내 권장 (제한 없음)'}
-              </p>
-              <span className={`text-[11px] ${work.main_prompt.length > 6000 ? 'text-amber-400' : 'text-slate-500'}`}>
-                {characterCount(work.main_prompt, 6000)}
-              </span>
-            </div>
-            <textarea
-              value={work.main_prompt}
-              onChange={(e) => patch({ main_prompt: e.target.value })}
-              rows={18}
-              placeholder="롤플레잉 설정, 세계관, 캐릭터 등을 작성하세요."
-              className={`w-full resize-none rounded-lg bg-surface px-4 py-3 text-sm leading-relaxed outline-none ring-1 ${work.main_prompt.length > 6000 ? 'ring-amber-500' : 'ring-transparent'}`}
-            />
-          </div>
+          <PromptPartsEditor work={work} patch={patch} count={characterCount} />
         )}
 
         {tab === 'multichat' && (

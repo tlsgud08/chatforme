@@ -65,6 +65,7 @@ export interface Work {
   default_theme_id?: string | null;
   default_theme_variant?: 'dark' | 'light' | null;
   main_prompt: string;
+  prompt_parts?: import("@/lib/promptParts").PromptDocument | null;
   multichat_prompt: string;
   is_published: boolean;
   visibility: 'public' | 'unlisted' | 'private';
