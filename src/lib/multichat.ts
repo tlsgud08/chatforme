@@ -43,10 +43,10 @@ export function multichatParticipantLabels(text: string): string {
 
 export function multichatSystemParts(
   config: { system_prompt: string; multichat_system_prompt: string },
-  work: Pick<Work, 'main_prompt' | 'multichat_prompt'>,
+  work: Pick<Work, 'main_prompt'>,
   members: Pick<MultichatMember, 'slot' | 'profiles' | 'personas'>[],
 ): SystemParts {
-  const core = [config.system_prompt, config.multichat_system_prompt, work.main_prompt, work.multichat_prompt].filter(Boolean).join('\n\n');
+  const core = [config.system_prompt, config.multichat_system_prompt, work.main_prompt].filter(Boolean).join('\n\n');
   const persona = [...members].sort((a, b) => a.slot - b.slot).map(member =>
     `PC${member.slot}: ${member.personas?.name || member.profiles?.display_name || `PC${member.slot}`}\n${member.personas?.description || ''}`,
   ).join('\n\n');

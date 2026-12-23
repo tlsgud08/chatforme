@@ -208,7 +208,7 @@ try{
   else if(table==='story_notes')value=[{content:'STORY NOTE'}];
   else if(table==='keyword_books')value=[{keywords:['guard'],content:'KEYWORD BODY',activation_turns:3}];
   else if(table==='themes')value=themes;
-  else if(table==='works')value=select==='*'?{id:work,title:'Main work',main_prompt:'MAIN BODY',multichat_prompt:'WORK MULTI BODY: {{pc1}} meets {{pc2}}.'}:select==='id,title,main_prompt'?[{id:extra,title:'Extra work',main_prompt:'EXTRA BODY'}]:[{id:work,title:'Main work'},{id:extra,title:'Extra work'}];
+  else if(table==='works')value=select==='*'?{id:work,title:'Main work',main_prompt:'MAIN BODY: {{pc1}} meets {{pc2}}.',multichat_prompt:'WORK MULTI BODY: {{pc1}} meets {{pc2}}.'}:select==='id,title,main_prompt'?[{id:extra,title:'Extra work',main_prompt:'EXTRA BODY'}]:[{id:work,title:'Main work'},{id:extra,title:'Extra work'}];
   else throw new Error('Unexpected read '+url);
   return new Response(JSON.stringify(value),{headers:{'content-type':'application/json'}});
  };
@@ -219,7 +219,8 @@ try{
   const prepared=await prepareMultichatContext(room,2,profile);
   assert.equal(prepared.catalog.themes.length,2,'both PCs can use the shared room’s readable work scenes');
   const context=JSON.stringify(prepared.assembled.systemParts);
-  for(const marker of ['PLATFORM','MULTI RULES','MAIN BODY','EXTRA BODY','COMBINATION RULES','WORK MULTI BODY','HOST DESCRIPTION','GUEST DESCRIPTION','누리 NOTE','소희 NOTE','PLUGIN BODY','SHARED MEMORY','STORY NOTE','KEYWORD BODY','THEME RULES','누리 meets 소희','never print PC1'])assert.ok(context.includes(marker),marker);
+  for(const marker of ['PLATFORM','MULTI RULES','MAIN BODY','EXTRA BODY','COMBINATION RULES','HOST DESCRIPTION','GUEST DESCRIPTION','누리 NOTE','소희 NOTE','PLUGIN BODY','SHARED MEMORY','STORY NOTE','KEYWORD BODY','THEME RULES','누리 meets 소희','never print PC1'])assert.ok(context.includes(marker),marker);
+  assert.ok(!context.includes('WORK MULTI BODY'));
   assert.ok(!context.includes('{{pc1}}')&&!context.includes('{{pc2}}'),'persona reference variables are resolved');
   assert.equal(prepared.assembled.messages.at(-1).content,transcript.at(-1).content);
   assert.ok(!prepared.assembled.messages.some(message=>message.content.includes('past')),'summarized history is omitted');

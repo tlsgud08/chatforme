@@ -18,7 +18,7 @@ import CommandMenu from '@/components/CommandMenu';
 import PluginMenu from '@/components/PluginMenu';
 import { saveWorkEditor, type WorkEditorState } from '@/lib/workSave';
 
-type Tab = 'basic' | 'prompt' | 'multichat' | 'start' | 'keywords' | 'extensions' | 'permissions';
+type Tab = 'basic' | 'prompt' | 'start' | 'keywords' | 'extensions';
 type EditorProfile = { user_id: string; display_name: string; avatar_url: string | null; created_at: string };
 type UserCandidate = { id: string; display_name: string; avatar_url: string | null };
 const MAX_THUMB_BYTES = 5 * 1024 * 1024;
@@ -442,11 +442,9 @@ export default function WorkEditorPage() {
         {([
           ['basic', '기본정보'],
           ['prompt', '메인 프롬프트'],
-          ['multichat', '멀티챗'],
           ['start', '시작 설정'],
           ['keywords', '키워드북'],
-          ['extensions', '명령어 / 플러그인'],
-          ...(isCreator ? [['permissions', '수정 권한'] as [Tab, string]] : []),
+          ['extensions', '플러그인'],
         ] as [Tab, string][]).map(([k, label]) => (
           <button
             key={k}
@@ -454,7 +452,7 @@ export default function WorkEditorPage() {
             onClick={() => setTab(k)}
             className={`flex-1 whitespace-nowrap px-2 py-2.5 text-xs ${tab === k ? 'border-b-2 border-brand text-white' : 'text-slate-400'}`}
           >
-            <InterfaceIcon name={({ basic: 'settings', prompt: 'summary', multichat: 'users', start: 'chat', keywords: 'works', extensions: 'plugin', permissions: 'admin' } as Record<Tab, InterfaceIconName>)[k]} />{label}
+            <InterfaceIcon name={({ basic: 'settings', prompt: 'summary', start: 'chat', keywords: 'works', extensions: 'plugin' } as Record<Tab, InterfaceIconName>)[k]} />{label}
           </button>
         ))}
       </div>
@@ -526,6 +524,45 @@ export default function WorkEditorPage() {
               </div>
             </div>
 
+            {isCreator && (
+              <div className="flex flex-col gap-5">
+                <div>
+                  <h2 className="text-sm font-semibold text-white">공동 편집자</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-400">선택한 유저는 기본 정보, 프롬프트, 시작 설정, 키워드북, 작품 전용 명령어와 플러그인을 수정할 수 있습니다. 권한 관리와 작품 삭제는 제작자만 할 수 있습니다.</p>
+                </div>
+                <div className="relative">
+                  <label className="mb-1 block text-xs text-slate-400">유저 검색</label>
+                  <input value={userQuery} onChange={(event) => setUserQuery(event.target.value)} placeholder="표시 이름을 입력하세요"
+                    className="w-full rounded-lg bg-surface px-4 py-3 text-sm outline-none ring-1 ring-transparent focus:ring-brand" />
+                  {(searchingUsers || userQuery.trim()) && (
+                    <div className="mt-2 overflow-hidden rounded-lg border border-surface2 bg-surface">
+                      {searchingUsers ? <p className="p-3 text-xs text-slate-400">검색 중…</p> : candidates.length === 0 ?
+                        <p className="p-3 text-xs text-slate-500">추가할 수 있는 유저가 없습니다.</p> : candidates.map((candidate) => (
+                          <button key={candidate.id} type="button" onClick={() => void grantEditor(candidate)} className="flex w-full items-center gap-3 border-b border-surface2 p-3 text-left last:border-0 hover:bg-surface2">
+                            <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-surface2 text-xs text-slate-300">
+                              {candidate.avatar_url ? <img src={candidate.avatar_url} alt="" className="h-full w-full object-cover" /> : (candidate.display_name || '?').slice(0, 1)}
+                            </span>
+                            <span className="text-sm text-white">{candidate.display_name || '이름 없는 유저'}</span>
+                            <span className="ml-auto text-xs text-brand">추가</span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <p className="mb-2 text-xs text-slate-400">권한을 가진 유저 {editors.length}명</p>
+                  {editors.length === 0 ? <div className="rounded-lg border border-dashed border-surface2 p-6 text-center text-sm text-slate-500">아직 공동 편집자가 없습니다.</div> :
+                    <ul className="divide-y divide-surface2 rounded-lg bg-surface px-3">
+                      {editors.map((editor) => <li key={editor.user_id} className="flex items-center gap-3 py-3">
+                        <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-surface2 text-xs text-slate-300">{editor.avatar_url ? <img src={editor.avatar_url} alt="" className="h-full w-full object-cover" /> : (editor.display_name || '?').slice(0, 1)}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm text-white">{editor.display_name || '이름 없는 유저'}</span>
+                        <button type="button" onClick={() => void revokeEditor(editor)} className="text-xs text-red-400">권한 회수</button>
+                      </li>)}
+                    </ul>}
+                </div>
+              </div>
+            )}
+
             {(isCreator || isAdmin) && <button onClick={remove} className="mt-4 text-sm text-red-400">작품 삭제</button>}
           </div>
         )}
@@ -533,14 +570,6 @@ export default function WorkEditorPage() {
         {/* 메인 프롬프트 탭 */}
         {tab === 'prompt' && (
           <PromptPartsEditor colors={promptColors.data} work={work} patch={patch} count={characterCount} />
-        )}
-
-        {tab === 'multichat' && (
-          <div>
-            <h2 className="font-semibold text-white">멀티챗 추가 프롬프트</h2>
-            <p className="mt-1 text-xs text-slate-400">멀티챗에서만 메인 프롬프트 뒤에 추가됩니다. 참여자는 PC1, PC2로 전달되므로 이 이름을 지시문에서 직접 사용할 수 있습니다.</p>
-            <textarea value={work.multichat_prompt ?? ''} onChange={e=>patch({multichat_prompt:e.target.value})} rows={18} placeholder="예: PC1과 PC2의 행동을 동등하게 반영하세요." className="mt-3 w-full resize-none rounded-lg bg-surface px-4 py-3 text-sm leading-relaxed text-white outline-none" />
-          </div>
         )}
 
         {/* 시작 설정 탭 */}
@@ -778,44 +807,6 @@ export default function WorkEditorPage() {
           </section>
         )}
 
-        {tab === 'permissions' && isCreator && (
-          <div className="flex flex-col gap-5">
-            <div>
-              <h2 className="text-sm font-semibold text-white">공동 편집자</h2>
-              <p className="mt-1 text-xs leading-relaxed text-slate-400">선택한 유저는 기본 정보, 프롬프트, 시작 설정, 키워드북, 작품 전용 명령어와 플러그인을 수정할 수 있습니다. 권한 관리와 작품 삭제는 제작자만 할 수 있습니다.</p>
-            </div>
-            <div className="relative">
-              <label className="mb-1 block text-xs text-slate-400">유저 검색</label>
-              <input value={userQuery} onChange={(event) => setUserQuery(event.target.value)} placeholder="표시 이름을 입력하세요"
-                className="w-full rounded-lg bg-surface px-4 py-3 text-sm outline-none ring-1 ring-transparent focus:ring-brand" />
-              {(searchingUsers || userQuery.trim()) && (
-                <div className="mt-2 overflow-hidden rounded-lg border border-surface2 bg-surface">
-                  {searchingUsers ? <p className="p-3 text-xs text-slate-400">검색 중…</p> : candidates.length === 0 ?
-                    <p className="p-3 text-xs text-slate-500">추가할 수 있는 유저가 없습니다.</p> : candidates.map((candidate) => (
-                      <button key={candidate.id} type="button" onClick={() => void grantEditor(candidate)} className="flex w-full items-center gap-3 border-b border-surface2 p-3 text-left last:border-0 hover:bg-surface2">
-                        <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-surface2 text-xs text-slate-300">
-                          {candidate.avatar_url ? <img src={candidate.avatar_url} alt="" className="h-full w-full object-cover" /> : (candidate.display_name || '?').slice(0, 1)}
-                        </span>
-                        <span className="text-sm text-white">{candidate.display_name || '이름 없는 유저'}</span>
-                        <span className="ml-auto text-xs text-brand">추가</span>
-                      </button>
-                    ))}
-                </div>
-              )}
-            </div>
-            <div>
-              <p className="mb-2 text-xs text-slate-400">권한을 가진 유저 {editors.length}명</p>
-              {editors.length === 0 ? <div className="rounded-lg border border-dashed border-surface2 p-6 text-center text-sm text-slate-500">아직 공동 편집자가 없습니다.</div> :
-                <ul className="divide-y divide-surface2 rounded-lg bg-surface px-3">
-                  {editors.map((editor) => <li key={editor.user_id} className="flex items-center gap-3 py-3">
-                    <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-surface2 text-xs text-slate-300">{editor.avatar_url ? <img src={editor.avatar_url} alt="" className="h-full w-full object-cover" /> : (editor.display_name || '?').slice(0, 1)}</span>
-                    <span className="min-w-0 flex-1 truncate text-sm text-white">{editor.display_name || '이름 없는 유저'}</span>
-                    <button type="button" onClick={() => void revokeEditor(editor)} className="text-xs text-red-400">권한 회수</button>
-                  </li>)}
-                </ul>}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

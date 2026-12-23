@@ -31,7 +31,7 @@ export async function loadManualKnowledgeOptions(sessionId: string, apiKey: stri
     if (members.length !== 2) throw new Error('두 참여자의 설정을 불러오지 못했습니다.');
     return { ...common,
       // Match prepareMultichatContext byte-for-byte so manual work remains an automatic checkpoint.
-      setup: JSON.stringify({ main: [work.main_prompt, work.multichat_prompt].join('\n\n'), combination, personas: members.map(m => ({ name: multichatParticipantName(m.slot, members), description: m.personas?.description ?? '' })), start: start?.initial_context ?? '' }),
+      setup: JSON.stringify({ main: work.main_prompt, combination, personas: members.map(m => ({ name: multichatParticipantName(m.slot, members), description: m.personas?.description ?? '' })), start: start?.initial_context ?? '' }),
       pcs: members.map(member => ({ name: multichatParticipantName(member.slot, members), aliases: [`PC${member.slot}`], pc: true })),
     };
   }
