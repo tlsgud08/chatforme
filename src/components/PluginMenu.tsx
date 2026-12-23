@@ -40,7 +40,7 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
   const [viewing, setViewing] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [previewText, setPreviewText] = useState('');
+  const [previewText, setPreviewText] = useState<string | null>(null);
   const contentRead = useRef<AbortController | null>(null);
   const copying = useRef(false);
   const targetWorkId = allowWorkCreate ? workId : undefined;
@@ -126,9 +126,23 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
   }
 
   async function chooseItem(item: Plugin) {
-    if (embedded && viewing === item.id) { setViewing(null); return; }
-    const full = await readContent(item);
-    if (!full) return;
+    if (embedded && viewing === item.id) {
+      contentRead.current?.abort();
+      setViewing(null);
+      return;
+    }
+    if (embedded && v2) {
+      setViewing(item.id);
+      setPreviewText(null);
+    }
+    const request = readContent(item);
+    const controller = contentRead.current;
+    const full = await request;
+    if (controller?.signal.aborted) return;
+    if (!full) {
+      if (embedded && v2) setViewing(null);
+      return;
+    }
     if (embedded) { setPreviewText(full.prompt); setViewing(full.id); }
     else { onSelect?.(full);  }
   }
@@ -286,7 +300,7 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
               </> : <button type="button" onClick={() => void copy(plugin)}>내 플러그인으로 복사</button>}</div></details>}
             </article>;
             return <div key={plugin.id} className={`relative flex gap-3 border-b border-surface2/70 px-4 py-3 ${embedded ? 'flex-wrap' : ''}`}>
-              <button disabled={selecting || activeIds.includes(plugin.id)} onClick={() => void chooseItem(plugin)} className="min-w-0 flex-1 text-left disabled:opacity-50">
+              <button disabled={selecting || activeIds.includes(plugin.id)} aria-expanded={embedded ? viewing === plugin.id : undefined} onClick={() => void chooseItem(plugin)} className="min-w-0 flex-1 text-left disabled:opacity-50">
                 {v2 ? <CatalogLabel kind="plugin" item={plugin} workName={workName} active={activeIds.includes(plugin.id)}
                   author={mine ? '나' : authors[plugin.owner_id] ?? '사용자'} /> : <>
                 <p className="truncate font-semibold text-white">{plugin.name} {activeIds.includes(plugin.id) && <span className="ml-1 text-[10px] text-emerald-400">활성화됨</span>} {mine && <span className="ml-1 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] text-amber-400">나</span>} {plugin.work_id && <span className="ml-1 rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">작품 전용</span>} {plugin.is_published && <span className="ml-1 rounded bg-blue-400/15 px-1.5 py-0.5 text-[10px] text-blue-400">허브</span>}</p>
@@ -297,7 +311,7 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
               </button>
               {embedded && viewing === plugin.id && <div className="order-last w-full rounded-lg bg-surface p-3">
                 <p className="mb-2 text-xs font-semibold text-slate-400">프롬프트 본문</p>
-                <pre className="whitespace-pre-wrap break-words text-sm text-slate-200">{previewText}</pre>
+                <pre className="whitespace-pre-wrap break-words text-sm text-slate-200">{previewText ?? '불러오는 중…'}</pre>
               </div>}
               {!plugin.work_id && <button aria-label={`${plugin.name} ${favoriteIds.has(plugin.id) ? '즐겨찾기 해제' : '즐겨찾기 추가'}`} aria-pressed={favoriteIds.has(plugin.id)} onClick={() => void toggleFavorite(plugin)} className={`self-start px-1 text-2xl leading-none ${favoriteIds.has(plugin.id) ? 'text-amber-400' : 'text-slate-500'}`}><InterfaceIcon name="star" filled={favoriteIds.has(plugin.id)} /></button>}
               {(canManage || !plugin.work_id) && <button aria-label="플러그인 메뉴" onClick={() => setOpenMenu(openMenu === plugin.id ? null : plugin.id)} className="self-start px-1 text-xl text-slate-500"><InterfaceIcon name="more" /></button>}
