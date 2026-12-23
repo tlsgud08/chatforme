@@ -63,7 +63,7 @@ export async function prepareMultichatContext(id: string, round: number, profile
   const cache = resolvePromptCache(session.prompt_cache_enabled ?? false, session.model_override ?? profile.default_model, session.prompt_cache_message_id ?? null, history, session.prompt_cache_auto_latest ?? false);
   const assembled = assemblePrompt({
     systemPrompt: [config.system_prompt, config.multichat_system_prompt].filter(Boolean).join('\n\n'),
-    mainPrompt: multichatParticipantLabels([work.main_prompt, work.multichat_prompt].filter(Boolean).join('\n\n')), workCombination: combination,
+    mainPrompt: multichatParticipantLabels(work.main_prompt), workCombination: combination,
     userNote: members.map(m => `PC${m.slot} User Notes\n${m.user_note ?? ''}`).join('\n\n'),
     summary, storyNotes: ((notesResult.data ?? []) as StoryNote[]).map(n => n.content), plugins,
     keywordBookContents: keywords, autoThemeEnabled: auto, dayNightThemeNames: dayNight ? dayNightCatalogNames(catalog.themes, !!catalog.scope) : [],
@@ -79,7 +79,7 @@ export async function prepareMultichatContext(id: string, round: number, profile
   applyMultichatTurnState(assembled.systemParts, turnState);
   return { session, assembled, catalog, dayNight, auto,
     knowledgePCs: members.map(member => ({ name: multichatParticipantName(member.slot, members), aliases: [`PC${member.slot}`], pc: true })),
-    knowledgeSetup: JSON.stringify({ main: [work.main_prompt, work.multichat_prompt].join('\n\n'), combination, personas: members.map(m => ({ name: multichatParticipantName(m.slot, members), description: m.personas?.description ?? '' })), start: start?.initial_context ?? '' }), cacheSystemOnly: cache.systemOnly,
+    knowledgeSetup: JSON.stringify({ main: work.main_prompt, combination, personas: members.map(m => ({ name: multichatParticipantName(m.slot, members), description: m.personas?.description ?? '' })), start: start?.initial_context ?? '' }), cacheSystemOnly: cache.systemOnly,
     model: session.model_override || profile.default_model,
     reasoning: (session.output_settings_override_enabled ? session.reasoning_override : null) ?? profile.default_reasoning ?? loadDefaultReasoning('openrouter', session.model_override || profile.default_model),
     maxOutputTokens: session.output_settings_override_enabled ? session.output_tokens_override : profile.default_output_tokens,
