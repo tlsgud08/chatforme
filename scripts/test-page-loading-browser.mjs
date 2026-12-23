@@ -13,11 +13,12 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const base = await mkdtemp(join(tmpdir(), 'inuchat-loading-'));
 const baseline = process.argv.includes('--baseline');
 const sceneLoopOnly = process.argv.includes('--scene-loop-only');
+const composerOnly = process.argv.includes('--composer-only');
 const label = baseline ? 'before' : 'after';
 process.env.VITE_SUPABASE_URL = 'https://loading-check.test';
 process.env.VITE_SUPABASE_ANON_KEY = 'mock-anon-key';
 process.env.VITE_ADMIN_EMAIL = 'admin@example.test';
-for (const version of sceneLoopOnly ? ['v1'] : ['v1', 'v2']) {
+for (const version of sceneLoopOnly || composerOnly ? ['v1'] : ['v1', 'v2']) {
     await build({ root, configFile: root + '/vite.config.ts', logLevel: 'error', build: { outDir: base + '/' + label + '/' + version, emptyOutDir: true }, plugins: [{ name: 'deployment-fixture', transform(code, id) {
         if (id.endsWith('/pages/ChatPage.tsx')) {
             // Use equivalent, freshly allocated palette snapshots during the
@@ -599,8 +600,52 @@ async function verifySceneLayoutDuringSend() {
     }
 }
 
-if (sceneLoopOnly) {
-    try { await verifySceneLayoutDuringSend(); }
+async function verifyComposerOutline() {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: 'block' });
+    try {
+        await setup(context);
+        await context.addInitScript(()=>localStorage.setItem('inuchat.interface-design.v1','v2'));
+        const page = await context.newPage();
+        await page.goto(origin+'/chat/'+sessionId);
+        const composer=page.locator('.chat-composer'), input=page.getByRole('textbox',{name:'메시지 입력',exact:true});
+        await input.waitFor();
+        const assertBorderless=async()=>{
+            await page.waitForFunction(()=>{
+                const element=document.querySelector('.chat-composer');
+                if(!element)return false;
+                const css=getComputedStyle(element);
+                const field=getComputedStyle(element.querySelector('textarea'));
+                return ['Top','Right','Bottom','Left'].every(side=>css['border'+side+'Color']==='rgba(0, 0, 0, 0)') &&
+                    css.outlineStyle==='none' && !css.boxShadow.includes('inset') &&
+                    field.outlineStyle==='none' && field.boxShadow==='none';
+            },null,{timeout:5000}).catch(async error=>{
+                const styles=await composer.evaluate(el=>[el,el.querySelector('textarea')].map(node=>{
+                    const css=getComputedStyle(node);
+                    return {border:css.borderColor,outline:css.outline,shadow:css.boxShadow};
+                }));
+                throw new Error(JSON.stringify(styles),{cause:error});
+            });
+        };
+        await assertBorderless();
+        await input.focus();
+        await composer.locator('textarea:focus').waitFor();
+        await assertBorderless();
+        await input.fill('Composer regression');
+        await assertBorderless();
+        await input.blur();
+        await assertBorderless();
+        await page.evaluate(()=>{
+            localStorage.setItem('inuchat.interface-design.v1','modern');
+            window.dispatchEvent(new Event('inuchat:interface-design-changed'));
+        });
+        await page.locator('.interface-frame[data-interface=modern]:not([data-v2])').waitFor();
+        assert.notEqual(await composer.evaluate(el=>getComputedStyle(el).borderTopColor),'rgba(0, 0, 0, 0)');
+        console.log(JSON.stringify({v2ComposerOutlineRemoved:true,modernComposerBorderPreserved:true}));
+    } finally { await context.close(); }
+}
+
+if (sceneLoopOnly || composerOnly) {
+    try { if(composerOnly) await verifyComposerOutline(); else await verifySceneLayoutDuringSend(); }
     finally { await browser.close(); await new Promise(resolve => server.close(resolve)); await rm(base, { recursive: true, force: true }); }
     process.exit(0);
 }
