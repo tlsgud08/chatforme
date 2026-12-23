@@ -73,8 +73,8 @@
   & .chat-page.v2-reading .chat-header:not(:focus-within) {transform:translateY(-100%);opacity:0;pointer-events:none}
   & .app-main:has(.fixed.inset-0) {filter:none!important}
   &:has(.app-main .fixed.inset-0) :is(.interface-mobile-tabs,.v2-actions) {display:none!important}
-  & .chat-composer:focus-within {border-color:var(--v-tint)}
-  & .chat-composer textarea:focus-visible {outline:none!important;box-shadow:none!important}
+  & .chat-composer {border-color:transparent;outline:none;box-shadow:0 6px 20px #04081730}
+  & .chat-composer textarea {outline:none!important;box-shadow:none!important}
   & .chat-header+.chat-scroll-container {margin-top:-49px}
   & .chat-scroll-container {margin-bottom:-36px}
   & .chat-scroll {padding-top:68px;padding-bottom:58px}
