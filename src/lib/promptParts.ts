@@ -13,10 +13,9 @@ export function joinParts(parts: PromptPart[]) {
   return parts.map(part => part.body).filter(body => body.trim()).join('\n\n');
 }
 
-export function movePart(parts: PromptPart[], index: number, delta: number) {
+export function swapParts(parts: PromptPart[], index: number, target: number) {
   const next = parts.slice();
-  const [part] = next.splice(index, 1);
-  next.splice(index + delta, 0, part);
+  [next[index], next[target]] = [next[target], next[index]];
   return next;
 }
 

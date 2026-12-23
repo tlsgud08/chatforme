@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { showConfirmDialog } from '@/lib/dialog';
-import { joinParts, movePart, type PromptPart } from '@/lib/promptParts';
+import { joinParts, swapParts, type PromptPart } from '@/lib/promptParts';
 import type { Work } from '@/types/db';
 
 import { kinds, defaultColors } from '@/lib/promptParts';
 import ChoiceDropdown from './ChoiceDropdown';
 
 const choices = (Object.keys(kinds) as PromptPart['type'][]).map(value => ({ value, label: kinds[value] }));
+const filters = [{ value: 'all' as const, label: '전체' }, ...choices];
 const button = 'rounded-lg bg-surface px-3 py-2 text-sm hover:bg-slate-500/20 disabled:opacity-40';
 const area = 'w-full resize-y rounded-lg bg-surface px-4 py-3 text-sm leading-relaxed';
 function createPart(body = ''): PromptPart {
@@ -21,12 +22,14 @@ interface Props {
 }
 
 export default function PromptPartsEditor({ work, patch, count, colors = defaultColors }: Props) {
+  const [filter, setFilter] = useState<'all' | PromptPart['type']>('all');
   const [choosing, setChoosing] = useState(false);
   const doc = work.prompt_parts ?? (work.start_with_parts ? {
     mode: 'parts', parts: [{ id: 'initial', name: '', type: 'system' as const, body: work.main_prompt }],
   } : null);
   const parts = doc?.parts ?? [];
   const text = work.main_prompt;
+  const visible = parts.flatMap((part, i) => filter === 'all' || part.type === filter ? [i] : []);
   // An older client may have edited the plain text independently.
   const matches = joinParts(parts) === text;
   const active = doc?.mode === 'parts' && matches;
@@ -39,6 +42,7 @@ export default function PromptPartsEditor({ work, patch, count, colors = default
     apply(parts.map((item, i) => i === index ? { ...item, ...change } : item));
   }
   function switchMode() {
+    setFilter('all');
     if (active) patch({ prompt_parts: { mode: 'legacy', parts } });
     else if (!parts.length) apply([createPart(text)]);
     else if (matches) apply(parts);
@@ -57,6 +61,19 @@ export default function PromptPartsEditor({ work, patch, count, colors = default
         {active ? '레거시로 전환' : '프롬프트 블록으로 전환'}
       </button>
     </div>
+    {active && <div role="group" aria-label="블록 유형 필터" className="flex flex-wrap gap-1 sm:gap-1.5">
+      {filters.map(({ value, label }) => {
+        const selected = filter === value;
+        const total = value === 'all' ? parts.length : parts.filter(part => part.type === value).length;
+        return <button key={value} type="button" aria-pressed={selected} onClick={() => setFilter(value)}
+          className={`inline-flex min-h-9 items-center justify-center gap-1 rounded-lg border px-1.5 transition-colors sm:gap-1.5 sm:px-2.5 ${selected
+            ? 'border-brand/60 bg-brand/10 text-brand font-semibold'
+            : 'border-transparent bg-surface text-slate-400 hover:bg-surface2'}`}>
+          {value !== 'all' && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: colors[value] }} />}
+          {label}<span className="text-[11px] tabular-nums opacity-80">{total}</span>
+        </button>;
+      })}
+    </div>}
     {!active && !parts.length && <p className="text-slate-400">프롬프트 블록으로 전환하면 현재 본문이 첫 번째 블록에 들어가요.</p>}
     <div className="flex flex-wrap justify-between gap-1 text-slate-400">
       <span>전체 32,000자 권장</span>{counter(text, 32000)}
@@ -77,25 +94,30 @@ export default function PromptPartsEditor({ work, patch, count, colors = default
       placeholder="롤플레잉 설정, 세계관, 캐릭터 등을 작성하세요."
       onChange={e => patch({ main_prompt: e.target.value, prompt_parts: doc ? { mode: 'legacy', parts } : null })} />
     : <>
-      {parts.map((part, i) => <section key={part.id} className="space-y-2 rounded-xl border p-3" style={{ borderColor: colors[part.type] }}>
-        <div className="flex flex-wrap items-center gap-2">
-          <ChoiceDropdown start label={`블록 ${i+1} 유형`} triggerClass={button}
-            available={choices} value={part.type} onChange={type => edit(i, { type })} />
-          <input className="min-w-0 flex-1 basis-32 rounded-lg bg-surface p-2 text-sm" value={part.name}
-            aria-label={`블록 ${i+1} 이름`} placeholder={`블록 ${i+1}`} onChange={e => edit(i, { name: e.target.value })}/>
-          <div className="ml-auto flex gap-1">
-            <button type="button" aria-label="위로 이동" className={button} disabled={!i} onClick={() => apply(movePart(parts,i,-1))}>↑</button>
-            <button type="button" aria-label="아래로 이동" className={button} disabled={i===parts.length-1} onClick={() => apply(movePart(parts,i,1))}>↓</button>
-            <button type="button" className={button} onClick={async () => {
-              if (await showConfirmDialog('블록을 삭제할까요?', '이 블록의 이름과 본문이 삭제돼요.', '삭제')) apply(parts.filter(p => p.id !== part.id));
-            }}>삭제</button>
+      {filter !== 'all' && !visible.length && <p className="py-3 text-center text-slate-400">{kinds[filter]} 블록이 없어요.</p>}
+      {visible.map((i, position) => {
+        const part = parts[i];
+        return <section key={part.id} className="space-y-2 rounded-xl border p-3" style={{ borderColor: colors[part.type] }}>
+          <div className="flex flex-wrap items-center gap-2">
+            <ChoiceDropdown start label={`블록 ${i+1} 유형`} triggerClass={button}
+              available={choices} value={part.type} onChange={type => edit(i, { type })} />
+            <input className="min-w-0 flex-1 basis-32 rounded-lg bg-surface p-2 text-sm" value={part.name}
+              aria-label={`블록 ${i+1} 이름`} placeholder={`블록 ${i+1}`} onChange={e => edit(i, { name: e.target.value })}/>
+            <div className="ml-auto flex gap-1">
+              <button type="button" aria-label="위로 이동" className={button} disabled={!position} onClick={() => apply(swapParts(parts, i, visible[position - 1]))}>↑</button>
+              <button type="button" aria-label="아래로 이동" className={button} disabled={position === visible.length - 1} onClick={() => apply(swapParts(parts, i, visible[position + 1]))}>↓</button>
+              <button type="button" className={button} onClick={async () => {
+                if (await showConfirmDialog('블록을 삭제할까요?', '이 블록의 이름과 본문이 삭제돼요.', '삭제')) apply(parts.filter(p => p.id !== part.id));
+              }}>삭제</button>
+            </div>
           </div>
-        </div>
-        <textarea rows={9} className={area} aria-label={`블록 ${i+1} 본문`} value={part.body}
-          placeholder="블록 내용을 입력하세요." onChange={e => edit(i, { body: e.target.value })}/>
-        <div className="text-right">{counter(part.body, 6000)}</div>
-      </section>)}
-      <button type="button" className={button + ' w-full'} onClick={() => apply([...parts, createPart()])}>＋ 프롬프트 블록 추가</button>
+          <textarea rows={9} className={area} aria-label={`블록 ${i+1} 본문`} value={part.body}
+            placeholder="블록 내용을 입력하세요." onChange={e => edit(i, { body: e.target.value })}/>
+          <div className="text-right">{counter(part.body, 6000)}</div>
+        </section>;
+      })}
+      <button type="button" className={button + ' w-full'} onClick={() => apply([...parts, { ...createPart(), type: filter === 'all' ? 'system' : filter }])}>
+        ＋ {filter === 'all' ? '프롬프트' : kinds[filter]} 블록 추가</button>
     </>}
   </div>;
 }
