@@ -14,7 +14,10 @@ const {
   'data:text/javascript;base64,' + Buffer.from(compiled).toString('base64')
 );
 const originalWindow = globalThis.window;
-const storage = new Map([['inuchat.theme', 'custom']]);
+const storage = new Map([
+  ['inuchat.theme', 'custom'],
+  ['inuchat.interface-design.v1', 'legacy'],
+]);
 const browser = new EventTarget();
 browser.localStorage = {
   getItem: key => storage.get(key) ?? null,
@@ -23,8 +26,9 @@ browser.localStorage = {
 globalThis.window = browser;
 
 try {
-  assert.equal(loadInterfaceDesign(), 'modern');
-  assert.equal(loadInterfaceMode(), 'modern');
+  assert.equal(loadInterfaceDesign(), 'modern', 'the one-time migration moves existing users to the v2 base design');
+  assert.equal(loadInterfaceMode(), 'v2', 'existing legacy users are moved to v2 once');
+  assert.equal(storage.get('inuchat.interface-design.v1'), 'v2');
   saveInterfaceDesign('v2');
   assert.equal(loadInterfaceMode(), 'v2');
   assert.equal(loadInterfaceDesign(), 'modern');
@@ -33,6 +37,7 @@ try {
   assert.equal(saveInterfaceDesign('legacy'), true);
   assert.equal(changes, 1, 'same-tab subscribers see a saved layout immediately');
   assert.equal(loadInterfaceDesign(), 'legacy', 'a new reader restores the legacy choice');
+  assert.equal(loadInterfaceMode(), 'legacy', 'the one-time migration does not override a later choice');
   assert.equal(storage.get('inuchat.theme'), 'custom', 'layout changes never overwrite the color theme');
 
   function storageChanged(key) {
@@ -104,6 +109,7 @@ try {
   assert.equal(loadInterfaceDesign(), 'modern');
   browser.localStorage.getItem = () => { throw new Error('storage disabled'); };
   assert.equal(loadInterfaceDesign(), 'modern', 'unavailable storage does not break first render');
+  assert.equal(loadInterfaceMode(), 'v2', 'unavailable storage still renders v2');
   assert.equal(loadAppWidthLimited(), false);
   assert.equal(loadChatWidthLimited(), true);
   browser.localStorage.setItem = () => { throw new Error('storage full'); };

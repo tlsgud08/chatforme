@@ -33,7 +33,7 @@ const supabase = { from: table => ({ update(patch) { writes.push({ table, patch 
 const children = Object.fromEntries(['InterfaceIcon', 'SessionMenuFrame', 'SessionMenuPage', 'ModelSelector', 'Toggle',
   'OutputSettingsEditor', 'PromptCacheSettings', 'SessionPluginSettings', 'SessionWorkCombinationSettings', 'SessionThemeSettings',
   'SessionInformationSettings', 'SemiSessionSettings', 'MultichatApiSettings', 'MultichatProgressSettings', 'PersonaDeathSettings',
-  'ModernPageHeading', 'InterfacePreferences', 'ThemePreferences', 'AdminSettings', 'SettingsAccessManager', 'ImageCacheSettings'].map(name => [name, name]));
+  'ModernPageHeading', 'InterfacePreferences', 'SelectionLens', 'ThemePreferences', 'AdminSettings', 'SettingsAccessManager', 'ImageCacheSettings'].map(name => [name, name]));
 let auth = { user: { id: 'owner' } };
 const shared = { ...hooks, useRoomChatWrapSettings: () => ({ mode: 'default', global: true }), useQuery: () => ({}), useQueryClient: () => ({}), ...children, supabase, summaryCompletionWarning: () => null, useAuth: () => auth,
   getApiKey: () => '', formatKrw: () => '', normalizeOutputTokens: value => value ?? null, setTimeout: () => 0,
@@ -77,7 +77,7 @@ const Settings = loadComponent('src/pages/SettingsPage.tsx', 'SettingsPage', { .
   ADMIN_EMAIL: '', loadApiKeys: () => ({ openrouter: '' }), modelsFor: () => ['fixture/model'], loadDefaultReasoning: () => ({}),
   loadTurnPriceWarning: () => ({ enabled: false, currency: 'KRW', threshold: 80 }), useUsdKrwRate: () => ({ rate: 1400 }),
   useGlobalChatWrapSettings: () => ({ readable: true }),
-  saveDefaultReasoning() {}, useWorkCredits: () => false, saveWorkCredits() {},
+  saveDefaultReasoning() {}, useV2: () => true, useWorkCredits: () => false, saveWorkCredits() {},
 });
 function renderSettings() { cursor = 0; return Settings(); }
 tree = renderSettings();

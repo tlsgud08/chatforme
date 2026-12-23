@@ -1,6 +1,7 @@
 export type InterfaceDesign = 'modern' | 'legacy';
 
 const KEY = 'inuchat.interface-design.v1';
+const V2_MIGRATION_KEY = 'inuchat.interface-design.v2-migrated.v1';
 const CHAT_GRADIENT_KEY = 'inuchat.interface-chat-gradient.v1';
 const TIMELINE_KEY = 'inuchat.timeline-layout.v1';
 const CHANGE_EVENT = 'inuchat:interface-design-changed';
@@ -25,7 +26,18 @@ export function saveTimelineLayout(layout: TimelineLayout): boolean {
 }
 
 /** Layout is a device preference, independent of account and scene colors. */
+function migrateInterfaceDesignToV2Once(): void {
+  try {
+    if (window.localStorage.getItem(V2_MIGRATION_KEY) === 'true') return;
+    window.localStorage.setItem(KEY, 'v2');
+    window.localStorage.setItem(V2_MIGRATION_KEY, 'true');
+  } catch {
+    // Storage can be unavailable; the v2 default below still applies for this render.
+  }
+}
+
 export function loadInterfaceDesign(): InterfaceDesign {
+  migrateInterfaceDesignToV2Once();
   try {
     return window.localStorage.getItem(KEY) === 'legacy' ? 'legacy' : 'modern';
   } catch {
@@ -34,8 +46,13 @@ export function loadInterfaceDesign(): InterfaceDesign {
 }
 
 export function loadInterfaceMode(): InterfaceDesign | 'v2' {
-  try { return window.localStorage.getItem(KEY) === 'v2' ? 'v2' : loadInterfaceDesign(); }
-  catch { return loadInterfaceDesign(); }
+  migrateInterfaceDesignToV2Once();
+  try {
+    const saved = window.localStorage.getItem(KEY);
+    return saved === 'v2' || saved === 'legacy' ? saved : 'modern';
+  } catch {
+    return 'v2';
+  }
 }
 export function saveInterfaceDesign(design: InterfaceDesign | 'v2'): boolean {
   try {
