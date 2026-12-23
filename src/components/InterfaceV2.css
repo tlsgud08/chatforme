@@ -216,3 +216,40 @@
     to { opacity: 1; translate: 0 0; }
   }
 }
+
+/* Optional room tint. Use scene-local colors, not the shell's inherited v2 tokens.
+   No moving filters or per-scroll animations; history uses its existing surfaces. */
+.interface-frame[data-interface=modern][data-v2][data-chat-gradient] {
+  & .chat-page {
+    --chat-top-bg:var(--chat-gradient-top-bg,var(--page-bg));
+    --chat-top-accent:var(--chat-gradient-top-accent,rgb(var(--color-brand)));
+    --chat-bottom-bg:var(--chat-gradient-bottom-bg,var(--page-bg));
+    --chat-bottom-accent:var(--chat-gradient-bottom-accent,rgb(var(--color-brand)));
+    background:linear-gradient(transparent,var(--chat-top-bg) 174px),linear-gradient(90deg,color-mix(in srgb,var(--chat-top-bg) 81%,var(--chat-top-accent)),color-mix(in srgb,var(--chat-top-bg) 94%,var(--chat-top-accent)));
+  }
+  & .chat-page:has(.chat-scroll[data-scene-history]) {
+    background:linear-gradient(180deg,color-mix(in srgb,var(--chat-top-bg) 88%,var(--chat-top-accent)),color-mix(in srgb,var(--chat-bottom-bg) 88%,var(--chat-bottom-accent)));
+  }
+  & .chat-header {
+    background:linear-gradient(90deg,color-mix(in srgb,color-mix(in srgb,var(--page-bg) 81%,rgb(var(--color-brand))) 85%,transparent),color-mix(in srgb,color-mix(in srgb,var(--page-bg) 94%,rgb(var(--color-brand))) 85%,transparent));
+  }
+  & .chat-scroll-container::before {
+    background:linear-gradient(180deg,color-mix(in srgb,var(--chat-top-bg) 88%,var(--chat-top-accent)),transparent);
+  }
+  & .chat-scroll[data-scene-history] :is(.chat-message,.chat-stream)[data-scene-surface]::before {
+    background:linear-gradient(90deg,color-mix(in srgb,var(--page-bg) 88%,rgb(var(--color-brand))),var(--page-bg));
+  }
+  & .chat-scroll[data-scene-history] :is(.chat-message,.chat-stream)[data-scene-surface]:first-child::before {top:-68px}
+  & .chat-scroll[data-scene-history] :is(.chat-message,.chat-stream)[data-scene-surface]:last-child::before {bottom:-58px}
+  /* Only scene changes need a second layer, which fades from the previous palette. */
+  & .chat-scroll[data-scene-history] :is(.chat-message,.chat-stream)[data-scene-surface][style*="--scene-from-accent:"]::after {
+    content:'';position:absolute;z-index:-1;pointer-events:none;width:100cqw;left:50%;transform:translateX(-50%);top:-.75rem;height:38px;
+    background:linear-gradient(90deg,color-mix(in srgb,var(--scene-from) 88%,var(--scene-from-accent)),var(--scene-from));
+    mask-image:linear-gradient(black,transparent);
+  }
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  [data-v2] section[aria-labelledby=interface-design-title] input[role=switch] {transition:background-color .18s ease}
+  [data-v2] section[aria-labelledby=interface-design-title] input[role=switch]::before {transition:left .18s ease}
+}

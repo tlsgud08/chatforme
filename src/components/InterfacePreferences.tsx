@@ -1,12 +1,13 @@
 import { useState, useSyncExternalStore } from 'react';
 import {
   loadInterfaceMode, saveInterfaceDesign, subscribeInterfaceDesign,
-  loadTimelineLayout, saveTimelineLayout,
+  loadTimelineLayout, saveTimelineLayout, loadChatGradient, saveChatGradient,
   loadAppWidthLimited, saveAppWidthLimited, loadChatWidthLimited, saveChatWidthLimited, subscribeInterfaceWidth,
 } from '@/lib/interfacePreference';
 
 export default function InterfacePreferences() {
   const design = useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceMode, () => 'modern' as const);
+  const chatGradient = useSyncExternalStore(subscribeInterfaceDesign, loadChatGradient, () => false);
   const timelineLayout = useSyncExternalStore(subscribeInterfaceDesign, loadTimelineLayout, () => 'side' as const);
   const appWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadAppWidthLimited, () => false);
   const chatWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadChatWidthLimited, () => true);
@@ -35,6 +36,18 @@ export default function InterfacePreferences() {
           </button>
         ))}
       </div>
+      {design === 'v2' && (
+        <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-surface2 bg-surface px-4 py-3">
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-white">채팅방 배경 그라데이션</span>
+            <span id="chat-gradient-description" className="mt-1 block text-xs text-slate-400">현재 채팅방의 테마 색상으로 배경을 은은하게 강조합니다.</span>
+          </span>
+          <input type="checkbox" role="switch" aria-label="채팅방 배경 그라데이션"
+            aria-describedby="chat-gradient-description" checked={chatGradient}
+            onChange={event => setError(saveChatGradient(event.target.checked) ? '' : saveError)}
+            className="shrink-0 focus-visible:ring-2 focus-visible:ring-brand" />
+        </label>
+      )}
       <fieldset className="mt-4">
         <legend className="mb-2 text-sm font-semibold text-white">시간선 배치</legend>
         <div className="grid grid-cols-2 gap-2">

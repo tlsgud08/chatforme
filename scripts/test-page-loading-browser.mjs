@@ -13,12 +13,13 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const base = await mkdtemp(join(tmpdir(), 'inuchat-loading-'));
 const baseline = process.argv.includes('--baseline');
 const sceneLoopOnly = process.argv.includes('--scene-loop-only');
+const gradientOnly = process.argv.includes('--gradient-only');
 const composerOnly = process.argv.includes('--composer-only');
 const label = baseline ? 'before' : 'after';
 process.env.VITE_SUPABASE_URL = 'https://loading-check.test';
 process.env.VITE_SUPABASE_ANON_KEY = 'mock-anon-key';
 process.env.VITE_ADMIN_EMAIL = 'admin@example.test';
-for (const version of sceneLoopOnly || composerOnly ? ['v1'] : ['v1', 'v2']) {
+for (const version of sceneLoopOnly || composerOnly || gradientOnly ? ['v1'] : ['v1', 'v2']) {
     await build({ root, configFile: root + '/vite.config.ts', logLevel: 'error', build: { outDir: base + '/' + label + '/' + version, emptyOutDir: true }, plugins: [{ name: 'deployment-fixture', transform(code, id) {
         if (id.endsWith('/pages/ChatPage.tsx')) {
             // Use equivalent, freshly allocated palette snapshots during the
@@ -644,8 +645,66 @@ async function verifyComposerOutline() {
     } finally { await context.close(); }
 }
 
-if (sceneLoopOnly || composerOnly) {
-    try { if(composerOnly) await verifyComposerOutline(); else await verifySceneLayoutDuringSend(); }
+async function verifyChatGradient() {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: 'block' });
+    const previous = {theme: session.theme_override, themes: themeRows, messages};
+    try {
+        await setup(context);
+        await context.addInitScript(()=>localStorage.setItem('inuchat.interface-design.v1','v2'));
+        const page = await context.newPage();
+        page.on('pageerror', error => errors.push(error.message));
+        const change = (key,value) => page.evaluate(([key,value])=>{
+            localStorage.setItem(key,value);
+            window.dispatchEvent(new Event('inuchat:interface-design-changed'));
+        },[key,value]);
+        const key='inuchat.interface-chat-gradient.v1';
+        const bg = () => page.locator('.chat-page').evaluate(el=>getComputedStyle(el).backgroundImage);
+        session.theme_override='builtin';
+        await page.goto(origin+'/chat/'+sessionId);
+        await page.locator('.chat-message').first().waitFor();
+        assert.equal(await bg(),'none');
+        await change(key,'true');
+        await page.locator('.interface-frame[data-chat-gradient]').waitFor();
+        assert.match(await bg(),/linear-gradient/);
+        const palette = (main,accent) => ({main,mainText:'#ffffff',accent,accentText:'#221122'});
+        const earlier = palette('#314256','#55aaff'), later = palette('#453854','#eebb66');
+        session.theme_override=null;
+        themeRows=[earlier,later].map((colors,index)=>({id:'gradient-'+index,name:index?'Later':'Earlier',work_id:workId,work_shared:true,dark_colors:colors,light_colors:colors}));
+        messages=previous.messages.slice(0,12).map((m,index)=>({...m,is_active_variant:true,is_hidden:false,generation_status:'complete',role:index%2?'assistant':'user',turn_index:Math.floor(index/2)+1,content:'Scene gradient fixture.\n\n'.repeat(12)+(index===1?'{{theme::Earlier}}':index===9?'{{theme::Later}}':'')}));
+        await page.reload();
+        const boundary=page.locator('[data-scene-row="'+messages[9].id+'"]');
+        await page.waitForFunction(id=>document.querySelector('[data-scene-row="'+id+'"]')?.style.getPropertyValue('--scene-from-accent')==='#55aaff',messages[9].id);
+        const styles=await boundary.evaluate(row=>({current:getComputedStyle(row,'::before').backgroundImage,previous:getComputedStyle(row,'::after').backgroundImage,mask:getComputedStyle(row,'::after').maskImage}));
+        assert.match(styles.current,/69, 56, 84/);
+        assert.match(styles.previous,/49, 66, 86/);
+        assert.match(styles.mask,/linear-gradient/);
+        const scroll=page.locator('.chat-scroll');
+        await scroll.evaluate(el=>el.scrollTop=el.scrollHeight);
+        await page.waitForFunction(()=>document.querySelector('.chat-page')?.style.getPropertyValue('--chat-gradient-bottom-accent')==='#eebb66');
+        await boundary.evaluate(row=>{const viewport=row.closest('.chat-scroll');viewport.scrollTop+=row.getBoundingClientRect().top-viewport.getBoundingClientRect().top-viewport.clientHeight/2;});
+        await page.waitForFunction(()=>document.querySelector('.chat-page')?.style.getPropertyValue('--chat-gradient-top-accent')==='#55aaff');
+        await change(key,'false');
+        await page.locator('.interface-frame[data-chat-gradient]').waitFor({state:'detached'});
+        assert.equal(await bg(),'none');
+        assert.equal(await boundary.evaluate(row=>getComputedStyle(row,'::after').content),'none');
+        await change(key,'true');
+        for(const mode of ['modern','legacy']){
+            await change('inuchat.interface-design.v1',mode);
+            await page.locator('.interface-frame:not([data-v2]):not([data-chat-gradient])').waitFor();
+            assert.equal(await bg(),'none');
+        }
+        await change('inuchat.interface-design.v1','v2');
+        await page.locator('.interface-frame[data-chat-gradient]').waitFor();
+        assert.match(await bg(),/linear-gradient/);
+        assert.deepEqual(errors,[]);
+        console.log(JSON.stringify({gradientDefaultOff:true,gradientToggle:true,sceneGradientTransition:true,sceneEdges:true,oldModesPreserved:true}));
+    } finally {
+        session.theme_override=previous.theme;themeRows=previous.themes;messages=previous.messages;await context.close();
+    }
+}
+
+if (sceneLoopOnly || composerOnly || gradientOnly) {
+    try { if(gradientOnly) await verifyChatGradient(); else if(composerOnly) await verifyComposerOutline(); else await verifySceneLayoutDuringSend(); }
     finally { await browser.close(); await new Promise(resolve => server.close(resolve)); await rm(base, { recursive: true, force: true }); }
     process.exit(0);
 }
