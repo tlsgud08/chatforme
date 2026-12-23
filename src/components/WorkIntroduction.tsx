@@ -1,6 +1,7 @@
 import Markdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
+import { remarkIntroductionHtml, introductionSchema, rehypeIntroductionStyles } from '@/lib/workIntroductionMarkup';
 import { createPortal } from 'react-dom';
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 
@@ -13,7 +14,7 @@ export function WorkActions({children}:{children:ReactNode}) {
 export default function WorkIntroduction({text}:{text:string}) {
   return <section className="v2-description">
     <h2>작품 소개</h2>
-    <Markdown rehypePlugins={[rehypeRaw,rehypeSanitize]} components={{
+    <Markdown remarkPlugins={[remarkIntroductionHtml]} rehypePlugins={[rehypeRaw,[rehypeSanitize,introductionSchema],rehypeIntroductionStyles]} components={{
       img: ({node: _node, ...props}) => <img {...props} loading="lazy" referrerPolicy="no-referrer" />,
     }}>{text}</Markdown>
   </section>;

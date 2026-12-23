@@ -7,7 +7,7 @@ process.env.VITE_SUPABASE_ANON_KEY='mock-anon-key';
 const v2=process.argv.includes('--v2');
 const userId='10000000-0000-0000-0000-000000000001',workId='20000000-0000-0000-0000-000000000001';
 const user={id:userId,email:'fixture@example.test',aud:'authenticated',role:'authenticated'};
-const work={id:workId,creator_id:userId,title:'빅토리아 3',description:'첫 번째 소개',detailed_description:'## 설명\n\n<b>정보</b><script>throw 1</script>',visibility:'public',thumbnail_url:'/logo-128.png',created_at:'2026-01-01',updated_at:'2026-01-01'};
+const work={id:workId,creator_id:userId,title:'빅토리아 3',description:'첫 번째 소개',detailed_description:['## 설명','<b>정보</b><script>throw 1</script>','<div style="padding: 8px">','','    <div style="margin-bottom: 16px;">','      <strong style="color: #e5c158; font-size: 1.1em;" onclick="throw 1">도쿄 특구</strong>','      <p style="margin: 6px 0 0; color: #d0c8b8; font-size: 0.95em;">소개 본문</p>','    </div>','','</div>','','<div style="background-image: url(https://fixture.invalid/blocked); position: fixed; z-index: 999999; color: red">안전 확인</div>','','<style>body { display: none }</style>','','<a href="javascript:alert(1)">안전 링크</a>','','```html','<div>코드 예제</div>','```'].join('\n'),visibility:'public',thumbnail_url:'/logo-128.png',created_at:'2026-01-01',updated_at:'2026-01-01'};
 const server=await createServer({server:{host:'127.0.0.1',port:0}});
 await server.listen();
 const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
@@ -96,7 +96,20 @@ try {
   assert.equal(await header.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
   assert.equal(await page.locator('.app-layout').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
   await page.locator('.v2-description b').waitFor();
-  assert.equal(await page.locator('.v2-description script').count(),0);
+  assert.equal(await page.locator('.v2-description script,.v2-description style').count(),0);
+  const htmlTitle=page.locator('.v2-description strong').filter({hasText:'도쿄 특구'});
+  await htmlTitle.waitFor();
+  assert.equal(await htmlTitle.getAttribute('onclick'),null);
+  assert.equal(await htmlTitle.evaluate(el=>getComputedStyle(el).color),'rgb(229, 193, 88)');
+  assert.equal(await htmlTitle.evaluate(el=>getComputedStyle(el.parentElement).marginBottom),'16px');
+  assert.equal(await page.locator('.v2-description p').filter({hasText:'소개 본문'}).evaluate(el=>getComputedStyle(el).color),'rgb(208, 200, 184)');
+  const safe=page.locator('.v2-description div').filter({hasText:/^안전 확인$/});
+  assert.equal(await safe.evaluate(el=>getComputedStyle(el).position),'static');
+  assert.equal(await safe.evaluate(el=>getComputedStyle(el).backgroundImage),'none');
+  assert.equal(await safe.evaluate(el=>getComputedStyle(el).color),'rgb(255, 0, 0)');
+  assert.equal(await page.getByText('안전 링크',{exact:true}).getAttribute('href'),null);
+  assert.equal(await page.locator('.v2-description pre').count(),1);
+  assert.match(await page.locator('.v2-description pre').textContent(),/<div>코드 예제<\/div>/);
   for(const mode of ['modern','legacy','v2']) {
    await page.evaluate(mode=>{
     localStorage.setItem('inuchat.interface-design.v1',mode);
