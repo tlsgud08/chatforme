@@ -19,7 +19,6 @@
   & .category-tabs>button {display:flex;align-items:center;justify-content:center;gap:6px;flex:1 0 auto;border-radius:24px;height:37px;padding:0 5px;border:1px solid var(--v-edge);background:color-mix(in srgb,var(--v-ink) 5%,transparent);font-size:13px;white-space:nowrap;transition:color .18s,background-color .18s}
   & .category-tabs>button[aria-pressed=true] {background:transparent;color:var(--v-on);border-color:transparent}
   & .v2-lens {position:absolute;pointer-events:none;z-index:-1;border-radius:32px;background:var(--v-jewel);box-shadow:var(--v-edge-light),0 3px 14px rgb(var(--color-brand)/.2)}
-  & .v2-optics {position:absolute;pointer-events:none;width:0;height:0}
   & .catalog-heading {background:transparent;margin-bottom:14px}
   & .catalog-heading h1 {display:flex;align-items:center;gap:7px}
   & .catalog-heading h1 svg {color:var(--v-tint)}
@@ -90,7 +89,6 @@
   & .chat-composer[data-open] {grid-template-rows:var(--input-h,44px) 36px;border-radius:21px}
   & .chat-composer[data-open] textarea {grid-row:1;grid-column:1/-1;align-self:start;min-height:44px}
   & .chat-command-banner {position:relative;z-index:5;background:var(--v-soft);margin:0 14px 5px;border-radius:12px}
-  & [data-refracting] {backdrop-filter:blur(3px) saturate(1.45);-webkit-backdrop-filter:blur(3px) saturate(1.45);box-shadow:inset 0 1px 1px #ffffff85,inset 0 -1px 1px #fff4,inset 2px 0 4px #fff3,0 5px 19px #0003}
 }
 
 @container interface (max-width:580px) {

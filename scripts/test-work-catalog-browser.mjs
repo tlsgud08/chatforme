@@ -17,7 +17,7 @@ try {
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  await context.addInitScript(({user,v2})=>{
   if(v2){
-  localStorage.setItem('inuchat.interface-design.v1','v2');localStorage.setItem('inuchat.v2.liquid','true');}
+  localStorage.setItem('inuchat.interface-design.v1','v2');}
   localStorage.setItem('sb-catalog-check-auth-token',JSON.stringify({access_token:'fixture-access',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user}));
   localStorage.setItem('inuchat.exchange.usd-krw',JSON.stringify({rate:1400,fallback:false,updatedAt:Date.now()}));
  },{user,v2});
@@ -45,7 +45,6 @@ try {
  await menu.getByRole('menuitemradio',{name:'세션',exact:true}).click();
  await page.waitForURL('**/works?sort=sessions');assert.equal(await menu.count(),0);
  if(v2) {
-  await page.locator('.interface-mobile-tabs[data-refracting]').waitFor();
   await page.locator('.v2-rank').waitFor();
   await page.evaluate(()=>{
    const root=document.documentElement;
@@ -81,7 +80,7 @@ try {
  await page.screenshot({path:'/tmp/inuchat-work-stats.png'});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'mobile layout does not overflow');
  if(v2) {
-  await page.locator('.v2-actions[data-refracting]').waitFor();
+  await page.locator('.v2-actions').waitFor();
   await page.locator('.v2-description b').waitFor();
   assert.equal(await page.locator('.v2-description script').count(),0);
   for(const mode of ['modern','legacy','v2']) {
@@ -90,7 +89,7 @@ try {
     window.dispatchEvent(new Event('inuchat:interface-design-changed'));
    },mode);
    await page.locator(mode==='v2'?'.v2-actions':'.interface-frame[data-interface='+mode+']:not([data-v2])').waitFor();
-   if(mode!=='v2') assert.equal(await page.locator('[data-refracting],.v2-actions').count(),0);
+   if(mode!=='v2') assert.equal(await page.locator('.v2-actions').count(),0);
   }
  }
  assert.deepEqual(errors,[],'no runtime errors');

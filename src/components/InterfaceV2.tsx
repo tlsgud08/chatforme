@@ -39,37 +39,3 @@ export function SelectionLens({ current }: { current: string }) {
   }, [current]);
   return <span aria-hidden ref={ref} className="v2-lens" />;
 }
-
-// Keep the SVG filter on the scrolling surface and the controls sharp.
-export function LiquidSurface({ target }: {target:string}) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const host = ref.current!, bar = host.parentElement!;
-    const surface = bar.closest('.interface-frame')?.querySelector<HTMLElement>(target);
-    if (!surface) return;
-    const reduced = matchMedia('(prefers-reduced-transparency: reduce)');
-    let closed = false, timer = 0;
-    let lens: import('@liquidglassjs/core').GlassLens | undefined;
-    const release = () => { lens?.dispose(); lens = undefined; bar.removeAttribute('data-refracting'); };
-    const update = () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(async () => {
-        if (reduced.matches || !bar.offsetWidth || !surface.offsetHeight) { release(); return; }
-        try {
-          const { mountGlassLens } = await import('@liquidglassjs/core');
-          if (closed || reduced.matches || !bar.offsetWidth) return;
-          const b = bar.getBoundingClientRect(), s = surface.getBoundingClientRect();
-          lens ??= mountGlassLens({target:surface,host,lensW:b.width,lensH:b.height,radius:26,depth:10,profile:'circle',strength:14,blur:0,chroma:.2});
-          lens.setSize(b.width,b.height);
-          lens.setPos(b.left-s.left,b.top-s.top);
-          bar.setAttribute('data-refracting','');
-        } catch { release(); }
-      },100);
-    };
-    const observer = new ResizeObserver(update);
-    observer.observe(surface); observer.observe(bar);
-    reduced.addEventListener('change',update);
-    return () => {closed=true;clearTimeout(timer);observer.disconnect();reduced.removeEventListener('change',update);release();};
-  },[target]);
-  return <span aria-hidden ref={ref} className="v2-optics" />;
-}

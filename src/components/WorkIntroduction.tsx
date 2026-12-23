@@ -2,15 +2,12 @@ import Markdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import { createPortal } from 'react-dom';
-import { useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { loadLiquid, subscribeInterfaceDesign } from '@/lib/interfacePreference';
-import { LiquidSurface } from './InterfaceV2';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 
 export function WorkActions({children}:{children:ReactNode}) {
-  const liquid = useSyncExternalStore(subscribeInterfaceDesign,loadLiquid);
   const [host, setHost] = useState<Element | null>(null);
   useLayoutEffect(() => { setHost(document.querySelector('.interface-content')); }, []);
-  return host && createPortal(<div className="v2-actions">{liquid && <LiquidSurface target=".app-main"/>}{children}</div>,host);
+  return host && createPortal(<div className="v2-actions">{children}</div>,host);
 }
 
 export default function WorkIntroduction({text}:{text:string}) {

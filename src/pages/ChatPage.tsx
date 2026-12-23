@@ -1,6 +1,5 @@
-import {useV2, LiquidSurface} from "@/components/InterfaceV2";
+import {useV2} from "@/components/InterfaceV2";
 import {Play,ArrowUp,Square} from 'lucide-react';
-import {subscribeInterfaceDesign, loadLiquid} from '@/lib/interfacePreference';
 import { useRoomThemeCatalog } from '@/hooks/useRoomThemeCatalog';
 import { useSceneHistory } from '@/hooks/useSceneHistory';
 import { useSceneEdges } from '@/hooks/useSceneEdges';
@@ -242,7 +241,6 @@ function CacheDiagnosticPanel({ diagnostic }: { diagnostic: CacheDiagnostic }) {
 
 export default function ChatPage() {
   const v2 = useV2();
-  const liquid = useSyncExternalStore(subscribeInterfaceDesign,loadLiquid);
   const lastScroll = useRef(0);
   const [writing,setWriting] = useState(false);
   const { sessionId } = useParams();
@@ -1689,7 +1687,6 @@ export default function ChatPage() {
         <button onClick={() => setSelectedCommand(null)} aria-label="선택한 명령어 해제" className="text-slate-500">×</button>
       </div>}
       <div data-scene-surface={sceneEdges.bottom ? true : undefined} style={sceneStyle(sceneEdges.bottom)} data-open={v2 && (!!input || writing || !!selectedCommand) || undefined} className="chat-composer flex shrink-0 items-end gap-2 border-t border-surface2 p-2">
-        {v2 && liquid && <LiquidSurface target=".chat-scroll"/>}
         <button onClick={() => setCommandMenuOpen(true)} aria-label="명령어 메뉴 열기" className={`chat-command-button flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-semibold ${selectedCommand ? 'bg-brand text-white' : 'bg-surface text-slate-400'}`}>/</button>
         <textarea
           value={input}
