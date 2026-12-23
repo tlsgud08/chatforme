@@ -68,5 +68,22 @@ try {
   await click('레거시로 전환');
   await page.getByRole('button',{name:'프롬프트 블록으로 전환'}).waitFor();
   assert.equal(await page.evaluate(()=>window.work.prompt_parts.mode),'legacy');
-  console.log('Prompt parts UI passed');
+  await click('프롬프트 블록으로 전환');
+  const filter = name => page.getByRole('group',{name:'블록 유형 필터'}).getByRole('button',{name}).click();
+  const before = await page.evaluate(()=>window.work);
+  await filter('인물');
+  assert.equal(await page.locator('textarea').count(),0);
+  assert.deepEqual(await page.evaluate(()=>window.work),before);
+  await click('인물 블록 추가');
+  await page.getByLabel('블록 2 본문').fill('middle');
+  await filter('기타');
+  await page.getByLabel('블록 1 본문').fill('A');
+  await click('기타 블록 추가');
+  await page.getByLabel('블록 3 본문').fill('B');
+  await click('아래로 이동');
+  assert.equal(await text(),'B\n\nmiddle\n\nA');
+  await filter('전체');
+  assert.equal(await page.locator('textarea').count(),3);
+  assert.equal(await page.getByLabel('블록 2 본문').inputValue(),'middle');
+  console.log('Prompt blocks UI passed');
 } finally { await browser.close(); }
