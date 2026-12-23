@@ -1,3 +1,4 @@
+import { useV2 } from '@/components/InterfaceV2';
 import InterfaceIcon from './InterfaceIcon';
 import { SessionMenuPage } from './SessionMenuFrame';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -25,6 +26,7 @@ const emptyDraft: Draft = { name: '', description: '', prompt: '' };
 const tabLabels: Record<Tab, string> = { all: '전체', work: '작품', mine: '내 플러그인', hub: '플러그인 허브', favorites: '즐겨찾기' };
 
 export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], selecting = false, embedded = false, drawer = false, workId, allowWorkCreate = false }: Props) {
+  const v2 = useV2();
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [authors, setAuthors] = useState<Record<string, string>>({});
@@ -279,7 +281,7 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
             </article>;
             return <div key={plugin.id} className={`relative flex gap-3 border-b border-surface2/70 px-4 py-3 ${embedded ? 'flex-wrap' : ''}`}>
               <button disabled={selecting || activeIds.includes(plugin.id)} onClick={() => void chooseItem(plugin)} className="min-w-0 flex-1 text-left disabled:opacity-50">
-                <p className="truncate font-semibold text-white">{plugin.name} {activeIds.includes(plugin.id) && <span className="ml-1 text-[10px] text-emerald-400">활성화됨</span>} {mine && <span className="ml-1 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] text-amber-400">나</span>} {plugin.work_id && <span className="ml-1 rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">작품 전용</span>} {plugin.is_published && <span className="ml-1 rounded bg-blue-400/15 px-1.5 py-0.5 text-[10px] text-blue-400">허브</span>}</p>
+                <p className="truncate font-semibold text-white">{v2 && embedded && <span className="v2-plugin-icon"><InterfaceIcon name="plugin"/></span>}{plugin.name} {activeIds.includes(plugin.id) && <span className="ml-1 text-[10px] text-emerald-400">활성화됨</span>} {mine && <span className="ml-1 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] text-amber-400">나</span>} {plugin.work_id && <span className="ml-1 rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">작품 전용</span>} {plugin.is_published && <span className="ml-1 rounded bg-blue-400/15 px-1.5 py-0.5 text-[10px] text-blue-400">허브</span>}</p>
                 <p className="mt-1 truncate text-xs text-slate-400">{plugin.description || '설명 없음'}</p>
                 {workName && <p className="mt-1 text-[11px] text-slate-500">작품 · {workName}</p>}
                 {plugin.is_published && <p className="mt-1 text-[11px] text-slate-500">올린 사람 · {mine ? '나' : authors[plugin.owner_id] ?? '사용자'}</p>}

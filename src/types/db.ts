@@ -61,6 +61,7 @@ export interface Work {
   creator_id: string;
   title: string;
   description: string;
+  detailed_description?: string;
   thumbnail_url: string | null;
   default_theme_id?: string | null;
   default_theme_variant?: 'dark' | 'light' | null;

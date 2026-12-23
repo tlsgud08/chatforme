@@ -14,7 +14,10 @@ import { measureOperation } from '@/lib/operationTiming';
 import { showToast } from '@/lib/toast';
 import { useEffect, useRef, useState } from 'react';
 
+import {useV2, SelectionLens} from "@/components/InterfaceV2";
+import {BookOpen,SquareTerminal,Puzzle,Palette, ChartNoAxesColumnIncreasing, Sparkles} from 'lucide-react';
 export default function WorksPage() {
+  const v2 = useV2();
   const { user, isAdmin } = useAuth();
   const [params, setParams] = useSearchParams();
   const category = params.get('category');
@@ -87,7 +90,7 @@ export default function WorksPage() {
   return (
     <div className="catalog-page flex flex-col pb-4">
       <div className="catalog-heading sticky top-0 z-10 flex items-center border-b border-surface2 bg-bg px-4 py-3">
-        <h1 className="font-bold text-white">{labels[selected]}</h1>
+        <h1 className="font-bold text-white">{v2 && selected==='works' ? <>{sort==='latest'?<Sparkles size={17}/>:<ChartNoAxesColumnIncreasing size={17}/> }{{latest:'새로 올라온 작품',messages:'메시지 랭킹',sessions:'세션 랭킹',cost:'크레딧 랭킹'}[sort]}</>:labels[selected]}</h1>
         {selected === 'works' && <WorkSortDropdown value={sort} creditsEnabled={creditsEnabled}
           onChange={value => { setSavedSort(value); saveWorkSort(value); setParams(current => {
             const next = new URLSearchParams(current); if (value === 'latest') next.delete('sort'); else next.set('sort', value); return next;
@@ -95,11 +98,12 @@ export default function WorksPage() {
         />}
       </div>
       <nav aria-label="콘텐츠 종류" className="category-tabs flex gap-2 overflow-x-auto px-4 py-3">
+        {v2 && <SelectionLens current={selected}/>}
         {(['works', 'commands', 'plugins', 'themes'] as const).map((value) => <button key={value} type="button"
           aria-pressed={selected === value}
           onClick={() => setParams((current) => { const next = new URLSearchParams(current); next.set('category', value); return next; })}
           className={`rounded-full border px-5 py-2 text-sm font-semibold ${selected === value ? 'border-brand bg-brand text-white' : 'border-surface2 bg-surface text-slate-400'}`}>
-          {labels[value]}
+          {v2 && (()=>{const Icon={works:BookOpen,commands:SquareTerminal,plugins:Puzzle,themes:Palette}[value];return <Icon size={15}/>})()}{labels[value]}
         </button>)}
       </nav>
       {selected === 'commands' && <CommandMenu userId={user!.id} embedded />}
@@ -115,9 +119,11 @@ export default function WorksPage() {
         {sort !== 'latest' && rankingsError && <p className="px-4 py-2 text-xs text-slate-400">{rankings ? '이전 통계로 표시 중입니다.' : '정렬 통계를 불러오지 못해 최신순으로 표시 중입니다.'} <button type="button" disabled={rankingsFetching} onClick={() => void refetchRankings()} className="underline disabled:opacity-50">다시 불러오기</button></p>}
         {latest.length > 0 && !waitingForRankings && (
           <div className="works-grid grid grid-cols-3 gap-x-3 gap-y-5 p-4">
-            {ordered.map((work) => (
+            {ordered.map((work,index) => (
               <WorkPosterCard
                 key={work.id}
+                rank={v2 && sort!=='latest' && rankings ? index+1 : undefined}
+                metric={v2 && rankings?.[work.id] && sort!=='latest' ? (sort==='cost' ? '$'+(rankings[work.id].dollars??0).toFixed(2) : Intl.NumberFormat('en',{notation:'compact'}).format(rankings[work.id][sort])) : undefined}
                 work={{ ...work, creator_name: creators[work.creator_id] ?? '알 수 없음' }}
                 isFavorited={favoritedIds.includes(work.id)}
                 onFavoriteToggle={(workId, event) => { void event; void toggleFavorite(workId); }}

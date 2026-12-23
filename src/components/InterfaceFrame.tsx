@@ -11,6 +11,8 @@ import {
 } from '@/lib/interfacePreference';
 import InterfaceIcon, { type InterfaceIconName } from './InterfaceIcon';
 import './InterfaceFrame.css';
+import {useV2, SelectionLens, LiquidSurface} from './InterfaceV2';
+import {loadLiquid} from '@/lib/interfacePreference';
 
 const NAVIGATION: { to: string; label: string; icon: InterfaceIconName }[] = [
   { to: '/works', label: '작품', icon: 'works' },
@@ -22,6 +24,8 @@ const NAVIGATION: { to: string; label: string; icon: InterfaceIconName }[] = [
 type SidebarSession = { id: string; title: string; works: { title: string; thumbnail_url: string | null } | null };
 
 export default function InterfaceFrame({ children }: { children: ReactNode }) {
+  const v2 = useV2();
+  const glass = useSyncExternalStore(subscribeInterfaceDesign, loadLiquid);
   const design = useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceDesign, () => 'modern' as const);
   const appWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadAppWidthLimited, () => false);
   const chatWidthLimited = useSyncExternalStore(subscribeInterfaceWidth, loadChatWidthLimited, () => true);
@@ -77,7 +81,7 @@ export default function InterfaceFrame({ children }: { children: ReactNode }) {
 
   return (
     <div className="interface-viewport" data-interface={design} data-app-width-limited={design === 'modern' && appWidthLimited || undefined}>
-    <div className="interface-frame" data-interface={design} data-chat-width-limited={design === 'modern' && chatWidthLimited || undefined} data-focused-view={focusedView} data-login={!showNavigation || undefined} data-collapsed={collapsed || undefined}>
+    <div className="interface-frame" data-v2={v2 || undefined} data-liquid={v2 && glass || undefined} data-interface={design} data-chat-width-limited={design === 'modern' && chatWidthLimited || undefined} data-focused-view={focusedView} data-login={!showNavigation || undefined} data-collapsed={collapsed || undefined}>
       {showNavigation && <>
         <header className="interface-topbar modern-only">
           <Link to="/works" onClick={event => void guardedNavigate(event, '/works')} className="interface-brand" aria-label="Inuchat 홈으로 이동">
@@ -109,7 +113,7 @@ export default function InterfaceFrame({ children }: { children: ReactNode }) {
           </div>
           <div className="desktop-sidebar-footer"><span>Inuchat</span><button type="button" onClick={() => setCollapsed(value => !value)} aria-label={collapsed ? '메뉴 펼치기' : '메뉴 접기'} aria-expanded={!collapsed} className="interface-icon-button"><InterfaceIcon name={collapsed ? 'expand' : 'collapse'} /></button></div>
         </aside>
-        <nav className="interface-mobile-tabs modern-only" aria-label="모바일 주요 화면">{navigation('interface-mobile-link')}</nav>
+        <nav className="interface-mobile-tabs modern-only" aria-label="모바일 주요 화면">{v2 && <SelectionLens current={pathname} />}{v2 && glass && <LiquidSurface key={pathname} target=".app-main" />}{navigation('interface-mobile-link')}</nav>
       </>}
       <div className="interface-content">{children}</div>
     </div>

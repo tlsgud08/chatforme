@@ -18,6 +18,8 @@ function presentationUri(name) {
   return uri(js.replace(/from\s+(['"])([^'"]+)\1/g, (_, _quote, specifier) => `from ${JSON.stringify(import.meta.resolve(specifier))}`));
 }
 const imports = {
+  "@/components/InterfaceV2": uri("export const useV2=()=>false;"),
+  "@/lib/workRanking": uri("export const fetchWorkRankings=async()=>({});"),
   '@/components/InterfaceIcon': presentationUri('InterfaceIcon'),
   '@/components/ModernPageHeading': presentationUri('ModernPageHeading'),
   react: hooks,

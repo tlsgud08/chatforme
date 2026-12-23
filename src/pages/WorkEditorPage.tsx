@@ -1,3 +1,5 @@
+import {useV2} from "@/components/InterfaceV2";
+
 import { usePromptColors } from '@/lib/promptColors';
 import PromptPartsEditor from '@/components/PromptPartsEditor';
 import WorkThumbnail from '@/components/WorkThumbnail';
@@ -55,6 +57,7 @@ function saveErrorMessage(error: unknown) {
 }
 
 export default function WorkEditorPage() {
+  const v2 = useV2();
   const promptColors = usePromptColors();
   const { workId } = useParams();
   const navigate = useNavigate();
@@ -142,7 +145,7 @@ export default function WorkEditorPage() {
           );
           if (cancelled) return;
           if (restore) {
-            setWork({ ...draft.work, prompt_parts: draft.work.prompt_parts ?? serverWork.prompt_parts, visibility: visibilityAllowed ? draft.work.visibility : serverWork.visibility });
+            setWork({ ...draft.work, detailed_description: draft.work.detailed_description ?? serverWork.detailed_description, prompt_parts: draft.work.prompt_parts ?? serverWork.prompt_parts, visibility: visibilityAllowed ? draft.work.visibility : serverWork.visibility });
             setStartConfigs(draft.startConfigs);
             setKeywordBooks(draft.keywordBooks);
             setKwInputs(draft.kwInputs ?? {});
@@ -489,17 +492,21 @@ export default function WorkEditorPage() {
 
             <div>
               <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs text-slate-400">설명</label>
+                <label className="text-xs text-slate-400">{v2?'한 줄 소개':'설명'}</label>
                 <span className={`text-[11px] ${descOver ? 'text-red-400' : 'text-slate-500'}`}>{characterCount(work.description, 1000)}</span>
               </div>
               <textarea
                 value={work.description}
                 onChange={(e) => patch({ description: e.target.value })}
-                rows={5}
+                rows={v2 ? 2 : 5}
                 className={`w-full resize-none rounded-lg bg-surface px-4 py-3 text-sm outline-none ring-1 ${descOver ? 'ring-red-500 text-red-300' : 'ring-transparent'}`}
               />
             </div>
 
+            {v2 && <label className="block text-xs text-slate-400">상세 소개 · HTML 및 마크다운
+              <textarea rows={10} value={work.detailed_description ?? ''} onChange={e=>patch({detailed_description:e.target.value})}
+                className="mt-2 block w-full rounded-xl bg-surface p-3 text-sm text-white" />
+            </label>}
             {user && <WorkThemeSettings userId={user.id} workId={work.id} themeId={work.default_theme_id} variant={work.default_theme_variant} onChange={(id,variant)=>patch({default_theme_id:id,default_theme_variant:variant})}/>}
 
             <div>

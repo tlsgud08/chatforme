@@ -1170,13 +1170,15 @@ try {
         // The actual editor keeps changes made after a submitted snapshot.
         const editorContext = await browser.newContext({serviceWorkers:'block'});
         await setup(editorContext);
+        const editorV2 = process.argv.includes('--editor-v2');
+        if (editorV2) await editorContext.addInitScript(()=>localStorage.setItem('inuchat.interface-design.v1','v2'));
         let editorPermission = false;
         await editorContext.route('https://loading-check.test/rest/v1/rpc/can_edit_work', async route => {
             assert.equal(route.request().postDataJSON().target_work_id, workId);
             await route.fulfill({ json: editorPermission });
         });
         let releaseEditorSave, editorSaveBody;
-        await editorContext.route('https://loading-check.test/rest/v1/rpc/save_work_editor',async route=>{
+        await editorContext.route(editorV2 ? 'https://loading-check.test/rest/v1/rpc/save_work_editor_v2' : 'https://loading-check.test/rest/v1/rpc/save_work_editor_parts',async route=>{
             editorSaveBody=route.request().postDataJSON();
             await new Promise(resolve=>releaseEditorSave=resolve);
             await route.fulfill({status:200,contentType:'application/json',body:'true'});
@@ -1190,6 +1192,7 @@ try {
         const titleInput=editorPage.locator('.editor-basic input:not([type="file"])').first();
         await titleInput.waitFor();
         await titleInput.fill('Submitted title');
+        if (editorV2) await editorPage.getByLabel(/상세 소개/).fill('## 상세 설명');
         await editorPage.locator('.work-editor-header button').last().click();
         const editorDeadline=Date.now()+10000;
         while(!releaseEditorSave&&Date.now()<editorDeadline)await editorPage.waitForTimeout(10);
@@ -1198,6 +1201,7 @@ try {
         releaseEditorSave();
         await editorPage.waitForFunction(()=>!document.querySelector('.work-editor-header button:last-child').disabled);
         assert.equal(await titleInput.inputValue(),'Newer unsaved title');
+        if (editorV2) assert.equal(editorSaveBody.desired.detailed_description,'## 상세 설명');
         assert.equal(editorSaveBody.desired.work.title,'Submitted title');
         assert((await editorPage.locator('.work-editor-header button').last().textContent()).includes('저장'));
         assert((await editorPage.evaluate(id=>localStorage.getItem('inuchat:work-editor-draft:'+id),workId)).includes('Newer unsaved title'));

@@ -7,7 +7,7 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 const {
-  loadInterfaceDesign, saveInterfaceDesign, subscribeInterfaceDesign,
+  loadInterfaceMode, loadLiquid, saveLiquid, loadInterfaceDesign, saveInterfaceDesign, subscribeInterfaceDesign,
   loadAppWidthLimited, saveAppWidthLimited, loadChatWidthLimited, saveChatWidthLimited, subscribeInterfaceWidth,
 } = await import(
   'data:text/javascript;base64,' + Buffer.from(compiled).toString('base64')
@@ -23,6 +23,13 @@ globalThis.window = browser;
 
 try {
   assert.equal(loadInterfaceDesign(), 'modern');
+  assert.equal(loadInterfaceMode(), 'modern');
+  assert.equal(loadLiquid(), false);
+  saveInterfaceDesign('v2');
+  assert.equal(loadInterfaceMode(), 'v2');
+  assert.equal(loadInterfaceDesign(), 'modern');
+  saveLiquid(true);
+  assert.equal(loadLiquid(), true);
   let changes = 0;
   const unsubscribe = subscribeInterfaceDesign(() => changes++);
   assert.equal(saveInterfaceDesign('legacy'), true);
