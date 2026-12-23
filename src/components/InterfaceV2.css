@@ -166,6 +166,16 @@
   & .catalog-meta b,& .create-work-list p[data-scope] {background:var(--v-soft);font-size:11px;line-height:17px;padding:3px 7px;font-weight:500;border-radius:7px;white-space:nowrap}
   & :is(.catalog-meta,.create-work-list) [data-scope]:is([data-scope=hub],[data-scope=public]) {background:#14b8a625;color:color-mix(in srgb,#14b8a6 54%,var(--v-ink))}
   & :is(.catalog-meta,.create-work-list) [data-scope]:is([data-scope=work],[data-scope=unlisted]) {background:#8b5cf629;color:color-mix(in srgb,#8b5cf6 50%,var(--v-ink))}
+  & :is([data-catalog=command],[data-catalog=plugin]) {
+    & :is(.relative,.inu-list-item):has(.catalog-label) {padding:11px 2px}
+    & .relative:has(.catalog-label)>button.self-start {top:8px}
+    & .catalog-label strong {gap:7px;line-height:22px}
+    & .catalog-label strong>span:first-child {width:22px;height:22px;border-radius:7px}
+    & .catalog-label strong svg {width:14px;height:14px}
+    & .catalog-description {margin:4px 0;line-height:17px;-webkit-line-clamp:1}
+    & .catalog-meta {gap:6px;font-size:11px;line-height:19px}
+    & .catalog-meta b {font-size:10px;line-height:15px;padding:2px 6px}
+  }
   & .create-page>.modern-page-heading {padding:0 0 15px;border-bottom:1px solid var(--v-edge);margin-bottom:10px}
   & .create-page>.modern-page-heading h1 {font-size:20px;line-height:34px}
   & .create-page>.modern-page-heading p {margin-top:8px;font-size:12px}

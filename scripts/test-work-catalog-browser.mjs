@@ -103,6 +103,10 @@ try {
    const tabs=page.locator('[data-catalog] button[aria-pressed]').first();
    assert((await search.boundingBox()).y < (await tabs.boundingBox()).y);
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+   if(category!=="themes"){
+    const row=page.locator("[data-catalog] .relative:has(.catalog-label)").first();
+    assert((await row.boundingBox()).height<=91,category+" should retain compact row height");
+   }
    if(category==='themes'){
     await page.getByRole('button',{name:'미리 적용'}).click();
     await page.getByText('메시지 예시').first().waitFor({timeout:4000});
