@@ -2,7 +2,8 @@ import ChoiceDropdown from '@/components/ChoiceDropdown';
 import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import WorkUsageStats from '@/components/WorkUsageStats';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
@@ -16,6 +17,22 @@ import {useV2} from "@/components/InterfaceV2";
 import WorkIntroduction, {WorkActions} from '@/components/WorkIntroduction';
 import {fetchWorkCreators} from '@/lib/works';
 import {MessageCirclePlus,Users} from 'lucide-react';
+// Render a single blurred cover behind both the app header and the detail page.
+function WorkDetailArtwork({ src }: { src: string }) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    setFrame(anchor.current?.closest<HTMLElement>('.interface-frame') ?? null);
+  }, []);
+  return <>
+    <span hidden ref={anchor} />
+    {frame && createPortal(
+      <div className="v2-art" aria-hidden="true"><WorkThumbnail src={src} alt="" className="h-full w-full object-cover" /></div>,
+      frame,
+    )}
+  </>;
+}
+
 export default function WorkDetailPage() {
   const v2 = useV2();
   const { workId } = useParams();
@@ -223,7 +240,7 @@ export default function WorkDetailPage() {
   return (
     <div className="work-detail-page p-4">
       <button onClick={() => navigate(-1)} className="mb-3 text-sm text-slate-400"><InterfaceIcon name="back" /> 뒤로</button>
-      {v2 && work.thumbnail_url && <div className="v2-art"><WorkThumbnail src={work.thumbnail_url} alt="" className="h-full w-full object-cover"/></div>}
+      {v2 && work.thumbnail_url && <WorkDetailArtwork src={work.thumbnail_url} />}
       <div className="work-detail-grid">
       <div className="work-detail-cover mx-auto aspect-[2/3] w-full max-w-[240px] overflow-hidden rounded-xl bg-surface2">
         {work.thumbnail_url ? <WorkThumbnail src={work.thumbnail_url} alt="" className="h-full w-full object-cover" /> : <div className="poster-fallback modern-only" aria-hidden="true"><small>작품</small><strong>{work.title || '(제목 없음)'}</strong></div>}

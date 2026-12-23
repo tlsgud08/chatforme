@@ -7,7 +7,7 @@ process.env.VITE_SUPABASE_ANON_KEY='mock-anon-key';
 const v2=process.argv.includes('--v2');
 const userId='10000000-0000-0000-0000-000000000001',workId='20000000-0000-0000-0000-000000000001';
 const user={id:userId,email:'fixture@example.test',aud:'authenticated',role:'authenticated'};
-const work={id:workId,creator_id:userId,title:'빅토리아 3',description:'첫 번째 소개',detailed_description:'## 설명\n\n<b>정보</b><script>throw 1</script>',visibility:'public',thumbnail_url:null,created_at:'2026-01-01',updated_at:'2026-01-01'};
+const work={id:workId,creator_id:userId,title:'빅토리아 3',description:'첫 번째 소개',detailed_description:'## 설명\n\n<b>정보</b><script>throw 1</script>',visibility:'public',thumbnail_url:'/logo-128.png',created_at:'2026-01-01',updated_at:'2026-01-01'};
 const server=await createServer({server:{host:'127.0.0.1',port:0}});
 await server.listen();
 const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
@@ -85,6 +85,16 @@ try {
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'mobile layout does not overflow');
  if(v2) {
   await page.locator('.v2-actions').waitFor();
+  const art=page.locator('.interface-frame > .v2-art');
+  await art.locator('img').waitFor();
+  await page.waitForFunction(()=>document.querySelector('.v2-art img')?.naturalWidth>0);
+  const header=page.locator('.interface-topbar');
+  const artBox=await art.boundingBox(), headerBox=await header.boundingBox();
+  assert.equal(artBox.y,headerBox.y,'cover blur starts at top of header');
+  assert(artBox.y+artBox.height>headerBox.y+headerBox.height,'same blur continues behind detail');
+  assert.equal(await header.evaluate(el=>getComputedStyle(el).backgroundImage),'none');
+  assert.equal(await header.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+  assert.equal(await page.locator('.app-layout').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
   await page.locator('.v2-description b').waitFor();
   assert.equal(await page.locator('.v2-description script').count(),0);
   for(const mode of ['modern','legacy','v2']) {
@@ -93,10 +103,18 @@ try {
     window.dispatchEvent(new Event('inuchat:interface-design-changed'));
    },mode);
    await page.locator(mode==='v2'?'.v2-actions':'.interface-frame[data-interface='+mode+']:not([data-v2])').waitFor();
-   if(mode!=='v2') assert.equal(await page.locator('.v2-actions').count(),0);
+   if(mode!=='v2'){
+    assert.equal(await page.locator('.v2-actions').count(),0);
+    assert.equal(await art.count(),0);
+   }
   }
  }
  if(v2) {
+  await page.getByRole('link',{name:'Inuchat 홈으로 이동'}).click();
+  await page.waitForURL('**/works');
+  await page.locator('.work-poster-cover').first().waitFor();
+  assert.equal(await page.locator('.v2-art').count(),0);
+  assert.notEqual(await page.locator('.interface-topbar').evaluate(el=>getComputedStyle(el).backgroundImage),'none');
   for(const category of ['commands','plugins','themes']){
    await page.goto(origin+'/works?category='+category);
    await page.locator('[data-catalog]').getByText('목록 테스트',{exact:true}).first().waitFor({timeout:8000});
