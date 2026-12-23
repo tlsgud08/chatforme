@@ -3,11 +3,7 @@ import { showConfirmDialog } from '@/lib/dialog';
 import { joinParts, movePart, type PromptPart } from '@/lib/promptParts';
 import type { Work } from '@/types/db';
 
-const kinds = {
-  system: ['시스템', 'border-violet-400/70'],
-  world: ['세계관', 'border-sky-400/70'],
-  character: ['인물', 'border-emerald-400/70'],
-};
+import { kinds, defaultColors } from '@/lib/promptParts';
 const button = 'rounded-lg bg-surface px-3 py-2 text-sm hover:bg-slate-500/20 disabled:opacity-40';
 const area = 'w-full resize-y rounded-lg bg-surface px-4 py-3 text-sm leading-relaxed focus:ring-1 focus:ring-sky-400';
 function createPart(body = ''): PromptPart {
@@ -15,14 +11,17 @@ function createPart(body = ''): PromptPart {
 }
 
 interface Props {
+  colors?: typeof defaultColors;
   work: Work;
   patch: (change: Partial<Work>) => void;
   count: (value: string, max: number) => string;
 }
 
-export default function PromptPartsEditor({ work, patch, count }: Props) {
+export default function PromptPartsEditor({ work, patch, count, colors = defaultColors }: Props) {
   const [choosing, setChoosing] = useState(false);
-  const doc = work.prompt_parts;
+  const doc = work.prompt_parts ?? (work.start_with_parts ? {
+    mode: 'parts', parts: [{ id: 'initial', name: '', type: 'system' as const, body: work.main_prompt }],
+  } : null);
   const parts = doc?.parts ?? [];
   const text = work.main_prompt;
   // An older client may have edited the plain text independently.
@@ -77,11 +76,11 @@ export default function PromptPartsEditor({ work, patch, count }: Props) {
       placeholder="롤플레잉 설정, 세계관, 캐릭터 등을 작성하세요."
       onChange={e => patch({ main_prompt: e.target.value, prompt_parts: doc ? { mode: 'legacy', parts } : null })} />
     : <>
-      {parts.map((part, i) => <section key={part.id} className={`space-y-2 rounded-xl border p-3 ${kinds[part.type][1]}`}>
+      {parts.map((part, i) => <section key={part.id} className="space-y-2 rounded-xl border p-3" style={{ borderColor: colors[part.type] }}>
         <div className="flex flex-wrap items-center gap-2">
           <select className={button} aria-label={`파트 ${i+1} 유형`} value={part.type}
             onChange={e => edit(i, { type: e.target.value as PromptPart['type'] })}>
-            {Object.entries(kinds).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+            {Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
           <input className="min-w-0 flex-1 basis-32 rounded-lg bg-surface p-2 text-sm" value={part.name}
             aria-label={`파트 ${i+1} 이름`} placeholder={`파트 ${i+1}`} onChange={e => edit(i, { name: e.target.value })}/>

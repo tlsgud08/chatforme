@@ -1,7 +1,7 @@
 export interface PromptPart {
   id: string;
   name: string;
-  type: 'system' | 'world' | 'character';
+  type: 'system' | 'world' | 'character' | 'other';
   body: string;
 }
 export interface PromptDocument {
@@ -19,3 +19,6 @@ export function movePart(parts: PromptPart[], index: number, delta: number) {
   next.splice(index + delta, 0, part);
   return next;
 }
+
+export const kinds = { system:'시스템', world:'세계관', character:'인물', other:'기타' };
+export const defaultColors = { system:'#a78bfa', world:'#38bdf8', character:'#34d399', other:'#fbbf24' };

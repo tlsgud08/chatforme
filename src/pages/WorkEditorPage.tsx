@@ -1,3 +1,4 @@
+import { usePromptColors } from '@/lib/promptColors';
 import PromptPartsEditor from '@/components/PromptPartsEditor';
 import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
@@ -54,6 +55,7 @@ function saveErrorMessage(error: unknown) {
 }
 
 export default function WorkEditorPage() {
+  const promptColors = usePromptColors();
   const { workId } = useParams();
   const navigate = useNavigate();
   const { user, isAdmin, canManageSettings } = useAuth();
@@ -530,7 +532,7 @@ export default function WorkEditorPage() {
 
         {/* 메인 프롬프트 탭 */}
         {tab === 'prompt' && (
-          <PromptPartsEditor work={work} patch={patch} count={characterCount} />
+          <PromptPartsEditor colors={promptColors.data} work={work} patch={patch} count={characterCount} />
         )}
 
         {tab === 'multichat' && (
