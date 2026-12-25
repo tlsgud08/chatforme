@@ -8,8 +8,10 @@
   --v-edge:color-mix(in srgb,var(--v-ink) 14%,transparent);
   --v-tint:color-mix(in srgb,var(--v-brand) 58%,var(--v-ink));
   --v-jewel:linear-gradient(165deg,color-mix(in srgb,var(--v-brand) 82%,white),var(--v-brand) 55%,color-mix(in srgb,var(--v-brand) 90%,black));
-  --v-glass:linear-gradient(142deg,#ffffff14,transparent 40%,#ffffff08),color-mix(in srgb,var(--v-bg) 74%,transparent);
+  --v-glass:linear-gradient(142deg,#ffffff18,transparent 42%,#ffffff0a),color-mix(in srgb,color-mix(in srgb,var(--v-ink) 5%,var(--v-bg)) 72%,transparent);
+  --v-glass-edge:color-mix(in srgb,var(--v-ink) 10%,transparent);
   --v-edge-light:inset 0 1px #fff3,inset 1px 0 #ffffff10,inset -1px 0 #ffffff0c;
+  --v-glass-shadow:inset 0 1px #ffffff38,inset 0 -1px #00000018,inset 1px 0 #ffffff14,inset -1px 0 #ffffff10,0 1px 3px #04081724,0 6px 20px #04081730;
   --v-safe:max(12px,env(safe-area-inset-bottom));
   position:relative;
   & .interface-content { position:relative }
@@ -64,7 +66,7 @@
   & .v2-description blockquote {padding:8px 12px;border-left:3px solid var(--v-brand);background:var(--v-soft)}
   & .v2-description a {color:var(--v-tint);text-decoration:underline}
   & .v2-description :is(ul,ol) {list-style:revert;padding-left:22px}
-  & :is(.v2-actions,.interface-mobile-tabs,.chat-composer) {isolation:isolate;border:1px solid var(--v-edge);border-radius:34px;background:var(--v-glass);box-shadow:var(--v-edge-light),0 6px 20px #04081730;backdrop-filter:blur(14px) saturate(1.35);-webkit-backdrop-filter:blur(14px) saturate(1.35)}
+  & :is(.v2-actions,.interface-mobile-tabs,.chat-composer) {isolation:isolate;border:1px solid var(--v-glass-edge);border-radius:34px;background:var(--v-glass);box-shadow:var(--v-glass-shadow);backdrop-filter:blur(14px) saturate(1.35);-webkit-backdrop-filter:blur(14px) saturate(1.35)}
   & .v2-actions {position:absolute;inset:auto 12px var(--v-safe);max-width:660px;margin:auto;padding:6px;z-index:12}
   & .v2-actions button {border-radius:28px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;white-space:nowrap}
   & .v2-actions button:first-child,& .chat-send-button.bg-brand {background:var(--v-jewel);color:var(--v-on);box-shadow:var(--v-edge-light)}
@@ -73,7 +75,8 @@
   & .chat-page.v2-reading .chat-header:not(:focus-within) {transform:translateY(-100%);opacity:0;pointer-events:none}
   & .app-main:has(.fixed.inset-0) {filter:none!important}
   &:has(.app-main .fixed.inset-0) :is(.interface-mobile-tabs,.v2-actions) {display:none!important}
-  & .chat-composer {border-color:transparent;outline:none;box-shadow:0 6px 20px #04081730}
+  & .chat-composer {outline:none}
+  & .chat-composer[data-scene-surface] {background:linear-gradient(142deg,#ffffff18,transparent 42%,#ffffff0a),color-mix(in srgb,color-mix(in srgb,var(--page-text) 5%,rgb(var(--color-bg))) 72%,transparent);border-color:color-mix(in srgb,var(--page-text) 10%,transparent)}
   & .chat-composer textarea {outline:none!important;box-shadow:none!important}
   & .chat-header+.chat-scroll-container {margin-top:-49px}
   & .chat-scroll-container {margin-bottom:-36px}

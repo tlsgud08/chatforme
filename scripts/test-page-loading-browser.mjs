@@ -610,38 +610,42 @@ async function verifyComposerOutline() {
         await page.goto(origin+'/chat/'+sessionId);
         const composer=page.locator('.chat-composer'), input=page.getByRole('textbox',{name:'메시지 입력',exact:true});
         await input.waitFor();
-        const assertBorderless=async()=>{
-            await page.waitForFunction(()=>{
+        const readGlass=async()=>composer.evaluate(el=>{
+            const css=getComputedStyle(el);
+            const field=getComputedStyle(el.querySelector('textarea'));
+            return {border:css.borderTopColor,borders:['Top','Right','Bottom','Left'].map(side=>css['border'+side+'Color']),outline:css.outlineStyle,shadow:css.boxShadow,fieldOutline:field.outlineStyle,fieldShadow:field.boxShadow};
+        });
+        const assertGlass=async(expectedBorder)=>{
+            await page.waitForFunction(expected=>{
                 const element=document.querySelector('.chat-composer');
                 if(!element)return false;
                 const css=getComputedStyle(element);
                 const field=getComputedStyle(element.querySelector('textarea'));
-                return ['Top','Right','Bottom','Left'].every(side=>css['border'+side+'Color']==='rgba(0, 0, 0, 0)') &&
-                    css.outlineStyle==='none' && !css.boxShadow.includes('inset') &&
+                const sides=['Top','Right','Bottom','Left'].map(side=>css['border'+side+'Color']);
+                return sides.every(color=>color!=='rgba(0, 0, 0, 0)'&&color===sides[0]) &&
+                    (!expected||sides[0]===expected) &&
+                    css.outlineStyle==='none' && css.boxShadow.includes('inset') &&
                     field.outlineStyle==='none' && field.boxShadow==='none';
-            },null,{timeout:5000}).catch(async error=>{
-                const styles=await composer.evaluate(el=>[el,el.querySelector('textarea')].map(node=>{
-                    const css=getComputedStyle(node);
-                    return {border:css.borderColor,outline:css.outline,shadow:css.boxShadow};
-                }));
-                throw new Error(JSON.stringify(styles),{cause:error});
+            },expectedBorder??null,{timeout:5000}).catch(async error=>{
+                throw new Error(JSON.stringify(await readGlass()),{cause:error});
             });
         };
-        await assertBorderless();
+        await assertGlass();
+        const restingBorder=(await readGlass()).border;
         await input.focus();
         await composer.locator('textarea:focus').waitFor();
-        await assertBorderless();
+        await assertGlass(restingBorder);
         await input.fill('Composer regression');
-        await assertBorderless();
+        await assertGlass(restingBorder);
         await input.blur();
-        await assertBorderless();
+        await assertGlass(restingBorder);
         await page.evaluate(()=>{
             localStorage.setItem('inuchat.interface-design.v1','modern');
             window.dispatchEvent(new Event('inuchat:interface-design-changed'));
         });
         await page.locator('.interface-frame[data-interface=modern]:not([data-v2])').waitFor();
         assert.notEqual(await composer.evaluate(el=>getComputedStyle(el).borderTopColor),'rgba(0, 0, 0, 0)');
-        console.log(JSON.stringify({v2ComposerOutlineRemoved:true,modernComposerBorderPreserved:true}));
+        console.log(JSON.stringify({v2ComposerGlassUnified:true,v2ComposerFocusRingDisabled:true,modernComposerBorderPreserved:true}));
     } finally { await context.close(); }
 }
 
