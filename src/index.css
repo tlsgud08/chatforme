@@ -81,6 +81,7 @@ button {
   cursor: pointer;
 }
 button:hover:not(:disabled), a:hover { filter: brightness(1.08); }
+:root[data-theme='light'] button:hover:not(:disabled), :root[data-theme='light'] a:hover { filter: brightness(.95); }
 button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid rgb(var(--color-brand)); outline-offset: 2px; }
 button:disabled { cursor: not-allowed; }
 button:active {
@@ -119,6 +120,7 @@ button:active {
 }
 @media (prefers-reduced-motion: reduce) {
   :root.theme-transition, :root.theme-transition * { transition: none; }
+  button:active { transform: none; }
 }
 
 .chat-muted-text { font-style: normal; opacity: .65; }
