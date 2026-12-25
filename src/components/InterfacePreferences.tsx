@@ -20,10 +20,9 @@ export default function InterfacePreferences() {
       <p className="mb-3 mt-1 text-xs text-slate-500">
         이 기기에서 사용할 화면 구성을 선택하세요. 색상 테마와 작품의 테마 전환 설정은 그대로 유지됩니다.
       </p>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-label="화면 디자인">
-        {([{ value: 'modern', label: '개선형', description: '화면 너비에 맞춘 배치' },
-          { value: 'v2', label: '개선형 v2', description: '반투명 메뉴와 부드러운 전환' },
-          { value: 'legacy', label: '레거시', description: '기존 480px 화면과 하단 탭' }] as const).map(option => (
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="화면 디자인">
+        {([{ value: 'modern', label: '플랫', description: '선명한 화면과 차분한 배치' },
+          { value: 'v2', label: '리퀴드', description: '투명한 유리 메뉴와 부드러운 전환' }] as const).map(option => (
           <button
             key={option.value}
             type="button"
@@ -62,8 +61,7 @@ export default function InterfacePreferences() {
           ))}
         </div>
       </fieldset>
-      {design !== 'legacy' && (
-        <fieldset className="mt-4 space-y-2">
+      <fieldset className="mt-4 space-y-2">
           <legend className="mb-2 text-sm font-semibold text-white">화면 너비</legend>
           <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-surface px-3 py-3">
             <input
@@ -91,8 +89,7 @@ export default function InterfacePreferences() {
               <span id="interface-chat-width-description" className="mt-1 block text-xs text-slate-400">헤더와 입력창 너비는 유지하고 메시지 영역만 가운데 모아 표시합니다.</span>
             </span>
           </label>
-        </fieldset>
-      )}
+      </fieldset>
       {error && <p role="alert" className="mt-2 text-xs text-red-400">{error}</p>}
     </section>
   );
