@@ -6,7 +6,7 @@ export function useV2() {
   return useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceMode) === 'v2';
 }
 
-// Measure the actual tab widths so the moving highlight also fits translated labels.
+// Measure the actual tab widths so the moving optical lens fits translated labels with poised motion.
 export function SelectionLens({ current }: { current: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -28,18 +28,17 @@ export function SelectionLens({ current }: { current: string }) {
       if (!before.width || (!dx && !dy) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       if (!dx && dy) {
         lens.animate([
-          {transform:'translateY('+dy+'px)'},
-          {transform:'translateY('+dy*.5+'px) scale(.97,1.15)',offset:.42},
-          {transform:'translateY(0)'}
-        ], {duration:365,easing:'cubic-bezier(.25,.65,.33,1)'});
+          { transform: 'translateY(' + dy + 'px)' },
+          { transform: 'translateY(' + dy * 0.45 + 'px) scale(.99,1.04)', offset: 0.48 },
+          { transform: 'translateY(0) scale(1)' },
+        ], { duration: 280, easing: 'cubic-bezier(.22,1,.36,1)' });
         return;
       }
       lens.animate([
-        {transform:'translateX('+dx+'px) scaleX('+before.width/tab.offsetWidth+')'},
-        {transform:'translateX('+dx*.5+'px) scale(1.2,.94)', offset:.42},
-        {transform:'translateX('+(-Math.sign(dx)*2)+'px) scale(.98,1.02)', offset:.85},
-        {transform:'translateX(0) scale(1)'}
-      ], {duration:365,easing:'cubic-bezier(.25,.65,.33,1)'});
+        { transform: 'translateX(' + dx + 'px) scaleX(' + before.width / tab.offsetWidth + ')' },
+        { transform: 'translateX(' + dx * 0.45 + 'px) scale(1.05,.98)', offset: 0.48 },
+        { transform: 'translateX(0) scale(1)' },
+      ], { duration: 280, easing: 'cubic-bezier(.22,1,.36,1)' });
     };
     update();
     const observer = new ResizeObserver(update);

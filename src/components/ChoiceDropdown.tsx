@@ -31,10 +31,10 @@ export default function ChoiceDropdown<T extends string>({
       onClick={() => setOpen(current => !current)} onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true); }
         if (event.key === 'Escape') close();
-      }} className={`inline-flex max-w-full break-all items-center gap-1 ${triggerClass}`}>
-      {available.find(choice => choice.value === value)?.label}<InterfaceIcon name="down" />
+      }} className={`inline-flex max-w-full items-center gap-1.5 whitespace-nowrap ${triggerClass}`}>
+      <span className="truncate">{available.find(choice => choice.value === value)?.label}</span><InterfaceIcon name="down" />
     </button>
-    {open && <div role="menu" aria-label={label + " 기준"} className={`absolute ${start ? "left-0" : "right-0"} top-full z-30 mt-1 w-36 max-h-60 overflow-y-auto break-all rounded-lg border border-surface2 bg-surface shadow-xl`}
+    {open && <div role="menu" aria-label={label + " 기준"} className={`choice-dropdown-menu absolute ${start ? "left-0" : "right-0"} top-full z-30 mt-1.5 min-w-[9.5rem] max-w-[16rem] max-h-60 overflow-y-auto rounded-xl border border-surface2 bg-surface p-1 shadow-xl`}
       onKeyDown={event => {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
         const index = options.current.findIndex(option => option === document.activeElement);
@@ -44,8 +44,8 @@ export default function ChoiceDropdown<T extends string>({
       {available.map((choice, index) => <button key={choice.value} ref={element => { options.current[index] = element; }}
         type="button" role="menuitemradio" aria-checked={value === choice.value}
         onClick={() => { onChange(choice.value); close(); }}
-        className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-xs focus:bg-surface2 focus:outline-none ${value === choice.value ? 'text-brand' : 'text-slate-400'}`}>
-        {choice.label}{value === choice.value && <InterfaceIcon name="check" />}
+        className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs [word-break:keep-all] hover:bg-surface2/70 focus:bg-surface2 focus:outline-none ${value === choice.value ? 'font-semibold text-brand' : 'text-slate-300'}`}>
+        <span className="truncate">{choice.label}</span>{value === choice.value && <InterfaceIcon name="check" />}
       </button>)}
     </div>}
   </div>;

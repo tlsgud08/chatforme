@@ -73,8 +73,8 @@ export default function FavoritesPage() {
         <ul className="divide-y divide-surface2">
           {favs.map((f) => (
             <li key={f.work_id} className="flex items-center">
-              {f.works ? <Link to={`/works/${f.work_id}`} className="flex min-w-0 flex-1 gap-3 p-4 active:bg-surface">
-                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-surface2">
+              {f.works ? <Link to={`/works/${f.work_id}`} className="flex min-w-0 flex-1 items-center gap-3.5 p-4 active:bg-surface">
+                <div className="aspect-[2/3] w-11 shrink-0 overflow-hidden rounded-lg bg-surface2">
                   {f.works.thumbnail_url && (
                     <WorkThumbnail src={f.works.thumbnail_url} alt="" className="h-full w-full object-cover" />
                   )}

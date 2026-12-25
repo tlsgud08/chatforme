@@ -12,6 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import MessageContent from '@/components/MessageContent';
 import { useRoomChatWrap } from '@/lib/chatWrapPreference';
+import { useChatUserMessageStyle } from '@/lib/chatUserMessageStyle';
 import Spoiler from '@/components/Spoiler';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
@@ -307,6 +308,7 @@ export default function ChatPage() {
   const [showCostKrw, setShowCostKrw] = useState(() => localStorage.getItem('inuchat.showCostKrw') === '1');
   const [showCacheTokens, setShowCacheTokens] = useState(() => localStorage.getItem('inuchat.showCacheTokens') === '1');
   const { readable: readableWrap } = useRoomChatWrap(user?.id, sessionId);
+  const userMessageStyle = useChatUserMessageStyle();
   const [showImages, setShowImages] = useState(() => localStorage.getItem('inuchat.showImages') !== '0');
   const [showOffMode, setShowOffMode] = useState(() => {
     try { return localStorage.getItem('inuchat.showOffMode') === '1'; }
@@ -1586,7 +1588,7 @@ export default function ChatPage() {
         {visibleMessages.length === 0 && (
           <p className="mt-8 text-center text-sm text-slate-500">메시지를 입력해 시작하세요.</p>
         )}
-        <div className="chat-message-list flex w-full flex-col gap-3" data-readable-wrap={readableWrap || undefined}>
+        <div className="chat-message-list flex w-full flex-col gap-3" data-readable-wrap={readableWrap || undefined} data-user-bubble={userMessageStyle}>
           {hasOlderDisplayMessages && (
             <div ref={olderMessagesSentinelRef} className="py-1 text-center text-xs text-slate-500" aria-live="polite">
               <button type="button" onClick={revealOlderMessages} disabled={loadingOlderMessages} className="disabled:opacity-60">
@@ -1620,13 +1622,17 @@ export default function ChatPage() {
                 </div>
               ) : (
                 <>
-                  <div className={`chat-message-body w-full min-w-0 overflow-hidden break-words [overflow-wrap:anywhere] px-4 py-2.5 text-sm leading-relaxed ${m.role === 'user' || m.is_hidden ? 'rounded-2xl' : ''} ${
+                  <div
+                    data-user-message={!m.is_hidden && m.role === 'user' && !m.command_name ? 'true' : undefined}
+                    className={`chat-message-body w-full min-w-0 overflow-hidden break-words [overflow-wrap:anywhere] px-4 py-2.5 text-sm leading-relaxed ${m.role === 'user' || m.is_hidden ? 'rounded-2xl' : ''} ${
                     m.is_hidden
                       ? 'border border-amber-500/40 bg-surface text-amber-200'
                       : m.role === 'user' && m.command_name
                         ? 'border-l-4 border-brand bg-brand/15 text-slate-100 ring-1 ring-inset ring-brand/25'
                       : m.role === 'user'
-                        ? 'bg-brand text-white'
+                        ? userMessageStyle === 'refined'
+                          ? 'text-slate-100'
+                          : 'bg-brand text-white'
                         : m.generation_status === 'interrupted' && !m.content
                           ? 'text-slate-500'
                           : 'text-slate-100'

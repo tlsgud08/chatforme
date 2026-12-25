@@ -5,22 +5,26 @@
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-brand: 99 102 241;
-  --color-bg: 15 23 42;
-  --color-surface: 30 41 59;
-  --color-surface2: 51 65 85;
-  --page-bg: #020617;
-  --page-text: #e2e8f0;
+  /* Warm Obsidian — literary dark canvas replacing default Tailwind slate/indigo */
+  --color-brand: 112 124 238;
+  --color-bg: 17 17 19;
+  --color-surface: 26 26 30;
+  --color-surface2: 40 40 46;
+  --page-bg: #0c0c0e;
+  --page-text: #eceae4;
+  --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', sans-serif;
+  --font-serif: 'Gowun Batang', 'Noto Serif KR', Georgia, serif;
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --color-brand: 99 102 241;
-  --color-bg: 248 250 252;
-  --color-surface: 241 245 249;
-  --color-surface2: 203 213 225;
-  --page-bg: #e2e8f0;
-  --page-text: #0f172a;
+  /* Archival Paper — warm ink-on-paper reading canvas */
+  --color-brand: 74 87 214;
+  --color-bg: 250 249 246;
+  --color-surface: 242 240 235;
+  --color-surface2: 226 222 214;
+  --page-bg: #eeece6;
+  --page-text: #181715;
 }
 
 html,
@@ -33,14 +37,48 @@ body {
   margin: 0;
   background: var(--page-bg);
   color: var(--page-text);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Apple SD Gothic Neo',
-    'Noto Sans KR', sans-serif;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Built-in warm obsidian text tones */
+:root:not([data-theme]) .text-white,
+:root[data-theme='dark'] .text-white {
+  color: #f3f1eb;
+}
+:root:not([data-theme]) [class*='bg-brand'].text-white,
+:root:not([data-theme]) [class*='bg-red-'].text-white,
+:root[data-theme='dark'] [class*='bg-brand'].text-white,
+:root[data-theme='dark'] [class*='bg-red-'].text-white {
+  color: #ffffff;
+}
+:root:not([data-theme]) .text-slate-100,
+:root:not([data-theme]) .text-slate-200,
+:root[data-theme='dark'] .text-slate-100,
+:root[data-theme='dark'] .text-slate-200 {
+  color: #eceae4;
+}
+:root:not([data-theme]) .text-slate-300,
+:root[data-theme='dark'] .text-slate-300 {
+  color: #d6d3cb;
+}
+:root:not([data-theme]) .text-slate-400,
+:root[data-theme='dark'] .text-slate-400 {
+  color: #9e9b93;
+}
+:root:not([data-theme]) .text-slate-500,
+:root:not([data-theme]) .text-slate-600,
+:root[data-theme='dark'] .text-slate-500,
+:root[data-theme='dark'] .text-slate-600 {
+  color: #74716a;
 }
 
 /* 기존 다크 테마용 글자 유틸리티를 라이트 테마에서도 읽기 쉽게 조정합니다. */
 :root[data-theme='light'] .text-white {
-  color: #0f172a;
+  color: #181715;
 }
 :root[data-theme='light'] [class*='bg-brand'].text-white,
 :root[data-theme='light'] [class*='bg-red-'].text-white,
@@ -51,14 +89,14 @@ body {
 :root[data-theme='light'] .text-slate-100,
 :root[data-theme='light'] .text-slate-200,
 :root[data-theme='light'] .text-slate-300 {
-  color: #1e293b;
+  color: #292622;
 }
 :root[data-theme='light'] .text-slate-400 {
-  color: #475569;
+  color: #5c574f;
 }
 :root[data-theme='light'] .text-slate-500,
 :root[data-theme='light'] .text-slate-600 {
-  color: #64748b;
+  color: #78726a;
 }
 
 * {
@@ -75,26 +113,66 @@ input[type='range'] {
   accent-color: rgb(var(--color-brand));
 }
 
-/* 모든 버튼 누르기 효과 */
+/* 절제된 인터랙션: 전역 스케일 축소/밝기 과다 필터를 제거하고 차분한 반응으로 통일 */
+button,
+a {
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, opacity 0.14s ease, box-shadow 0.18s ease, transform 0.14s ease;
+}
 button {
-  transition: transform 0.1s ease, opacity 0.1s ease, background-color 0.15s ease, color 0.15s ease;
   cursor: pointer;
 }
-button:hover:not(:disabled), a:hover { filter: brightness(1.08); }
-button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid rgb(var(--color-brand)); outline-offset: 2px; }
-button:disabled { cursor: not-allowed; }
-button:active {
-  transform: scale(0.93);
-  opacity: 0.75;
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid rgb(var(--color-brand));
+  outline-offset: 2px;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+button:active:not(:disabled) {
+  opacity: 0.86;
+}
+button.bg-brand:hover:not(:disabled),
+a.bg-brand:hover {
+  filter: brightness(1.05);
+}
+:root[data-theme='light'] button.bg-brand:hover:not(:disabled),
+:root[data-theme='light'] a.bg-brand:hover {
+  filter: brightness(0.94);
+}
+button.bg-brand:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 /* 토스트 애니메이션 */
 @keyframes toast-in {
-  from { opacity: 0; transform: translateY(-10px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 .toast-enter {
-  animation: toast-in 0.2s ease-out;
+  animation: toast-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 공통 다이얼로그 (Flat 기본, v2에서는 프로스트드 글래스로 오버라이드) */
+.app-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgb(6 6 8 / 0.62);
+  backdrop-filter: blur(4px);
+}
+.app-dialog {
+  width: 100%;
+  max-width: 380px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--page-text) 12%, rgb(var(--color-bg)));
+  background: rgb(var(--color-bg));
+  color: var(--page-text);
+  padding: 22px;
+  box-shadow: 0 20px 48px rgb(0 0 0 / 0.28);
 }
 
 /* Custom palette is isolated: built-in dark/light rules above remain unchanged. */
@@ -119,6 +197,7 @@ button:active {
 }
 @media (prefers-reduced-motion: reduce) {
   :root.theme-transition, :root.theme-transition * { transition: none; }
+  button:active:not(:disabled) { transform: none; }
 }
 
 .chat-muted-text { font-style: normal; opacity: .65; }
@@ -128,11 +207,15 @@ button:active {
 }
 :root[data-theme='custom'] .chat-image-link { opacity: var(--secondary-extra-opacity); }
 
-/* User messages sit on the accent surface, independently of main secondary text settings. */
+/* User messages sit on the accent surface in classic mode, or page ink in refined mode. */
 .chat-user-muted-text {
   font-style: normal;
   color: var(--custom-accent-text, #fff);
   opacity: .65;
+}
+.chat-message-list[data-user-bubble='refined'] .chat-message-body[data-user-message] .chat-user-muted-text {
+  color: var(--chat-secondary-color, var(--page-text));
+  opacity: var(--chat-secondary-opacity, .65);
 }
 
 /* Account-selected weights apply to message text and fenced status content. */
