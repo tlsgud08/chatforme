@@ -228,7 +228,6 @@ export default function MyPage() {
             className="mt-2 w-full resize-none rounded-lg bg-surface2 px-3 py-2 text-sm text-slate-300 outline-none"
           />
           <p className="mt-1 text-xs text-slate-500">{user?.email}</p>
-          <button type="button" className="profile-legacy-public" onClick={() => user && navigate(`/users/${user.id}`)}>공개 프로필 보기</button>
         </div>
       </section>
 

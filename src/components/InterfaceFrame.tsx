@@ -42,9 +42,9 @@ export default function InterfaceFrame({ children }: { children: ReactNode }) {
   // Work details share one structure, while Flat mode opts out of glass styling.
   // Keep the saved mode untouched so all other routes restore it automatically.
   const unifiedWorkDetail = !!matchPath('/works/:workId', pathname);
-  const design = unifiedWorkDetail ? 'modern' : preferredDesign;
+  const design = preferredDesign;
   const v2 = unifiedWorkDetail || preferredV2;
-  const detailFlat = unifiedWorkDetail && preferredDesign === 'modern' && !preferredV2;
+  const detailFlat = unifiedWorkDetail && !preferredV2;
   const navigate = useNavigate();
   const focusedView = /^\/(chat|multichat)\/(?!new(?:\/|$))/.test(pathname) ? 'chat'
     : /^\/create\/[^/]+/.test(pathname) ? 'editor' : undefined;

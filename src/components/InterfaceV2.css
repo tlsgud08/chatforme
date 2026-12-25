@@ -270,23 +270,16 @@
   & .v2-actions button:first-child,
   & .chat-send-button.bg-brand { background: var(--v-jewel); color: var(--v-on); box-shadow: var(--v-edge-light); }
 
-  /* Chat — Refractive Cinema Reading Stage */
+  /* Chat — Refractive Cinema Reading Stage (previous v2 chat-header restored) */
   & .chat-page { position: relative; isolation: isolate; }
   & .chat-header {
-    min-height: 50px;
+    min-height: 49px;
     flex-shrink: 0;
     z-index: 10;
     position: relative;
-    border-bottom-color: var(--v-glass-edge);
-    background-color: color-mix(in srgb, color-mix(in srgb, var(--v-ink) 4%, var(--v-bg)) 54%, transparent);
-    background-image: var(--v-glass-sheen);
-    backdrop-filter: blur(10px) saturate(1.75);
-    -webkit-backdrop-filter: blur(10px) saturate(1.75);
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
-  }
-  & .chat-header[data-scene-surface] {
-    border-bottom-color: color-mix(in srgb, var(--page-text) 13%, transparent);
-    background-color: color-mix(in srgb, color-mix(in srgb, var(--page-text) 4%, rgb(var(--color-bg))) 54%, transparent);
+    background: color-mix(in srgb, var(--v-bg) 78%, transparent);
+    backdrop-filter: blur(10px);
+    transition: transform 0.24s, opacity 0.21s;
   }
   & .chat-turn-divider {
     height: 1px;
@@ -310,7 +303,7 @@
     background: linear-gradient(155deg, rgb(255 255 255 / 0.44) 0%, rgb(255 255 255 / 0.14) 30%, color-mix(in srgb, var(--page-text) 8%, transparent) 58%, rgb(255 255 255 / 0.2) 100%);
   }
   & .chat-composer textarea { outline: none !important; box-shadow: none !important; }
-  & .chat-header + .chat-scroll-container { margin-top: -50px; }
+  & .chat-header + .chat-scroll-container { margin-top: -49px; }
   & .chat-scroll-container { margin-bottom: -54px; }
   & .chat-scroll-container:has(+ .chat-command-banner) { margin-bottom: 0; }
   & .chat-scroll { padding-top: 70px; padding-bottom: 80px; }
@@ -573,7 +566,7 @@
     background: linear-gradient(180deg, color-mix(in srgb, var(--chat-top-bg) 88%, var(--chat-top-accent)), color-mix(in srgb, var(--chat-bottom-bg) 88%, var(--chat-bottom-accent)));
   }
   & .chat-header {
-    background: var(--v-glass-sheen), linear-gradient(90deg, color-mix(in srgb, color-mix(in srgb, var(--page-bg) 81%, rgb(var(--color-brand))) 58%, transparent), color-mix(in srgb, color-mix(in srgb, var(--page-bg) 94%, rgb(var(--color-brand))) 58%, transparent));
+    background: linear-gradient(90deg, color-mix(in srgb, color-mix(in srgb, var(--page-bg) 81%, rgb(var(--color-brand))) 85%, transparent), color-mix(in srgb, color-mix(in srgb, var(--page-bg) 94%, rgb(var(--color-brand))) 85%, transparent));
   }
   & .chat-scroll-container::before {
     background: linear-gradient(180deg, color-mix(in srgb, var(--chat-top-bg) 88%, var(--chat-top-accent)), transparent);

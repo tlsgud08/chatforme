@@ -692,11 +692,11 @@ async function verifyChatGradient() {
         assert.equal(await bg(),'none');
         assert.equal(await boundary.evaluate(row=>getComputedStyle(row,'::after').content),'none');
         await change(key,'true');
-        for(const mode of ['modern','legacy']){
-            await change('inuchat.interface-design.v1',mode);
-            await page.locator('.interface-frame:not([data-v2]):not([data-chat-gradient])').waitFor();
-            assert.equal(await bg(),'none');
-        }
+        await change('inuchat.interface-design.v1','modern');
+        await page.locator('.interface-frame:not([data-v2]):not([data-chat-gradient])').waitFor();
+        assert.equal(await bg(),'none');
+        await change('inuchat.interface-design.v1','legacy');
+        await page.locator('.interface-frame[data-v2][data-chat-gradient]').waitFor();
         await change('inuchat.interface-design.v1','v2');
         await page.locator('.interface-frame[data-chat-gradient]').waitFor();
         assert.match(await bg(),/linear-gradient/);
@@ -1075,7 +1075,7 @@ try {
         await mobilePage.locator('.session-list').getByText('Test room', { exact: true }).waitFor();
         await mobilePage.getByText('대화 수를 불러오지 못했습니다.', { exact: false }).waitFor();
         assert.equal(await mobilePage.getByText('아직 플레이한 채팅방이 없습니다.', { exact: true }).count(), 0);
-        await mobilePage.getByRole('button', { name: /작품·유저 검색/ }).click();
+        await mobilePage.getByRole('link', { name: /작품·유저 검색/ }).click();
         await mobilePage.getByRole('alert').filter({ hasText: '화면을 불러오지 못했습니다' }).waitFor();
         await mobilePage.getByRole('link', { name: '작품 목록', exact: true }).click();
         await mobilePage.getByRole('link', { name: '제작', exact: true }).click();

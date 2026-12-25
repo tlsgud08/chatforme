@@ -34,10 +34,13 @@ try {
   assert.equal(loadInterfaceDesign(), 'modern');
   let changes = 0;
   const unsubscribe = subscribeInterfaceDesign(() => changes++);
-  assert.equal(saveInterfaceDesign('legacy'), true);
+  assert.equal(saveInterfaceDesign('modern'), true);
   assert.equal(changes, 1, 'same-tab subscribers see a saved layout immediately');
-  assert.equal(loadInterfaceDesign(), 'legacy', 'a new reader restores the legacy choice');
-  assert.equal(loadInterfaceMode(), 'legacy', 'the one-time migration does not override a later choice');
+  assert.equal(loadInterfaceDesign(), 'modern', 'flat keeps the modern base layout');
+  assert.equal(loadInterfaceMode(), 'modern', 'the one-time migration does not override a later choice');
+  storage.set('inuchat.interface-design.v1', 'legacy');
+  assert.equal(loadInterfaceDesign(), 'modern', 'saved legacy falls back to the modern base layout');
+  assert.equal(loadInterfaceMode(), 'v2', 'saved legacy falls back to liquid mode');
   assert.equal(storage.get('inuchat.theme'), 'custom', 'layout changes never overwrite the color theme');
 
   function storageChanged(key) {
@@ -68,9 +71,9 @@ try {
   assert.equal(widthChanges, 2);
   assert.equal(loadChatWidthLimited(), false, 'a saved false overrides the enabled message default');
   assert.equal(loadAppWidthLimited(), true);
-  saveInterfaceDesign('legacy');
+  saveInterfaceDesign('v2');
   assert.equal(widthChanges, 2, 'design changes do not fire width notifications');
-  assert.equal(loadAppWidthLimited(), true, 'switching to legacy preserves the modern width preferences');
+  assert.equal(loadAppWidthLimited(), true, 'switching to liquid preserves the modern width preferences');
   assert.equal(loadChatWidthLimited(), false);
   saveInterfaceDesign('modern');
   assert.equal(loadChatWidthLimited(), false, 'returning to modern restores the saved message choice');
@@ -113,7 +116,7 @@ try {
   assert.equal(loadAppWidthLimited(), false);
   assert.equal(loadChatWidthLimited(), true);
   browser.localStorage.setItem = () => { throw new Error('storage full'); };
-  assert.equal(saveInterfaceDesign('legacy'), false, 'failed persistence is reported rather than silently changing the layout');
+  assert.equal(saveInterfaceDesign('v2'), false, 'failed persistence is reported rather than silently changing the layout');
   let failedWidthEvents = 0;
   const stopFailedWidth = subscribeInterfaceWidth(() => failedWidthEvents++);
   assert.equal(saveAppWidthLimited(true), false);
