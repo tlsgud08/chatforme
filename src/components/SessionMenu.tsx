@@ -25,7 +25,7 @@ import SessionWorkCombinationSettings from './SessionWorkCombinationSettings';
 import SessionThemeSettings from './SessionThemeSettings';
 import Toggle from './Toggle';
 import { useRoomChatWrapSettings } from '@/lib/chatWrapPreference';
-import { saveChatUserMessageStyle, useChatUserMessageStyle } from '@/lib/chatUserMessageStyle';
+import type { ChatUserMessageStyle } from '@/lib/chatUserMessageStyle';
 import SessionInformationSettings from './SessionInformationSettings';
 import SessionTimeline from './SessionTimeline';
 import SemiSessionSettings from './SemiSessionSettings';
@@ -62,6 +62,8 @@ interface Props {
   onShowImagesToggle: (v: boolean) => void;
   showOffMode: boolean;
   onShowOffModeToggle: (v: boolean) => void;
+  userMessageStyle?: ChatUserMessageStyle;
+  onUserMessageStyleChange?: (style: ChatUserMessageStyle) => void;
   exchange: ExchangeRate;
   sessionModel: string;
   onModelChange: (m: string) => void;
@@ -94,13 +96,13 @@ export default function SessionMenu({
   showCacheTokens, onShowCacheTokensToggle, exchange,
   showImages, onShowImagesToggle,
   showOffMode, onShowOffModeToggle,
+  userMessageStyle = 'refined', onUserMessageStyleChange,
   sessionModel, onModelChange, sessionReasoning, onReasoningChange,
   errorLog, onClearErrors, onExportConversation, exportingConversation,
   onGenerateSummary, onMergeSummaries, summaryGenerating, summarySaving = false, summaryContent = '', onStopSummary, onSummaryDraftChange, onRetrySummarySave, storyNotes, onStoryNotesChange, sessionTurnCount, sending, onWorkCombinationSavingChange, onPublishSemiSummary, onTimelineNavigate,
 }: Props) {
   const { user, isAdmin } = useAuth();
   const chatWrap = useRoomChatWrapSettings(user?.id, session.id);
-  const userMessageStyle = useChatUserMessageStyle();
   const [sceneShareOpen, setSceneShareOpen] = useState(false);
   const canShareScene = !multichat && !session.multichat_room_id && user?.id === session.user_id;
   const [note, setNote] = useState(session.user_note);
@@ -474,7 +476,7 @@ export default function SessionMenu({
             <small>개선: 플랫은 지문 카드, 리퀴드는 틴트 버블 · 기존: 전체 폭 원색 박스</small>
             <div className="inu-segment" style={{ marginTop: 9 }} role="group" aria-label="유저 말풍선 스타일">
               {([{ value: 'refined', label: '개선' }, { value: 'classic', label: '기존' }] as const).map(option => (
-                <button key={option.value} type="button" aria-pressed={userMessageStyle === option.value} onClick={() => saveChatUserMessageStyle(option.value)}>{option.label}</button>
+                <button key={option.value} type="button" aria-pressed={userMessageStyle === option.value} onClick={() => onUserMessageStyleChange?.(option.value)}>{option.label}</button>
               ))}
             </div>
           </div>

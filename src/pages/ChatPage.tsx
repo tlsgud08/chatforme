@@ -12,7 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import MessageContent from '@/components/MessageContent';
 import { useRoomChatWrap } from '@/lib/chatWrapPreference';
-import { useChatUserMessageStyle } from '@/lib/chatUserMessageStyle';
+import { saveChatUserMessageStyle, useChatUserMessageStyle } from '@/lib/chatUserMessageStyle';
 import Spoiler from '@/components/Spoiler';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
@@ -1775,6 +1775,8 @@ export default function ChatPage() {
             setShowOffMode(v);
             try { localStorage.setItem('inuchat.showOffMode', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
           }}
+          userMessageStyle={userMessageStyle}
+          onUserMessageStyleChange={(style) => { saveChatUserMessageStyle(style); }}
           exchange={exchange}
           sessionModel={sessionModel || modelsFor('openrouter')[0]}
           sessionReasoning={sessionReasoning}
