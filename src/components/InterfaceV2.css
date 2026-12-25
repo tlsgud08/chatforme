@@ -28,7 +28,7 @@
   & .catalog-heading h1 {display:flex;align-items:center;gap:7px}
   & .catalog-heading h1 svg {color:var(--v-tint)}
   & .work-poster-title {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-top:7px}
-  & .work-poster-cover {border-radius:12px}
+  & .work-poster-cover {border-radius:14px;box-shadow:inset 0 0 0 1px #ffffff16,0 4px 14px #0408171c}
   & .v2-rank {position:absolute;inset:auto 0 0;padding:25% 0 5px 9px;color:white;background:linear-gradient(transparent,#070b17a8);font:italic 750 26px/1.2 system-ui;text-shadow:0 2px 5px #0006}
   & .create-work-button {border-radius:24px;background:var(--v-jewel);color:var(--v-on);box-shadow:var(--v-edge-light)}
   & .create-work-thumb {width:68px;height:102px;border-radius:10px}
@@ -38,7 +38,7 @@
   & .create-work-list li>a[aria-label],& .create-work-list li>button {display:grid;place-items:center;background:none;border:none;box-shadow:none;color:var(--interface-muted);padding:10px}
   & .v2-count {display:flex;align-items:center;gap:5px;font-size:12px;color:var(--interface-muted)}
   & .v2-count svg+svg {margin-left:7px}
-  & .work-detail-page {position:relative;isolation:isolate;padding-bottom:calc(96px + var(--v-safe));background:linear-gradient(transparent 355px,var(--v-bg) 355px)}
+  & .work-detail-page {position:relative;isolation:isolate;padding-bottom:calc(96px + var(--v-safe));background:linear-gradient(transparent 210px,color-mix(in srgb,var(--v-bg) 68%,transparent) 330px,var(--v-bg) 425px)}
   &:has(.work-detail-page) {
     isolation:isolate;
     & .interface-topbar {background:transparent}
@@ -51,11 +51,11 @@
   & .work-detail-main {width:100%;min-width:0;display:flex;flex-direction:column;text-align:center}
   & .work-detail-title {position:static}
   & .work-detail-title h1 {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  & .work-detail-title>[data-popup-menu],& .work-detail-title>button,& .work-detail-page>button:first-child {position:absolute;top:13px;right:60px;border-radius:24px;background:var(--v-glass);padding:7px;z-index:3;backdrop-filter:blur(10px)}
+  & .work-detail-title>[data-popup-menu],& .work-detail-title>button,& .work-detail-page>button:first-child {position:absolute;top:13px;right:60px;border:1px solid var(--v-glass-edge);border-radius:24px;background-color:var(--v-glass-tint);background-image:var(--v-glass-sheen);box-shadow:var(--v-glass-shadow);padding:7px;z-index:3;backdrop-filter:blur(9px) saturate(1.75) brightness(1.04);-webkit-backdrop-filter:blur(9px) saturate(1.75) brightness(1.04)}
   & .work-detail-title>button {right:14px}
   & .work-detail-page>button:first-child {left:14px;right:auto;color:var(--v-ink)}
   & .work-detail-main>.flex.flex-wrap {justify-content:center;order:1;margin-top:10px}
-  & .work-detail-main>.mt-6 {order:2;gap:0;border-radius:18px;background:var(--v-soft);border:1px solid var(--v-edge);text-align:left;padding:6px 12px;margin-top:18px}
+  & .work-detail-main>.mt-6 {order:2;gap:0;border-radius:18px;background:var(--v-soft);border:1px solid var(--v-glass-edge);text-align:left;padding:6px 12px;margin-top:18px}
   & .work-detail-main>.mt-6>div:has(label) {display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center}
   & .v2-summary summary {list-style:none}
   & .v2-summary summary::-webkit-details-marker {display:none}
@@ -75,7 +75,8 @@
   & .v2-actions button {border-radius:28px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;white-space:nowrap}
   & .v2-actions button:first-child,& .chat-send-button.bg-brand {background:var(--v-jewel);color:var(--v-on);box-shadow:var(--v-edge-light)}
   & .chat-page {position:relative;isolation:isolate}
-  & .chat-header {min-height:49px;flex-shrink:0;z-index:10;position:relative;background:color-mix(in srgb,var(--v-bg) 78%,transparent);backdrop-filter:blur(10px);transition:transform .24s,opacity .21s}
+  & .chat-header {min-height:49px;flex-shrink:0;z-index:10;position:relative;border-bottom-color:var(--v-glass-edge);background-color:color-mix(in srgb,color-mix(in srgb,var(--v-ink) 4%,var(--v-bg)) 52%,transparent);background-image:var(--v-glass-sheen);backdrop-filter:blur(9px) saturate(1.75) brightness(1.04);-webkit-backdrop-filter:blur(9px) saturate(1.75) brightness(1.04);transition:transform .24s,opacity .21s}
+  & .chat-turn-divider {height:1px;margin:16px 0;border:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--v-ink) 14%,transparent) 18%,color-mix(in srgb,var(--v-ink) 14%,transparent) 82%,transparent)}
   & .chat-page.v2-reading .chat-header:not(:focus-within) {transform:translateY(-100%);opacity:0;pointer-events:none}
   & .app-main:has(.fixed.inset-0) {filter:none!important}
   &:has(.app-main .fixed.inset-0) :is(.interface-mobile-tabs,.v2-actions) {display:none!important}
@@ -246,7 +247,7 @@
     background:linear-gradient(180deg,color-mix(in srgb,var(--chat-top-bg) 88%,var(--chat-top-accent)),color-mix(in srgb,var(--chat-bottom-bg) 88%,var(--chat-bottom-accent)));
   }
   & .chat-header {
-    background:linear-gradient(90deg,color-mix(in srgb,color-mix(in srgb,var(--page-bg) 81%,rgb(var(--color-brand))) 85%,transparent),color-mix(in srgb,color-mix(in srgb,var(--page-bg) 94%,rgb(var(--color-brand))) 85%,transparent));
+    background:var(--v-glass-sheen),linear-gradient(90deg,color-mix(in srgb,color-mix(in srgb,var(--page-bg) 81%,rgb(var(--color-brand))) 56%,transparent),color-mix(in srgb,color-mix(in srgb,var(--page-bg) 94%,rgb(var(--color-brand))) 56%,transparent));
   }
   & .chat-scroll-container::before {
     background:linear-gradient(180deg,color-mix(in srgb,var(--chat-top-bg) 88%,var(--chat-top-accent)),transparent);
