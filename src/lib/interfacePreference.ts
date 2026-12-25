@@ -1,4 +1,4 @@
-export type InterfaceDesign = 'modern' | 'legacy';
+export type InterfaceDesign = 'modern';
 
 const KEY = 'inuchat.interface-design.v1';
 const V2_MIGRATION_KEY = 'inuchat.interface-design.v2-migrated.v1';
@@ -38,18 +38,14 @@ function migrateInterfaceDesignToV2Once(): void {
 
 export function loadInterfaceDesign(): InterfaceDesign {
   migrateInterfaceDesignToV2Once();
-  try {
-    return window.localStorage.getItem(KEY) === 'legacy' ? 'legacy' : 'modern';
-  } catch {
-    return 'modern';
-  }
+  return 'modern';
 }
 
 export function loadInterfaceMode(): InterfaceDesign | 'v2' {
   migrateInterfaceDesignToV2Once();
   try {
     const saved = window.localStorage.getItem(KEY);
-    return saved === 'v2' || saved === 'legacy' ? saved : 'modern';
+    return saved === 'modern' ? 'modern' : 'v2';
   } catch {
     return 'v2';
   }
