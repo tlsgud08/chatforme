@@ -195,7 +195,7 @@ export default function SettingsPage() {
       <ModernPageHeading title="설정" description="화면, 모델과 대화 기본값을 관리합니다." />
       {settingsLoadError && <div role="alert" className="rounded-lg bg-surface p-3 text-sm text-amber-400"><p>{settingsLoadError}</p><button type="button" onClick={() => setSettingsLoadAttempt(value => value + 1)} className="mt-2 underline">설정 다시 불러오기</button></div>}
       <nav className="settings-navigation modern-only" aria-label="설정 분류">
-        {v2 && <SelectionLens current={activeSection} />}
+        <SelectionLens current={activeSection} flat={!v2} />
         {([['appearance', '화면 · 테마', 'palette'], ['api', 'API · 모델', 'key'], ['output', '출력 설정', 'output'], ['cache', '캐시 설정', 'imageCache'], ['summary', '요약 설정', 'summary'], ['cost', '크레딧', 'cost'], ['account', '계정', 'my'], ...(canManageSettings ? [['admin', '운영자', 'admin']] : [])] as [string, string, InterfaceIconName][]).map(([id, label, icon]) => <button type="button" key={id} aria-current={activeSection === id ? 'page' : undefined} onClick={() => setActiveSection(id)}><InterfaceIcon name={icon} />{label}</button>)}
       </nav>
       <div data-settings-section="appearance">

@@ -114,7 +114,7 @@ try {
   assert.equal(await portrait.evaluate(el=>getComputedStyle(el.parentElement.parentElement).display),'grid');
   assert.equal(await page.locator('.v2-description pre').count(),1);
   assert.match(await page.locator('.v2-description pre').textContent(),/<div>코드 예제<\/div>/);
-  for(const mode of ['modern','legacy','v2']) {
+  for(const mode of ['modern','v2']) {
    await page.evaluate(mode=>{
     localStorage.setItem('inuchat.interface-design.v1',mode);
     window.dispatchEvent(new Event('inuchat:interface-design-changed'));
@@ -182,9 +182,9 @@ try {
   await page.reload();
   await gradient.waitFor();
   assert.equal(await gradient.isChecked(),true);
-  await page.getByRole('button',{name:'개선형 화면 너비에 맞춘 배치',exact:true}).click();
+  await page.getByRole('button',{name:'플랫 선명한 화면과 차분한 배치',exact:true}).click();
   await gradient.waitFor({state:'detached'});
-  await page.getByRole('button',{name:'개선형 v2 반투명 메뉴와 부드러운 전환',exact:true}).click();
+  await page.getByRole('button',{name:'리퀴드 투명한 유리 메뉴와 부드러운 전환',exact:true}).click();
   await gradient.waitFor();
   assert.equal(await gradient.isChecked(),true);
   await gradient.uncheck();

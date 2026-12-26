@@ -1,21 +1,18 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import { imageCachePolicyKey, useImageCachePolicy } from '@/hooks/useImageCachePolicy';
 import { supabase } from '@/lib/supabase';
 import { clearImageCaches, readImageCacheUsage } from '@/lib/imageCache';
 import { sendImageCachePolicy } from '@/lib/imageCachePolicy';
-import { loadInterfaceDesign, subscribeInterfaceDesign } from '@/lib/interfacePreference';
 import InterfaceIcon from './InterfaceIcon';
 import Toggle from './Toggle';
 const bytes = (value: number | null | undefined) => value == null ? '확인 불가' : value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(2)} GB` : `${(value / 1024 ** 2).toFixed(1)} MB`;
 export default function ImageCacheSettings({ active }: { active: boolean }) {
   const { user } = useAuth();
   const client = useQueryClient();
-  const design = useSyncExternalStore(subscribeInterfaceDesign, loadInterfaceDesign, () => 'modern' as const);
-  const visible = active || design === 'legacy';
   const policy = useImageCachePolicy(user?.id);
-  const stats = useQuery({ queryKey: ['image-cache-usage'], queryFn: readImageCacheUsage, enabled: visible, staleTime: 0, refetchOnWindowFocus: true });
+  const stats = useQuery({ queryKey: ['image-cache-usage'], queryFn: readImageCacheUsage, enabled: active, staleTime: 0, refetchOnWindowFocus: true });
   const [entries, setEntries] = useState('1000');
   const [days, setDays] = useState('30');
   const [unlimited, setUnlimited] = useState(true);
