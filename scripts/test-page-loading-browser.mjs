@@ -15,11 +15,12 @@ const baseline = process.argv.includes('--baseline');
 const sceneLoopOnly = process.argv.includes('--scene-loop-only');
 const gradientOnly = process.argv.includes('--gradient-only');
 const composerOnly = process.argv.includes('--composer-only');
+const headerOnly = process.argv.includes('--header-only');
 const label = baseline ? 'before' : 'after';
 process.env.VITE_SUPABASE_URL = 'https://loading-check.test';
 process.env.VITE_SUPABASE_ANON_KEY = 'mock-anon-key';
 process.env.VITE_ADMIN_EMAIL = 'admin@example.test';
-for (const version of sceneLoopOnly || composerOnly || gradientOnly ? ['v1'] : ['v1', 'v2']) {
+for (const version of sceneLoopOnly || composerOnly || gradientOnly || headerOnly ? ['v1'] : ['v1', 'v2']) {
     await build({ root, configFile: root + '/vite.config.ts', logLevel: 'error', build: { outDir: base + '/' + label + '/' + version, emptyOutDir: true }, plugins: [{ name: 'deployment-fixture', transform(code, id) {
         if (id.endsWith('/pages/ChatPage.tsx')) {
             // Use equivalent, freshly allocated palette snapshots during the
@@ -707,13 +708,82 @@ async function verifyChatGradient() {
     }
 }
 
-if (sceneLoopOnly || composerOnly || gradientOnly) {
-    try { if(gradientOnly) await verifyChatGradient(); else if(composerOnly) await verifyComposerOutline(); else await verifySceneLayoutDuringSend(); }
+async function verifyFlatChatHeader() {
+    for (const width of [390, 1280]) {
+        const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
+        try {
+            await setup(context);
+            await context.addInitScript(() => {
+                localStorage.setItem('inuchat.interface-design.v1', 'modern');
+                localStorage.setItem('inuchat.interface-chat-gradient.v1', 'false');
+            });
+            const page = await context.newPage();
+            const pageErrors = [];
+            page.on('pageerror', error => pageErrors.push(error.message));
+            await page.goto(origin + '/chat/' + sessionId);
+            const header = page.locator('.chat-header'), scroll = page.locator('.chat-scroll');
+            const menu = page.getByRole('button', { name: '세션 메뉴 열기', exact: true });
+            await menu.waitFor();
+            await page.waitForFunction(() => !document.querySelector('.chat-header button[disabled]'));
+            const read = () => header.evaluate(el => {
+                const viewport = document.querySelector('.chat-scroll');
+                const composer = document.querySelector('.chat-composer');
+                const css = getComputedStyle(el), bounds = el.getBoundingClientRect(), scroller = viewport.getBoundingClientRect();
+                return { background: css.backgroundColor, blur: css.backdropFilter,
+                    overlap: bounds.bottom - scroller.top, padding: getComputedStyle(viewport).paddingTop,
+                    scrollInset: getComputedStyle(viewport).scrollPaddingTop,
+                    composerBlur: composer ? getComputedStyle(composer).backdropFilter : null,
+                    headerTop: bounds.top };
+            });
+            const flat = await read();
+            assert.match(flat.background, /0\.78/);
+            assert.equal(flat.blur, 'blur(10px)');
+            assert.equal(flat.overlap, 49);
+            assert.equal(flat.padding, '70px');
+            assert.equal(flat.scrollInset, '49px');
+            assert.equal(flat.composerBlur, 'none', 'Flat composer remains Flat');
+            await scroll.evaluate(el => el.scrollTop = 0);
+            assert(await scroll.locator('.chat-message').first().evaluate(el => el.getBoundingClientRect().top > document.querySelector('.chat-header').getBoundingClientRect().bottom));
+            await scroll.evaluate(el => el.scrollTop = 350);
+            assert.equal((await read()).headerTop, flat.headerTop, 'header stays put while history scrolls underneath');
+            // Verify notices aren't obscured by the new overlap.
+            await header.evaluate(el => {
+                const status = document.createElement('div');
+                status.id = 'header-status-fixture';
+                status.textContent = 'Status';
+                status.style.height = '30px';
+                el.after(status);
+            });
+            assert((await read()).overlap <= 0);
+            await page.locator('#header-status-fixture').evaluate(el => el.remove());
+            await menu.click();
+            await page.getByRole('dialog', { name: '세션 메뉴', exact: true }).waitFor();
+            await page.goto(origin + '/chat/' + sessionId);
+            await menu.waitFor();
+            await page.waitForFunction(() => !document.querySelector('.chat-header button[disabled]'));
+            await page.evaluate(() => {
+                localStorage.setItem('inuchat.interface-design.v1', 'v2');
+                window.dispatchEvent(new Event('inuchat:interface-design-changed'));
+            });
+            await page.locator('.interface-frame[data-v2]').waitFor();
+            const liquid = await read();
+            assert.equal(liquid.background, flat.background);
+            assert.equal(liquid.blur, flat.blur);
+            assert.notEqual(liquid.composerBlur, flat.composerBlur, 'Liquid composer remains Liquid');
+            assert.deepEqual(pageErrors, []);
+        } finally { await context.close(); }
+    }
+    console.log(JSON.stringify({ flatHeaderGlass: true, mobileAndDesktop: true, headerActions: true, noticesPreserved: true, composersUnchanged: true }));
+}
+
+if (sceneLoopOnly || composerOnly || gradientOnly || headerOnly) {
+    try { if(headerOnly) await verifyFlatChatHeader(); else if(gradientOnly) await verifyChatGradient(); else if(composerOnly) await verifyComposerOutline(); else await verifySceneLayoutDuringSend(); }
     finally { await browser.close(); await new Promise(resolve => server.close(resolve)); await rm(base, { recursive: true, force: true }); }
     process.exit(0);
 }
 
 try {
+    await verifyFlatChatHeader();
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await setup(context);
     const page = await context.newPage();
@@ -946,7 +1016,8 @@ try {
         await page.locator('.session-menu').waitFor({ state: 'hidden' });
         await page.waitForFunction(() => {
             const chat = document.querySelector('.chat-scroll'), turn = chat?.querySelector('[data-timeline-turn="1"]');
-            return turn && Math.abs(turn.getBoundingClientRect().top - chat.getBoundingClientRect().top) < 20;
+            const inset = chat ? parseFloat(getComputedStyle(chat).scrollPaddingTop) || 0 : 0;
+            return turn && Math.abs(turn.getBoundingClientRect().top - chat.getBoundingClientRect().top - inset) < 20;
         });
         await page.getByRole('button', { name: '세션 메뉴 열기' }).click();
         await page.getByLabel('추가할 작품 검색', { exact: true }).fill('明治ロマン');

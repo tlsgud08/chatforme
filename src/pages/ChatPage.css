@@ -133,6 +133,47 @@
   .chat-page :is(.chat-header,.chat-composer), .chat-page :is(.chat-header,.chat-composer) :is(button,textarea,p) { transition: none; }
 }
 
+/* Flat chat keeps its own composer and controls, but lends the header the
+   same 78% tint, 10px blur and under-scrolling history as Liquid. */
+.interface-frame[data-interface='modern'][data-focused-view='chat']:not([data-v2]) .chat-header {
+  position: relative;
+  z-index: 10;
+  flex-shrink: 0;
+  min-height: 49px;
+  background: color-mix(in srgb, rgb(var(--color-bg)) 78%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* Only overlap history when no in-flow status/recovery banner separates it
+   from the header. A fixed error toast doesn't take up layout space. */
+.interface-frame[data-interface='modern'][data-focused-view='chat']:not([data-v2]) {
+  & :is(.chat-header + .chat-scroll-container, .chat-header + .toast-enter + .chat-scroll-container, .chat-header + .chat-scroll) {
+    margin-top: -49px;
+  }
+  & :is(.chat-header + .chat-scroll-container, .chat-header + .toast-enter + .chat-scroll-container) > .chat-scroll,
+  & .chat-header + .chat-scroll {
+    padding-top: 70px;
+    scroll-padding-top: 49px;
+  }
+  & :is(.chat-header + .chat-scroll-container, .chat-header + .toast-enter + .chat-scroll-container)::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 48px;
+    pointer-events: none;
+    z-index: 1;
+    background: linear-gradient(var(--chat-gradient-top-bg, rgb(var(--color-bg))), transparent);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .interface-frame[data-interface='modern'][data-focused-view='chat']:not([data-v2]) .chat-header {
+    background: rgb(var(--color-bg));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 /* Mobile-only global account option: wider reading text + full-bleed edge-to-edge chat images */
 @media (max-width: 580px) {
   :root[data-mobile-chat-media-wide='true'] .chat-scroll,
