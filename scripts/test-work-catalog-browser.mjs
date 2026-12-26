@@ -114,6 +114,27 @@ try {
   assert.equal(await portrait.evaluate(el=>getComputedStyle(el.parentElement.parentElement).display),'grid');
   assert.equal(await page.locator('.v2-description pre').count(),1);
   assert.match(await page.locator('.v2-description pre').textContent(),/<div>코드 예제<\/div>/);
+  const detailStyle = () => page.evaluate(() => {
+   const styles = {};
+   for (const [selector, properties] of [
+    ['.v2-art', ['visibility', 'opacity', 'maskImage']],
+    ['.v2-art img', ['filter', 'transform']],
+    ['.interface-topbar', ['backgroundColor', 'backgroundImage', 'backdropFilter']],
+    ['.app-layout', ['backgroundColor']],
+    ['.work-detail-page', ['backgroundColor', 'backgroundImage']],
+    ['.work-detail-cover', ['borderRadius', 'boxShadow']],
+    ['.work-detail-main > .mt-6', ['backgroundColor', 'backdropFilter']],
+    ['.v2-actions', ['backgroundColor', 'borderRadius', 'backdropFilter']],
+   ]) {
+    const style = getComputedStyle(document.querySelector(selector));
+    styles[selector] = properties.map(property => style[property]);
+   }
+   return styles;
+  });
+  const liquidStyle = await detailStyle();
+  assert.equal(liquidStyle['.v2-art'][0], 'visible');
+  assert(Number(liquidStyle['.v2-art'][1]) > 0);
+  assert.match(liquidStyle['.v2-art img'][0], /blur\(/);
   for(const mode of ['modern','v2']) {
    await page.evaluate(mode=>{
     localStorage.setItem('inuchat.interface-design.v1',mode);
@@ -121,6 +142,7 @@ try {
    },mode);
    await page.locator('.interface-frame[data-interface=modern][data-v2] .v2-actions').waitFor();
    assert.equal(await art.count(),1);
+   assert.deepEqual(await detailStyle(), liquidStyle, mode+' uses the identical Liquid detail presentation');
    assert.equal(await page.locator('.v2-description strong').filter({hasText:'도쿄 특구'}).count(),1);
    assert.equal(await page.locator('.work-detail-page select').count(),0);
    assert.equal(await page.getByRole('button',{name:'페르소나',exact:true}).count(),1);
@@ -137,8 +159,10 @@ try {
    await page.goto(origin+'/works/'+workId);
    await page.locator('.interface-frame[data-interface=modern][data-v2] .v2-actions').waitFor();
    await htmlTitle.waitFor();
+   assert.deepEqual(await detailStyle(), liquidStyle, mode+' restores the identical detail presentation on re-entry');
    assert.equal(await page.evaluate(()=>localStorage.getItem('inuchat.interface-design.v1')),mode);
   }
+  console.log('Work detail presentation parity: Flat and Liquid, cover blur, header, cards, actions, re-entry and saved mode restoration passed');
  }
  if(v2) {
   await page.getByRole('link',{name:'Inuchat 홈으로 이동'}).click();
@@ -176,7 +200,9 @@ try {
   await page.goto(origin+'/settings');
   const gradient=page.getByRole('switch',{name:'채팅방 배경 그라데이션'});
   await gradient.waitFor();
-  assert.equal(await gradient.isChecked(),false);
+  assert.equal(await gradient.isChecked(),true,'chat gradient is enabled by default');
+  await gradient.uncheck();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('inuchat.interface-chat-gradient.v1')),'false');
   await gradient.check();
   assert.equal(await page.evaluate(()=>localStorage.getItem('inuchat.interface-chat-gradient.v1')),'true');
   await page.reload();

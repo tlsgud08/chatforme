@@ -437,7 +437,7 @@
   }
 }
 
-/* Desktop wide stage for Work Detail (both Cinematic Liquid and Editorial Flat) */
+/* Desktop wide stage for the shared Liquid work detail */
 @container interface (min-width: 740px) {
   .interface-frame[data-interface=modern][data-v2] .work-detail-grid {
     display: grid;
@@ -469,14 +469,14 @@
 }
 
 /* Unified Tier 1 Frosted Optical Glass for dropdowns, modals, and SessionMenu in v2 */
-.interface-frame[data-interface=modern][data-v2]:not([data-detail-flat]) .choice-dropdown-menu {
+.interface-frame[data-interface=modern][data-v2] .choice-dropdown-menu {
   background: var(--v-glass-sheet);
   border-color: var(--v-glass-edge);
   backdrop-filter: blur(18px) saturate(1.6);
   -webkit-backdrop-filter: blur(18px) saturate(1.6);
   box-shadow: var(--v-glass-shadow);
 }
-:root:has(.interface-frame[data-v2]:not([data-detail-flat])) :is(.app-dialog, .reroll-dialog, .friend-modal) {
+:root:has(.interface-frame[data-v2]) :is(.app-dialog, .reroll-dialog, .friend-modal) {
   border-radius: 22px;
   border: 1px solid color-mix(in srgb, var(--page-text) 14%, transparent);
   background: color-mix(in srgb, rgb(var(--color-bg)) 78%, transparent);
@@ -484,7 +484,7 @@
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 22px 54px rgb(0 0 0 / 0.34);
 }
-:root[data-theme='light']:has(.interface-frame[data-v2]:not([data-detail-flat])) :is(.app-dialog, .reroll-dialog, .friend-modal) {
+:root[data-theme='light']:has(.interface-frame[data-v2]) :is(.app-dialog, .reroll-dialog, .friend-modal) {
   background: color-mix(in srgb, #ffffff 82%, transparent);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.85), 0 18px 46px rgb(15 23 42 / 0.14);
 }
@@ -593,74 +593,5 @@
     background: linear-gradient(90deg, color-mix(in srgb, var(--scene-from) 88%, var(--scene-from-accent)), var(--scene-from));
     mask-image: linear-gradient(black, transparent);
     -webkit-mask-image: linear-gradient(black, transparent);
-  }
-}
-
-/* Flat Mode WorkDetailPage — keeps unified layout structure while removing v2 glass/blur/jewel styles */
-.interface-frame[data-interface=modern][data-v2][data-detail-flat] {
-  & > .v2-art {
-    opacity: 0;
-    visibility: hidden;
-  }
-  & .interface-topbar {
-    background: rgb(var(--color-bg));
-    background-image: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    border-bottom: 1px solid var(--interface-line);
-  }
-  & .app-layout {
-    background: rgb(var(--color-bg));
-  }
-  & .desktop-sidebar {
-    background: color-mix(in srgb, var(--page-text) 2%, rgb(var(--color-bg)));
-    border-right: 1px solid var(--interface-line);
-  }
-  & .work-detail-page {
-    background: rgb(var(--color-bg));
-  }
-  & .work-detail-cover {
-    border-radius: 10px;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--page-text) 12%, transparent), 0 8px 24px rgb(0 0 0 / 0.14);
-  }
-  & .work-detail-title > [data-popup-menu],
-  & .work-detail-title > button,
-  & .work-detail-page > button:first-child {
-    border: 1px solid var(--interface-line);
-    border-radius: 10px;
-    background: rgb(var(--color-surface));
-    background-image: none;
-    box-shadow: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-  & .work-detail-main > .mt-6 {
-    border-radius: 12px;
-    background: rgb(var(--color-surface));
-    border: 1px solid var(--interface-line);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-  & .v2-actions {
-    border: 1px solid var(--interface-line);
-    border-radius: 14px;
-    background: rgb(var(--color-bg));
-    background-image: none;
-    box-shadow: 0 6px 20px rgb(0 0 0 / 0.14);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    padding: 8px;
-  }
-  & .v2-actions::before {
-    display: none;
-  }
-  & .v2-actions button {
-    border-radius: 10px;
-  }
-  & .v2-actions button:first-child {
-    background: rgb(var(--color-brand));
-    background-image: none;
-    color: var(--custom-accent-text, #fff);
-    box-shadow: none;
   }
 }

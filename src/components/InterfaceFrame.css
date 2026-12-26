@@ -716,8 +716,7 @@
 
 /* Restrained Flat motion — crisp linear deceleration, zero bounce */
 @media (prefers-reduced-motion: no-preference) {
-  .interface-frame[data-interface='modern']:not([data-v2]) .app-main > :not(.work-editor, .work-detail-page),
-  .interface-frame[data-interface='modern'][data-detail-flat] .work-detail-page {
+  .interface-frame[data-interface='modern']:not([data-v2]) .app-main > :not(.work-editor, .work-detail-page) {
     animation: flat-enter 165ms ease-out;
   }
   .interface-frame[data-interface='modern']:not([data-v2]) .settings-page > [data-settings-section] {
