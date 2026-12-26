@@ -65,7 +65,7 @@ export default function WorksPage() {
         />}
       </div>
       <nav aria-label="콘텐츠 종류" className="category-tabs flex gap-2 overflow-x-auto px-4 py-3">
-        {v2 && <SelectionLens current={selected}/>}
+        <SelectionLens current={selected} flat={!v2} />
         {(['works', 'commands', 'plugins', 'themes'] as const).map((value) => <button key={value} type="button"
           aria-pressed={selected === value}
           onClick={() => setParams((current) => { const next = new URLSearchParams(current); next.set('category', value); return next; })}

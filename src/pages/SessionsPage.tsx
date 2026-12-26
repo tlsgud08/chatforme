@@ -1,6 +1,7 @@
 import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import ModernPageHeading from '@/components/ModernPageHeading';
+import { SelectionLens, useV2 } from '@/components/InterfaceV2';
 import { FriendActivityStrip } from '@/components/Friends';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -41,6 +42,7 @@ function loadTurnLimit() {
 export default function SessionsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const v2 = useV2();
 
   const [searchParams, setSearchParams] = useSearchParams();
   const branchParam = searchParams.get('branch');
@@ -402,19 +404,23 @@ export default function SessionsPage() {
       {/* 상단 탭 + 버튼 영역 */}
       {selectMode === 'none' ? (
         <div className="sessions-tabs flex flex-wrap items-center border-b border-surface2">
+          {!v2 && <SelectionLens current={viewTab} flat />}
           <button
+            aria-pressed={viewTab === 'active'}
             onClick={() => { setViewTab('active'); if (branchParam) navigateBranch(); else cancelSelect(); }}
             className={`flex-1 py-2.5 text-sm ${viewTab === 'active' ? 'border-b-2 border-brand text-white' : 'text-slate-400'}`}
           >
             활성
           </button>
           <button
+            aria-pressed={viewTab === 'archived'}
             onClick={() => { setViewTab('archived'); if (branchParam) setSearchParams({}); navigateFolder({ kind: 'root' }); }}
             className={`flex-1 py-2.5 text-sm ${viewTab === 'archived' ? 'border-b-2 border-brand text-white' : 'text-slate-400'}`}
           >
             보관함
           </button>
           <button
+            aria-pressed={viewTab === 'multichat'}
             onClick={() => { setViewTab('multichat'); if (branchParam) setSearchParams({}); cancelSelect(); }}
             className={`flex-1 py-2.5 text-sm ${viewTab === 'multichat' ? 'border-b-2 border-brand text-white' : 'text-slate-400'}`}
           >

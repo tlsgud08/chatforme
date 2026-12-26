@@ -152,6 +152,37 @@ button.bg-brand:active:not(:disabled) {
   animation: toast-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* 드롭다운 · 팝업 메뉴 · 모달 마이크로 등장 모션 (플랫·리퀴드 공통, 과하지 않은 절제된 감속) */
+@media (prefers-reduced-motion: no-preference) {
+  .choice-dropdown-menu {
+    animation: ui-pop-in 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
+    transform-origin: top center;
+  }
+  [data-popup-menu] > div.absolute {
+    animation: ui-pop-in 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
+    transform-origin: top right;
+  }
+  .app-dialog-backdrop,
+  .reroll-dialog-backdrop,
+  .friend-modal-backdrop {
+    animation: ui-fade-in 150ms ease-out;
+  }
+  .app-dialog,
+  .reroll-dialog,
+  .friend-modal {
+    animation: ui-modal-in 170ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  @keyframes ui-fade-in {
+    from { opacity: 0; }
+  }
+  @keyframes ui-pop-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  }
+  @keyframes ui-modal-in {
+    from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  }
+}
+
 /* 공통 다이얼로그 (Flat 기본, v2에서는 프로스트드 글래스로 오버라이드) */
 .app-dialog-backdrop {
   position: fixed;
