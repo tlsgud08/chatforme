@@ -84,7 +84,7 @@ export default function PromptPartsEditor({
 }: Props) {
   const [filter, setFilter] = useState<'all' | PromptPart['type']>('all');
   const [choosing, setChoosing] = useState(false);
-  const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [focusedTarget, setFocusedTarget] = useState<string | '__legacy__' | null>(null);
   const [mobileViewport, setMobileViewport] = useState<{ height: number; offsetTop: number } | null>(null);
   const focusTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -108,7 +108,7 @@ export default function PromptPartsEditor({
   const matches = joinParts(parts) === text;
   const active = doc?.mode === 'parts' && matches;
 
-  const allVisibleCollapsed = visible.length > 0 && visible.every(i => !!collapsedIds[parts[i].id]);
+  const allVisibleCollapsed = visible.length > 0 && visible.every(i => !expandedIds[parts[i].id]);
   const focusedPartIndex = active && focusedTarget && focusedTarget !== '__legacy__'
     ? parts.findIndex(part => part.id === focusedTarget)
     : -1;
@@ -193,6 +193,11 @@ export default function PromptPartsEditor({
     }
     apply(remaining);
   }
+  function addPart(type: PromptPart['type']) {
+    const created = { ...createPart(), type };
+    setExpandedIds(prev => ({ ...prev, [created.id]: true }));
+    apply([...parts, created]);
+  }
   function switchMode() {
     setDraft(null);
     setFilter('all');
@@ -203,13 +208,13 @@ export default function PromptPartsEditor({
     else setChoosing(true);
   }
   function toggleCollapsed(partId: string) {
-    setCollapsedIds(prev => ({ ...prev, [partId]: !prev[partId] }));
+    setExpandedIds(prev => ({ ...prev, [partId]: !prev[partId] }));
   }
   function toggleAllVisible() {
-    const nextCollapsed = !allVisibleCollapsed;
-    setCollapsedIds(prev => {
+    const nextExpanded = allVisibleCollapsed;
+    setExpandedIds(prev => {
       const next = { ...prev };
-      for (const i of visible) next[parts[i].id] = nextCollapsed;
+      for (const i of visible) next[parts[i].id] = nextExpanded;
       return next;
     });
   }
@@ -423,7 +428,7 @@ export default function PromptPartsEditor({
       {filter !== 'all' && !visible.length && <p className="py-3 text-center text-slate-400">{selectedLabel} 블록이 없어요.</p>}
       {visible.map((i, position) => {
         const part = parts[i];
-        const collapsed = !!collapsedIds[part.id];
+        const collapsed = !expandedIds[part.id];
         const preview = part.body.trim().replace(/\s+/g, ' ');
         return <section
           key={part.id}
@@ -496,7 +501,7 @@ export default function PromptPartsEditor({
           )}
         </section>;
       })}
-      <button type="button" className={button + ' w-full'} onClick={() => apply([...parts, { ...createPart(), type: filter === 'all' ? 'system' : filter }])}>
+      <button type="button" className={button + ' w-full'} onClick={() => addPart(filter === 'all' ? 'system' : filter)}>
         ＋ {filter === 'all' ? '프롬프트' : selectedLabel} 블록 추가</button>
     </>}
     {focusOverlay}
