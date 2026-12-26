@@ -162,6 +162,7 @@ try {
    assert.deepEqual(await detailStyle(), liquidStyle, mode+' restores the identical detail presentation on re-entry');
    assert.equal(await page.evaluate(()=>localStorage.getItem('inuchat.interface-design.v1')),mode);
   }
+  console.log('Work detail presentation parity: Flat and Liquid, cover blur, header, cards, actions, re-entry and saved mode restoration passed');
  }
  if(v2) {
   await page.getByRole('link',{name:'Inuchat 홈으로 이동'}).click();
@@ -199,7 +200,9 @@ try {
   await page.goto(origin+'/settings');
   const gradient=page.getByRole('switch',{name:'채팅방 배경 그라데이션'});
   await gradient.waitFor();
-  assert.equal(await gradient.isChecked(),false);
+  assert.equal(await gradient.isChecked(),true,'chat gradient is enabled by default');
+  await gradient.uncheck();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('inuchat.interface-chat-gradient.v1')),'false');
   await gradient.check();
   assert.equal(await page.evaluate(()=>localStorage.getItem('inuchat.interface-chat-gradient.v1')),'true');
   await page.reload();
