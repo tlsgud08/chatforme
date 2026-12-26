@@ -445,7 +445,9 @@ export default function ChatPage() {
     const element = scrollRef.current;
     const target = element?.querySelector<HTMLElement>(`[data-timeline-turn="${turn}"]`);
     if (!element || !target) return false;
-    element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - 8;
+    // Respect the overlay header's scroll inset so a timeline jump stays readable.
+    const topInset = parseFloat(getComputedStyle(element).scrollPaddingTop) || 0;
+    element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - topInset - 8;
     rememberScroll();
     return true;
   }, [rememberScroll, scrollRef]);
