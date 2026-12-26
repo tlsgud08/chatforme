@@ -18,10 +18,34 @@ export default function SessionMenuFrame({ subtitle, onClose, children }: {
 }) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [pages, setPages] = useState<string[]>([]);
+  const [closing, setClosing] = useState(false);
   const pageStack = useRef<string[]>([]);
+  const closingRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const close = useCallback(() => closeRef.current(), []);
+  const finishClose = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    closeRef.current();
+  }, []);
+  const close = useCallback(() => {
+    if (closingRef.current) return;
+    const reduced = typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      closingRef.current = true;
+      closeRef.current();
+      return;
+    }
+    closingRef.current = true;
+    setClosing(true);
+    closeTimerRef.current = window.setTimeout(finishClose, 260);
+  }, [finishClose]);
+  useEffect(() => () => {
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+  }, []);
   const register = useCallback((id: string) => {
     pageStack.current = [...pageStack.current, id];
     setPages(pageStack.current);
@@ -50,8 +74,9 @@ export default function SessionMenuFrame({ subtitle, onClose, children }: {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }
 
-  return <div className="session-menu" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
-    <div className="inu-sheet" ref={setHost} role="dialog" aria-modal="true" aria-label="세션 메뉴" onKeyDown={keyDown}>
+  return <div className="session-menu" data-closing={closing ? 'true' : undefined} onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
+    <div className="inu-sheet" ref={setHost} role="dialog" aria-modal="true" aria-label="세션 메뉴" onKeyDown={keyDown}
+      onAnimationEnd={event => { if (closingRef.current && event.target === event.currentTarget) finishClose(); }}>
       <NavigationContext.Provider value={navigation}>
         <div className="inu-home" hidden={pages.length > 0}>
           <header className="inu-header">

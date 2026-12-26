@@ -20,6 +20,7 @@ import { useUsdKrwRate } from '@/lib/exchangeRate';
 import { loadTurnPriceWarning, saveTurnPriceWarning, type TurnPriceWarningCurrency } from '@/lib/turnPriceWarning';
 import Toggle from '@/components/Toggle';
 import { useGlobalChatWrapSettings } from '@/lib/chatWrapPreference';
+import { useMobileChatMediaWide } from '@/hooks/useMobileChatMediaWide';
 import { useWorkCredits, saveWorkCredits } from '@/lib/workCredits';
 import ImageCacheSettings from '@/components/ImageCacheSettings';
 
@@ -42,6 +43,7 @@ export default function SettingsPage() {
   const [turnPriceWarning, setTurnPriceWarning] = useState(loadTurnPriceWarning);
   const workCredits = useWorkCredits();
   const chatWrap = useGlobalChatWrapSettings(user?.id);
+  const mobileMediaWide = useMobileChatMediaWide();
   const exchange = useUsdKrwRate();
 
   const [settingsLoadError, setSettingsLoadError] = useState('');
@@ -206,6 +208,13 @@ export default function SettingsPage() {
             <p className="mt-1 text-xs text-slate-500">새로 생성하는 채팅방의 기본값입니다. 기존 채팅방에는 영향을 주지 않습니다.</p>
           </div>
           <Toggle aria-label="개선된 줄바꿈 사용" checked={chatWrap.readable} disabled={chatWrap.busy} onChange={chatWrap.save} />
+        </section>
+        <section className="mt-4 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-white">모바일 넓은 글 · 꽉 찬 이미지</h2>
+            <p className="mt-1 text-xs text-slate-500">모바일 채팅방에서 글 여백을 줄이고 이미지를 화면 가로에 꽉 차게 표시합니다. 계정에 저장되어 모든 채팅방에 적용됩니다.</p>
+          </div>
+          <Toggle aria-label="모바일 넓은 글 · 꽉 찬 이미지" checked={mobileMediaWide.enabled} disabled={mobileMediaWide.busy} onChange={mobileMediaWide.save} />
         </section>
         {/* 계정 동기화 테마 */}
         <ThemePreferences userId={user!.id}/>

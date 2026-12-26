@@ -8,6 +8,7 @@ import { automaticThemeAvailable, dayNightDisplayVariant, dayNightModeEnabled } 
 import { applyCustomTheme, applyTheme, bothVariants, loadTheme, paletteFor, preferredThemeVariant, resolveThemeSelection, type SavedTheme, type ThemeVariant } from '@/lib/theme';
 import { applyChatFontSize } from '@/lib/chatFontSize';
 import { applyFontWeights } from '@/lib/fontWeights';
+import { applyMobileChatMediaWide, MOBILE_CHAT_MEDIA_WIDE_EVENT, MOBILE_CHAT_MEDIA_WIDE_KEY } from '@/lib/mobileChatMediaWide';
 import { applyCodeBlockStyle, resolveCodeBlockStyle, type CodeBlockSession } from '@/lib/codeBlockStyles';
 
 type Preference = { prefer_work_theme: boolean; use_legacy_status?: boolean; preferred_theme_mode: 'dark' | 'light' | 'custom' | null; preferred_theme_id: string | null; preferred_theme_variant: ThemeVariant | null };
@@ -21,8 +22,9 @@ export default function ThemeManager() {
   const location = useLocation();
   useEffect(() => { applyChatFontSize(user?.user_metadata?.inuchat_chat_font_size); }, [user?.id, user?.user_metadata?.inuchat_chat_font_size]);
   useEffect(() => { applyFontWeights(user?.user_metadata?.inuchat_font_weights); }, [user?.id, user?.user_metadata?.inuchat_font_weights]);
+  useEffect(() => { applyMobileChatMediaWide(user?.user_metadata?.[MOBILE_CHAT_MEDIA_WIDE_KEY]); }, [user?.id, user?.user_metadata?.[MOBILE_CHAT_MEDIA_WIDE_KEY]]);
   useEffect(() => {
-    const refresh = () => { if (user) void supabase.auth.getUser().then(({data}) => { if (data.user?.id === user.id) { const weights = data.user.user_metadata?.inuchat_font_weights; applyFontWeights(weights); const size = data.user.user_metadata?.inuchat_chat_font_size; applyChatFontSize(size); window.dispatchEvent(new CustomEvent('inuchat:chat-font-size-refreshed', { detail: size })); window.dispatchEvent(new CustomEvent('inuchat:font-weights-refreshed', { detail: weights })); } }); };
+    const refresh = () => { if (user) void supabase.auth.getUser().then(({data}) => { if (data.user?.id === user.id) { const weights = data.user.user_metadata?.inuchat_font_weights; applyFontWeights(weights); const size = data.user.user_metadata?.inuchat_chat_font_size; applyChatFontSize(size); const mobileWide = data.user.user_metadata?.[MOBILE_CHAT_MEDIA_WIDE_KEY]; applyMobileChatMediaWide(mobileWide); window.dispatchEvent(new CustomEvent('inuchat:chat-font-size-refreshed', { detail: size })); window.dispatchEvent(new CustomEvent('inuchat:font-weights-refreshed', { detail: weights })); window.dispatchEvent(new CustomEvent(MOBILE_CHAT_MEDIA_WIDE_EVENT, { detail: mobileWide })); } }); };
     window.addEventListener('focus', refresh); return () => window.removeEventListener('focus', refresh);
   }, [user?.id]);
   useEffect(() => {

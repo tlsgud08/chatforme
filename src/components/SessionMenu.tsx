@@ -25,7 +25,6 @@ import SessionWorkCombinationSettings from './SessionWorkCombinationSettings';
 import SessionThemeSettings from './SessionThemeSettings';
 import Toggle from './Toggle';
 import { useRoomChatWrapSettings } from '@/lib/chatWrapPreference';
-import type { ChatUserMessageStyle } from '@/lib/chatUserMessageStyle';
 import SessionInformationSettings from './SessionInformationSettings';
 import SessionTimeline from './SessionTimeline';
 import SemiSessionSettings from './SemiSessionSettings';
@@ -62,8 +61,9 @@ interface Props {
   onShowImagesToggle: (v: boolean) => void;
   showOffMode: boolean;
   onShowOffModeToggle: (v: boolean) => void;
-  userMessageStyle?: ChatUserMessageStyle;
-  onUserMessageStyleChange?: (style: ChatUserMessageStyle) => void;
+  mobileChatMediaWide?: boolean;
+  mobileChatMediaWideBusy?: boolean;
+  onMobileChatMediaWideToggle?: (v: boolean) => void;
   exchange: ExchangeRate;
   sessionModel: string;
   onModelChange: (m: string) => void;
@@ -96,7 +96,7 @@ export default function SessionMenu({
   showCacheTokens, onShowCacheTokensToggle, exchange,
   showImages, onShowImagesToggle,
   showOffMode, onShowOffModeToggle,
-  userMessageStyle = 'refined', onUserMessageStyleChange,
+  mobileChatMediaWide = false, mobileChatMediaWideBusy = false, onMobileChatMediaWideToggle,
   sessionModel, onModelChange, sessionReasoning, onReasoningChange,
   errorLog, onClearErrors, onExportConversation, exportingConversation,
   onGenerateSummary, onMergeSummaries, summaryGenerating, summarySaving = false, summaryContent = '', onStopSummary, onSummaryDraftChange, onRetrySummarySave, storyNotes, onStoryNotesChange, sessionTurnCount, sending, onWorkCombinationSavingChange, onPublishSemiSummary, onTimelineNavigate,
@@ -471,19 +471,11 @@ export default function SessionMenu({
 
       <div className="inu-content" id="session-panel-display" role="tabpanel" aria-labelledby="session-tab-display" hidden={activeTab !== 'display'}>
         <section className="inu-section"><h3><InterfaceIcon name="visibility" />채팅 표시</h3>
-          <div className="inu-tall">
-            <strong>유저 말풍선 스타일</strong>
-            <small>개선: 플랫은 지문 카드, 리퀴드는 틴트 버블 · 기존: 전체 폭 원색 박스</small>
-            <div className="inu-segment" style={{ marginTop: 9 }} role="group" aria-label="유저 말풍선 스타일">
-              {([{ value: 'refined', label: '개선' }, { value: 'classic', label: '기존' }] as const).map(option => (
-                <button key={option.value} type="button" aria-pressed={userMessageStyle === option.value} onClick={() => onUserMessageStyleChange?.(option.value)}>{option.label}</button>
-              ))}
-            </div>
-          </div>
           <label className="inu-switch-row inu-tall"><span>응답별 크레딧 사용량<small>실제 비용과 전체 출력 토큰</small></span><Toggle aria-label="응답별 크레딧 사용량 보기" checked={showCost} onChange={onShowCostToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>소비 비용 원화로 표시<small>모든 채팅방에 적용 · 환율 {exchange.rate.toLocaleString('ko-KR')}원</small></span><Toggle aria-label="소비 비용 원화로 표시" checked={showCostKrw} onChange={onShowCostKrwToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>캐시 토큰 보기<small>OpenRouter 캐시 읽기·쓰기 토큰</small></span><Toggle aria-label="캐시 토큰 보기" checked={showCacheTokens} onChange={onShowCacheTokensToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>개선된 줄바꿈 사용<small>띄어쓰기 단위로 줄을 나눕니다</small></span><Toggle aria-label="개선된 줄바꿈 사용" checked={chatWrap.readable} disabled={chatWrap.busy} onChange={chatWrap.save} /></label>
+          <label className="inu-switch-row inu-tall"><span>모바일 넓은 글 · 꽉 찬 이미지<small>모바일에서 글 폭을 넓히고 이미지를 화면 끝까지 표시 · 모든 채팅방 적용</small></span><Toggle aria-label="모바일 넓은 글 · 꽉 찬 이미지" checked={mobileChatMediaWide} disabled={mobileChatMediaWideBusy} onChange={v => onMobileChatMediaWideToggle?.(v)} /></label>
           <label className="inu-switch-row inu-tall"><span>이미지 보기<small>끄면 이미지를 흐린 링크로 표시</small></span><Toggle aria-label="마크다운 이미지 보기" checked={showImages} onChange={onShowImagesToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>자랑모드<small>유저 말풍선의 내용을 스포일러로 가립니다. 누르면 볼 수 있어요</small></span><Toggle aria-label="자랑모드" checked={showOffMode} onChange={onShowOffModeToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>디버그 모드<small>숨겨진 메시지를 채팅창에 표시</small></span><Toggle aria-label="디버그 모드" checked={debugMode} onChange={onDebugToggle} /></label>
