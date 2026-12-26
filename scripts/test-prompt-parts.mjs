@@ -27,6 +27,7 @@ try {
   const click = name=>page.getByRole('button',{name}).first().click();
   const text = ()=>page.evaluate(()=>window.work.main_prompt);
   await click('프롬프트 블록으로 전환');
+  assert.equal(await page.locator('textarea').count(),0);
   await page.getByLabel('블록 1 이름').fill('hidden');
   await click('블록 1 유형');
   await page.getByRole('menuitemradio',{name:'세계관'}).click();
@@ -55,6 +56,8 @@ try {
   await page.locator('textarea').fill('x'.repeat(32001));
   await click('프롬프트 블록으로 전환');
   await click('현재 본문');
+  assert.equal(await page.locator('textarea').count(),0);
+  await click('블록 1 펼치기');
   await page.getByLabel('블록 1 본문').waitFor();
   assert.equal((await text()).length,32001);
   await click('삭제');
@@ -77,12 +80,17 @@ try {
   await click('인물 블록 추가');
   await page.getByLabel('블록 2 본문').fill('middle');
   await filter('기타');
+  await click('블록 1 펼치기');
   await page.getByLabel('블록 1 본문').fill('A');
   await click('기타 블록 추가');
   await page.getByLabel('블록 3 본문').fill('B');
   await click('아래로 이동');
   assert.equal(await text(),'B\n\nmiddle\n\nA');
   await filter('전체');
+  assert.equal(await page.locator('textarea').count(),3);
+  await click('모두 접기');
+  assert.equal(await page.locator('textarea').count(),0);
+  await click('모두 펼치기');
   assert.equal(await page.locator('textarea').count(),3);
   assert.equal(await page.getByLabel('블록 2 본문').inputValue(),'middle');
   const original = await text();
@@ -106,5 +114,20 @@ try {
   await filter('기타');
   assert.equal(await page.getByLabel('블록 4 본문').inputValue(),'city');
   assert.equal(await text(),original+'\n\ncity');
+  // Collapse / expand individual and all blocks
+  await click('블록 1 접기');
+  assert.equal(await page.locator('textarea').count(),2);
+  await click('블록 1 펼치기');
+  assert.equal(await page.locator('textarea').count(),3);
+  // Focused fullscreen editing & block-to-block switching
+  await click('블록 1 확대 편집');
+  await page.getByRole('dialog').waitFor();
+  assert.equal(await page.getByLabel('확대 편집 블록 1 본문').inputValue(),'B');
+  await page.getByLabel('확대 편집 블록 1 본문').fill('B-expanded');
+  await click('다음 블록으로');
+  assert.equal(await page.getByLabel('확대 편집 블록 3 본문').inputValue(),'A');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('dialog').count(),0);
+  assert.equal(await page.getByLabel('블록 1 본문').inputValue(),'B-expanded');
   console.log('Prompt blocks UI passed');
 } finally { await browser.close(); }

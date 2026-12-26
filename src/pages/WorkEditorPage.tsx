@@ -422,11 +422,24 @@ export default function WorkEditorPage() {
   }
 
 
+  const saveActionRef = useRef(save);
+  saveActionRef.current = save;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void saveActionRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   if (loadError) return <div className="p-6 text-center"><p className="text-amber-400">{loadError}</p><button onClick={() => navigate('/create')} className="mt-4 text-sm text-slate-400 underline">목록으로</button></div>;
   if (!work) return <p className="p-6 text-slate-400">불러오는 중…</p>;
 
   return (
-    <div className="work-editor flex h-full flex-col">
+    <div className="work-editor flex h-full flex-col" data-editor-tab={tab}>
       <div className="work-editor-header flex items-center gap-2 px-4 py-3">
         <button onClick={() => void confirmLeave().then((leave) => leave && navigate('/create'))} aria-label="제작 목록으로" className="editor-back text-sm text-slate-400"><InterfaceIcon name="back" /><span> 목록</span></button>
         <ModernPageHeading title={work.title || '제목 없는 작품'} description="작품 편집" />
@@ -576,7 +589,15 @@ export default function WorkEditorPage() {
 
         {/* 메인 프롬프트 탭 */}
         {tab === 'prompt' && (
-          <PromptPartsEditor colors={promptColors.data} work={work} patch={patch} count={characterCount} />
+          <PromptPartsEditor
+            colors={promptColors.data}
+            work={work}
+            patch={patch}
+            count={characterCount}
+            onSave={() => void save()}
+            saving={saving}
+            dirty={dirty}
+          />
         )}
 
         {/* 시작 설정 탭 */}

@@ -502,6 +502,18 @@
   background: color-mix(in srgb, #ffffff 82%, transparent);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.85), 0 18px 46px rgb(15 23 42 / 0.14);
 }
+@media (min-width: 640px) {
+  :root:has(.interface-frame[data-v2]) .prompt-focus-sheet {
+    border-color: color-mix(in srgb, var(--page-text) 14%, transparent);
+    box-shadow: inset 0 2px 0 color-mix(in srgb, var(--prompt-accent, transparent) 78%, transparent), 0 26px 68px rgb(0 0 0 / 0.4);
+  }
+  :root[data-theme='light']:has(.interface-frame[data-v2]) .prompt-focus-sheet {
+    box-shadow: inset 0 2px 0 color-mix(in srgb, var(--prompt-accent, transparent) 78%, transparent), 0 22px 54px rgb(15 23 42 / 0.16);
+  }
+}
+:root:has(.interface-frame[data-v2]) .prompt-focus-header {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--page-text) 4%, rgb(var(--color-bg))), color-mix(in srgb, var(--page-text) 2%, rgb(var(--color-bg))));
+}
 
 .interface-frame[data-interface=modern][data-v2] .session-menu .inu-plugin-catalog > section[data-catalog] {
   padding: 12px 0 0;

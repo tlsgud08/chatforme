@@ -1,7 +1,7 @@
 import {
   HardDriveDownload, Folder, Bookmark, NotebookPen, NotebookText, Puzzle, Cpu, Database, Eye, Download, History, GitMerge, Sparkles, CircleAlert,
-  ArrowLeft, ArrowUp, ArrowUpRight, BookOpen, Camera, Check, ChevronDown, ChevronRight,
-  CircleDollarSign, Crown, TriangleAlert, FileText, GitBranch, Heart, KeyRound, Menu, MessageCircle, MessagesSquare, MoreHorizontal,
+  ArrowLeft, ArrowUp, ArrowUpRight, BookOpen, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
+  CircleDollarSign, Crown, TriangleAlert, FileText, GitBranch, Heart, KeyRound, Maximize2, Menu, MessageCircle, MessagesSquare, MoreHorizontal,
   Palette, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RotateCcw, Save, Search, Settings,
   Shield, SlidersHorizontal, Square, Star, Sun, Moon, SunMoon, Trash2, UserRound, Users, X,
 } from 'lucide-react';
@@ -10,8 +10,8 @@ import {
 const icons = {
   imageCache: HardDriveDownload, folder: Folder, bookmark: Bookmark, note: NotebookPen, memory: NotebookText, plugin: Puzzle, model: Cpu, cache: Database, visibility: Eye, download: Download, history: History, merge: GitMerge, generate: Sparkles, alert: CircleAlert,
   back: ArrowLeft, send: ArrowUp, external: ArrowUpRight, works: BookOpen, camera: Camera,
-  check: Check, down: ChevronDown, next: ChevronRight, cost: CircleDollarSign, summary: FileText,
-  branch: GitBranch, heart: Heart, key: KeyRound, menu: Menu, chat: MessageCircle, sessions: MessagesSquare,
+  check: Check, down: ChevronDown, prev: ChevronLeft, next: ChevronRight, up: ChevronUp, cost: CircleDollarSign, summary: FileText,
+  branch: GitBranch, heart: Heart, key: KeyRound, maximize: Maximize2, menu: Menu, chat: MessageCircle, sessions: MessagesSquare,
   more: MoreHorizontal, palette: Palette, collapse: PanelLeftClose, expand: PanelLeftOpen,
   edit: Pencil, plus: Plus, reroll: RotateCcw, save: Save, search: Search, settings: Settings,
   host: Crown, warning: TriangleAlert, sun: Sun, moon: Moon, admin: Shield, output: SlidersHorizontal, stop: Square, star: Star, theme: SunMoon,
