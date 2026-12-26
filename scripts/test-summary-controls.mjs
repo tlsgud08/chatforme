@@ -77,6 +77,7 @@ const Settings = loadComponent('src/pages/SettingsPage.tsx', 'SettingsPage', { .
   ADMIN_EMAIL: '', loadApiKeys: () => ({ openrouter: '' }), modelsFor: () => ['fixture/model'], loadDefaultReasoning: () => ({}),
   loadTurnPriceWarning: () => ({ enabled: false, currency: 'KRW', threshold: 80 }), useUsdKrwRate: () => ({ rate: 1400 }),
   useGlobalChatWrapSettings: () => ({ readable: true }),
+  useMobileChatMediaWide: () => ({ enabled: false, busy: false, save() {} }),
   saveDefaultReasoning() {}, useV2: () => true, useWorkCredits: () => false, saveWorkCredits() {},
 });
 function renderSettings() { cursor = 0; return Settings(); }
