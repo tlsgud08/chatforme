@@ -539,6 +539,21 @@
 .interface-frame[data-interface='modern'] .work-editor-tabs > button[aria-current='page'] { font-weight: 600; background: color-mix(in srgb, var(--page-text) 7.5%, rgb(var(--color-bg))); color: var(--page-text); }
 .interface-frame[data-interface='modern'] .work-editor-content { min-height: 0; padding: 24px 0 32px; }
 .interface-frame[data-interface='modern'] .work-editor-content > * { width: 100%; max-width: 760px; }
+/* Prompt tab uses a wider editorial writing canvas instead of the narrow 760px form column */
+.interface-frame[data-interface='modern'] .work-editor[data-editor-tab='prompt'] {
+  max-width: 1380px;
+  column-gap: 24px;
+  padding-inline: 28px;
+}
+.interface-frame[data-interface='modern'] .work-editor[data-editor-tab='prompt'] .work-editor-content > * {
+  max-width: 1060px;
+}
+.prompt-block-card {
+  background: color-mix(in srgb, rgb(var(--color-surface)) 42%, rgb(var(--color-bg)));
+  border-top-color: color-mix(in srgb, var(--prompt-accent, currentColor) 26%, var(--interface-line, rgb(var(--color-surface2)))) !important;
+  border-right-color: color-mix(in srgb, var(--prompt-accent, currentColor) 26%, var(--interface-line, rgb(var(--color-surface2)))) !important;
+  border-bottom-color: color-mix(in srgb, var(--prompt-accent, currentColor) 26%, var(--interface-line, rgb(var(--color-surface2)))) !important;
+}
 .interface-frame[data-interface='modern'] .editor-basic { display: grid; grid-template-columns: minmax(0, 1fr) 156px; gap: 21px 24px; }
 .interface-frame[data-interface='modern'] .editor-basic > * { grid-column: 1; }
 .interface-frame[data-interface='modern'] .editor-basic > .editor-cover-field { grid-column: 2; grid-row: 1 / span 3; }
@@ -636,9 +651,11 @@
   .interface-frame[data-interface='modern'] .create-work-button { top: 16px; right: 16px; padding: 8px 12px; }
   .interface-frame[data-interface='modern'] .create-page > .modern-page-heading { padding-right: 142px; }
   .interface-frame[data-interface='modern'] .work-editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); padding: 0; }
+  .interface-frame[data-interface='modern'] .work-editor[data-editor-tab='prompt'] { padding-inline: 0; }
   .interface-frame[data-interface='modern'] .work-editor-tabs { flex-direction: row; padding: 0 6px; gap: 2px; border-bottom: 1px solid var(--interface-line); overflow-x: auto; flex-wrap: nowrap; }
   .interface-frame[data-interface='modern'] .work-editor-tabs > button { white-space: nowrap; padding: 8px 7px; border-radius: 0; border-bottom: 2px solid transparent; }
   .interface-frame[data-interface='modern'] .work-editor-content { padding: 12px 12px 20px; }
+  .interface-frame[data-interface='modern'] .work-editor[data-editor-tab='prompt'] .work-editor-content { padding: 10px 8px 24px; }
   .interface-frame[data-interface='modern'] .work-detail-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .interface-frame[data-interface='modern'] .work-detail-cover { max-width: 200px; justify-self: center; }
   /* Chat and editing use their own navigation; leave the viewport to the content. */

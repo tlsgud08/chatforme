@@ -106,5 +106,24 @@ try {
   await filter('기타');
   assert.equal(await page.getByLabel('블록 4 본문').inputValue(),'city');
   assert.equal(await text(),original+'\n\ncity');
+  // Collapse / expand individual and all blocks
+  await click('블록 1 접기');
+  assert.equal(await page.locator('textarea').count(),2);
+  await click('블록 1 펼치기');
+  assert.equal(await page.locator('textarea').count(),3);
+  await click('모두 접기');
+  assert.equal(await page.locator('textarea').count(),0);
+  await click('모두 펼치기');
+  assert.equal(await page.locator('textarea').count(),3);
+  // Focused fullscreen editing & block-to-block switching
+  await click('블록 1 확대 편집');
+  await page.getByRole('dialog').waitFor();
+  assert.equal(await page.getByLabel('확대 편집 블록 1 본문').inputValue(),'B');
+  await page.getByLabel('확대 편집 블록 1 본문').fill('B-expanded');
+  await click('다음 블록으로');
+  assert.equal(await page.getByLabel('확대 편집 블록 3 본문').inputValue(),'A');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('dialog').count(),0);
+  assert.equal(await page.getByLabel('블록 1 본문').inputValue(),'B-expanded');
   console.log('Prompt blocks UI passed');
 } finally { await browser.close(); }
