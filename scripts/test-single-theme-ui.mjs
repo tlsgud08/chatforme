@@ -52,6 +52,7 @@ const baseImports={
   '@/lib/theme':themeUri,
   '@/lib/chatFontSize':uri(compile('src/lib/chatFontSize.ts')),
   '@/lib/fontWeights':uri(compile('src/lib/fontWeights.ts')),
+  '@/lib/mobileChatMediaWide':uri(compile('src/lib/mobileChatMediaWide.ts')),
   '@/lib/codeBlockStyles':uri(compile('src/lib/codeBlockStyles.ts')),
   '@/lib/themeDirectives':directivesUri,
   '@/lib/workCombination':combinationUri,

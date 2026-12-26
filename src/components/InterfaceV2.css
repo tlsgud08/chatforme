@@ -373,20 +373,6 @@
     border-radius: 14px;
   }
 
-  /* Liquid v2 refined user message — Refractive Tinted Glass Bubble */
-  & .chat-message-list[data-user-bubble='refined'] .chat-message-body[data-user-message] {
-    align-self: flex-end;
-    width: fit-content;
-    max-width: min(88%, 620px);
-    margin-left: auto;
-    border-radius: 18px 18px 6px 18px;
-    background: color-mix(in srgb, rgb(var(--color-brand)) 16%, color-mix(in srgb, rgb(var(--color-bg)) 84%, transparent));
-    border: 1px solid color-mix(in srgb, rgb(var(--color-brand)) 30%, transparent);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 4px 14px rgb(0 0 0 / 0.08);
-    color: var(--page-text);
-    padding: 11px 16px;
-  }
-
   /* Settings navigation & design selector */
   & .settings-navigation { position: relative; isolation: isolate; }
   & .settings-navigation button { border-radius: 999px; padding: 9px 13px; font-size: 13px; gap: 7px; }
@@ -543,12 +529,14 @@
 
 @media (prefers-reduced-motion: no-preference) {
   :root:has([data-v2]) .session-menu .inu-sheet { animation: v2-slide 0.26s cubic-bezier(0.22, 1, 0.36, 1); }
+  :root:has([data-v2]) .session-menu[data-closing='true'] .inu-sheet { animation: v2-slide-out 0.21s cubic-bezier(0.32, 0.72, 0, 1) forwards; }
   [data-v2] .app-main > :not(.work-editor, .work-detail-page) { animation: v2-enter 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
   .interface-frame[data-v2] .settings-navigation button { transition: background-color 180ms ease, box-shadow 180ms ease, color 160ms ease; }
   .interface-frame[data-v2] .settings-page > [data-settings-section] { animation: v2-settings-in 210ms cubic-bezier(0.22, 1, 0.36, 1); }
   [data-v2] section[aria-labelledby=interface-design-title] input[role=switch] { transition: background-color 0.18s ease; }
   [data-v2] section[aria-labelledby=interface-design-title] input[role=switch]::before { transition: left 0.18s ease; }
   @keyframes v2-slide { from { transform: translateX(100%); } }
+  @keyframes v2-slide-out { to { transform: translateX(100%); } }
   @keyframes v2-enter { from { opacity: 0.45; translate: 0 5px; } }
   @keyframes v2-settings-in { from { opacity: 0; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
 }

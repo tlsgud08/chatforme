@@ -284,15 +284,11 @@ button.bg-brand:active:not(:disabled) {
 }
 :root[data-theme='custom'] .chat-image-link { opacity: var(--secondary-extra-opacity); }
 
-/* User messages sit on the accent surface in classic mode, or page ink in refined mode. */
+/* User messages sit on the accent surface. */
 .chat-user-muted-text {
   font-style: normal;
   color: var(--custom-accent-text, #fff);
   opacity: .65;
-}
-.chat-message-list[data-user-bubble='refined'] .chat-message-body[data-user-message] .chat-user-muted-text {
-  color: var(--chat-secondary-color, var(--page-text));
-  opacity: var(--chat-secondary-opacity, .65);
 }
 
 /* Account-selected weights apply to message text and fenced status content. */

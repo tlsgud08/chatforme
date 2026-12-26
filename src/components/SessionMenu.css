@@ -132,7 +132,7 @@
 .session-menu .inu-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:400px){.session-menu .inu-content{padding-left:13px;padding-right:13px}}
 @media(pointer:coarse){.session-menu .inu-button,.session-menu .inu-icon,.session-menu .inu-segment button{min-height:44px}.session-menu input:not([type=range]):not([type=checkbox]),.session-menu select,.session-menu textarea{font-size:16px}.session-menu .inu-switch-row{min-height:44px}.session-menu .inu-item-actions button{min-height:44px}}
-@media(prefers-reduced-motion:no-preference){.session-menu{animation:inu-backdrop-in 150ms ease-out}@keyframes inu-backdrop-in{from{opacity:0}}}
+@media(prefers-reduced-motion:no-preference){.session-menu{animation:inu-backdrop-in 150ms ease-out}.session-menu[data-closing='true']{pointer-events:none;animation:inu-backdrop-out 180ms ease-in forwards}@keyframes inu-backdrop-in{from{opacity:0}}@keyframes inu-backdrop-out{to{opacity:0}}}
 @media(prefers-reduced-motion:reduce){.session-menu .inu-switch,.session-menu .inu-switch:after{transition:none}}
 
 .session-menu .inu-home,.session-menu .inu-subpage{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--inu-bg)}
