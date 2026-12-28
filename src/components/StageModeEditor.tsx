@@ -8,6 +8,7 @@ import {
   normalizeStageConfig,
   resolveCharacterImageUrl,
   resolveLocationImageUrl,
+  shouldAutoFlipForPosition,
   STAGE_CUTSCENE_CATEGORIES,
   STAGE_DIALOGUE_SHAPES,
   STAGE_FALLBACK_ASSETS,
@@ -83,12 +84,14 @@ function CharacterScaleComparison({
   locations,
   breathingEnabled,
   previewEmotion,
+  ui,
 }: {
   character: StageCharacter;
   allCharacters: StageCharacter[];
   locations: StageLocation[];
   breathingEnabled: boolean;
   previewEmotion: string;
+  ui: StageUiAppearance;
 }) {
   const peers = allCharacters.filter(c => c.id !== character.id);
   const [compareId, setCompareId] = useState<string>('__guide__');
@@ -104,6 +107,19 @@ function CharacterScaleComparison({
     { value: '__guide__', label: '기본 실루엣 (100% 기준)' },
     ...peers.map(c => ({ value: c.id, label: c.name.trim() || c.aliases.find(a => a.trim())?.trim() || c.full_name.trim() || '이름 없는 인물' })),
   ];
+
+  const peerFlipped = comparePeer
+    ? (comparePeer.auto_flip ? shouldAutoFlipForPosition(comparePeer, 'left') : comparePeer.flip === true)
+    : false;
+  const charFlipped = character.auto_flip
+    ? shouldAutoFlipForPosition(character, 'right')
+    : character.flip === true;
+
+  const dialoguePreviewStyle = {
+    '--stage-accent': ui.accent_color,
+    '--stage-panel': ui.panel_bg_color,
+    '--stage-text': ui.text_color,
+  } as CSSProperties;
 
   return (
     <div className="space-y-2 rounded-xl border border-surface2 bg-surface2/40 p-3">
@@ -137,10 +153,30 @@ function CharacterScaleComparison({
       </div>
 
       <div
-        className={`stage-preview-stage mx-auto w-full ${ratio === 'portrait' ? 'aspect-[9/14] max-w-[240px]' : 'aspect-[16/9]'}`}
-        style={{ backgroundImage: `linear-gradient(to top, rgba(9,13,22,0.72), rgba(9,13,22,0.22)), url(${sampleBg})`, backgroundSize: 'cover', backgroundPosition: 'center' }}
+        className={`stage-preview-stage mx-auto w-full ${ratio === 'portrait' ? 'aspect-[9/14] max-w-[260px]' : 'aspect-[16/9]'}`}
+        style={{
+          ...dialoguePreviewStyle,
+          backgroundImage: `linear-gradient(to top, rgba(9,13,22,0.72), rgba(9,13,22,0.22)), url(${sampleBg})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }}
       >
         <div className="stage-preview-grid" />
+
+        {/* Top corner scale pills so they never cover the dialogue box */}
+        <div className="pointer-events-none absolute inset-x-2.5 top-2 z-10 flex items-center justify-between gap-2">
+          <span className="whitespace-nowrap rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-slate-300">
+            {comparePeer ? `${comparePeer.name || '비교 인물'} (${comparePeer.scale}%)` : '기준 100%'}
+          </span>
+          <span
+            className="whitespace-nowrap rounded bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white"
+            style={{ borderLeft: `3px solid ${character.color}` }}
+          >
+            {character.name || '현재 인물'} ({character.scale}%)
+          </span>
+        </div>
+
+        {/* Standing figures */}
         <div className="relative flex h-full w-full items-end justify-center gap-2 px-3 pt-4">
           {comparePeer ? (
             <div className="relative flex h-[86%] w-[44%] items-end justify-center">
@@ -151,13 +187,10 @@ function CharacterScaleComparison({
                 style={{
                   '--stage-scale': comparePeer.scale / 100,
                   '--stage-offset-y': `${comparePeer.offset_y}%`,
-                  '--stage-flip': comparePeer.flip ? -1 : 1,
+                  '--stage-flip': peerFlipped ? -1 : 1,
                   '--stage-breathe-delay': '-1.7s',
                 } as CSSProperties}
               />
-              <span className="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-slate-300">
-                {comparePeer.name || '비교 인물'} ({comparePeer.scale}%)
-              </span>
             </div>
           ) : (
             <div className="relative flex h-[86%] w-[40%] items-end justify-center">
@@ -167,9 +200,6 @@ function CharacterScaleComparison({
                 className="stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-65"
                 style={{ '--stage-scale': 1, '--stage-offset-y': '0%', '--stage-flip': 1 } as CSSProperties}
               />
-              <span className="pointer-events-none absolute bottom-1.5 whitespace-nowrap rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-slate-300">
-                기준 100%
-              </span>
             </div>
           )}
 
@@ -181,16 +211,28 @@ function CharacterScaleComparison({
               style={{
                 '--stage-scale': character.scale / 100,
                 '--stage-offset-y': `${character.offset_y}%`,
-                '--stage-flip': character.flip ? -1 : 1,
+                '--stage-flip': charFlipped ? -1 : 1,
                 '--stage-breathe-delay': '0s',
               } as CSSProperties}
             />
-            <span
-              className="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white"
-              style={{ borderLeft: `3px solid ${character.color}` }}
-            >
-              {character.name || '현재 인물'} ({character.scale}%)
-            </span>
+          </div>
+        </div>
+
+        {/* Bottom dialogue box overlay matching actual stage chat box */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
+          <div className={`stage-dialogue-preview is-compact shape-${ui.dialogue_shape}`}>
+            <div className="mb-0.5 flex items-center gap-1.5">
+              <span
+                className="h-3 w-[2.5px] rounded-full"
+                style={{ backgroundColor: character.color }}
+              />
+              <span className="truncate text-[11px] font-bold tracking-wide">
+                {character.name.trim() || '현재 인물'}
+              </span>
+            </div>
+            <p className="line-clamp-2 text-[10px] leading-snug opacity-90">
+              대사창이 이 높이까지 올라와요. 얼굴과 상체가 잘 보이도록 크기와 위치를 맞춰 보세요.
+            </p>
           </div>
         </div>
       </div>
@@ -222,6 +264,8 @@ export default function StageModeEditor({ config, onChange }: Props) {
       default_image_url: '',
       scale: 100,
       offset_y: 0,
+      auto_flip: false,
+      facing: 'right',
       emotions: [],
     };
     update({ characters: [...stage.characters, next] });
@@ -716,37 +760,65 @@ export default function StageModeEditor({ config, onChange }: Props) {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-slate-400">이름표 색</span>
-                    <input
-                      type="color"
-                      aria-label={`${ch.name || `인물 ${idx + 1}`} 이름표 색`}
-                      value={ch.color}
-                      onChange={e => patchCharacter(ch.id, { color: e.target.value })}
-                      className="h-7 w-7 cursor-pointer rounded bg-transparent"
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-slate-400">이름표 색</span>
+                  <input
+                    type="color"
+                    aria-label={`${ch.name || `인물 ${idx + 1}`} 이름표 색`}
+                    value={ch.color}
+                    onChange={e => patchCharacter(ch.id, { color: e.target.value })}
+                    className="h-7 w-7 cursor-pointer rounded bg-transparent"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {STAGE_SPEAKER_PALETTE.map(hex => (
+                      <button
+                        key={hex}
+                        type="button"
+                        aria-label={`색상 ${hex}`}
+                        onClick={() => patchCharacter(ch.id, { color: hex })}
+                        className={`h-5 w-5 rounded-full border ${ch.color.toLowerCase() === hex ? 'border-white scale-110' : 'border-transparent opacity-80'}`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {/* 위치별 자동 좌우 반전 & 기본 시선 방향 */}
+                <div className="flex flex-col gap-2 rounded-lg bg-surface2/50 px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-medium text-slate-200">위치별 자동 좌우 반전</span>
+                      <p className="text-[11px] text-slate-400">
+                        좌·우 배치 시 화면 중앙(상대방 쪽)을 바라보도록 자동으로 반전해요.
+                      </p>
+                    </div>
+                    <Toggle
+                      checked={ch.auto_flip === true}
+                      onChange={auto_flip => patchCharacter(ch.id, { auto_flip, flip: false })}
+                      aria-label={`${ch.name || `인물 ${idx + 1}`} 위치별 자동 좌우 반전`}
                     />
-                    <div className="flex flex-wrap gap-1.5">
-                      {STAGE_SPEAKER_PALETTE.map(hex => (
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2">
+                    <span className="text-[11px] text-slate-400">이미지 기본 방향</span>
+                    <div className="flex rounded-lg bg-surface p-0.5 text-[11px]">
+                      {([
+                        ['right', '오른쪽 봄 →'],
+                        ['left', '← 왼쪽 봄'],
+                      ] as const).map(([dir, label]) => (
                         <button
-                          key={hex}
+                          key={dir}
                           type="button"
-                          aria-label={`색상 ${hex}`}
-                          onClick={() => patchCharacter(ch.id, { color: hex })}
-                          className={`h-5 w-5 rounded-full border ${ch.color.toLowerCase() === hex ? 'border-white scale-110' : 'border-transparent opacity-80'}`}
-                          style={{ backgroundColor: hex }}
-                        />
+                          aria-pressed={(ch.facing ?? 'right') === dir}
+                          onClick={() => patchCharacter(ch.id, { facing: dir })}
+                          className={`rounded-md px-2.5 py-1 transition-colors ${
+                            (ch.facing ?? 'right') === dir ? 'bg-brand text-white' : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {label}
+                        </button>
                       ))}
                     </div>
                   </div>
-                  <label className="flex items-center gap-2 text-xs text-slate-300">
-                    <span>좌우 반전</span>
-                    <Toggle
-                      checked={ch.flip === true}
-                      onChange={flip => patchCharacter(ch.id, { flip })}
-                      aria-label={`${ch.name || `인물 ${idx + 1}`} 좌우 반전`}
-                    />
-                  </label>
                 </div>
 
                 <div>
@@ -811,6 +883,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
                   locations={stage.locations}
                   breathingEnabled={stage.breathing_enabled}
                   previewEmotion={activeEmotion}
+                  ui={stage.ui}
                 />
 
                 {/* 감정 슬롯 */}
@@ -881,9 +954,9 @@ export default function StageModeEditor({ config, onChange }: Props) {
         <div className="flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs text-slate-300">장소별로 낮·밤 배경의 가로형·세로형 이미지를 등록해요.</p>
+              <p className="text-xs text-slate-300">장소별로 낮·밤 배경 또는 단일 시간대 배경의 가로형·세로형 이미지를 등록해요.</p>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                가로형·세로형 중 하나만 넣어도 반대 비율 화면에서는 비율을 유지하고 남은 여백을 자연스럽게 블러 처리합니다. AI는 <code className="rounded bg-surface2 px-1 py-0.5">{'{{bg::장소이름:낮}}'}</code> / <code className="rounded bg-surface2 px-1 py-0.5">{'{{bg::장소이름:밤}}'}</code>으로 전환해요.
+                장소를 <strong>1개만</strong> 등록하면 별도 태그 없이도 기본 배경으로 자동 고정됩니다. 가로형·세로형 중 하나만 넣어도 반대 비율 화면에서는 여백을 자연스럽게 블러 처리합니다.
               </p>
             </div>
             <button
@@ -897,15 +970,22 @@ export default function StageModeEditor({ config, onChange }: Props) {
 
           {stage.locations.length === 0 && (
             <div className="rounded-xl border border-dashed border-surface2 p-6 text-center text-xs text-slate-500">
-              등록된 장소가 없습니다.<br />주요 배경의 낮·밤 외부 이미지 링크를 추가해 보세요.
+              등록된 장소가 없습니다.<br />주요 배경의 외부 이미지 링크를 추가해 보세요.
             </div>
           )}
 
           {stage.locations.map((loc, idx) => (
             <section key={loc.id} className="flex flex-col gap-3 rounded-xl bg-surface p-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-white">{loc.name.trim() || `장소 ${idx + 1}`}</span>
-                <button type="button" onClick={() => removeLocation(loc.id)} className="text-xs text-red-400 hover:underline">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-white">{loc.name.trim() || `장소 ${idx + 1}`}</span>
+                  {stage.locations.length === 1 && (
+                    <span className="rounded bg-brand/15 px-1.5 py-0.5 text-[10px] font-medium text-brand">
+                      기본 배경 (단일 장소 자동 적용)
+                    </span>
+                  )}
+                </div>
+                <button type="button" onClick={() => removeLocation(loc.id)} className="shrink-0 text-xs text-red-400 hover:underline">
                   삭제
                 </button>
               </div>
@@ -931,59 +1011,102 @@ export default function StageModeEditor({ config, onChange }: Props) {
                 </div>
               </div>
 
-              {/* 낮 배경 (가로형 / 세로형) */}
-              <div className="space-y-2 rounded-xl border border-surface2 p-3">
-                <span className="text-xs font-medium text-amber-200/90">☀ 낮 배경</span>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
-                    <input
-                      value={loc.day_image_url}
-                      onChange={e => patchLocation(loc.id, { day_image_url: e.target.value })}
-                      placeholder="https://example.com/base_day_wide.jpg"
-                      className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
-                    />
-                    <ImagePreviewBox url={loc.day_image_url} alt={`${loc.name || '장소'} 낮 가로형`} emptyLabel="낮 가로형 미리보기" />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
-                    <input
-                      value={loc.day_portrait_url}
-                      onChange={e => patchLocation(loc.id, { day_portrait_url: e.target.value })}
-                      placeholder="https://example.com/base_day_tall.jpg"
-                      className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
-                    />
-                    <ImagePreviewBox url={loc.day_portrait_url} alt={`${loc.name || '장소'} 낮 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="낮 세로형 미리보기" />
-                  </div>
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-surface2/50 px-3 py-2">
+                <div>
+                  <span className="text-xs font-medium text-slate-200">단일 시간대 사용 (낮·밤 구분 없음)</span>
+                  <p className="text-[11px] text-slate-400">켜면 낮·밤 구분 없이 하나의 배경 이미지만 사용해요.</p>
                 </div>
+                <Toggle
+                  checked={loc.single_period === true}
+                  onChange={single_period => patchLocation(loc.id, { single_period })}
+                  aria-label={`${loc.name || `장소 ${idx + 1}`} 단일 시간대 사용`}
+                />
               </div>
 
-              {/* 밤 배경 (가로형 / 세로형) */}
-              <div className="space-y-2 rounded-xl border border-surface2 p-3">
-                <span className="text-xs font-medium text-sky-200/90">🌙 밤 배경</span>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
-                    <input
-                      value={loc.night_image_url}
-                      onChange={e => patchLocation(loc.id, { night_image_url: e.target.value })}
-                      placeholder="https://example.com/base_night_wide.jpg"
-                      className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
-                    />
-                    <ImagePreviewBox url={loc.night_image_url} alt={`${loc.name || '장소'} 밤 가로형`} emptyLabel="밤 가로형 미리보기" />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
-                    <input
-                      value={loc.night_portrait_url}
-                      onChange={e => patchLocation(loc.id, { night_portrait_url: e.target.value })}
-                      placeholder="https://example.com/base_night_tall.jpg"
-                      className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
-                    />
-                    <ImagePreviewBox url={loc.night_portrait_url} alt={`${loc.name || '장소'} 밤 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="밤 세로형 미리보기" />
+              {loc.single_period ? (
+                /* 단일 시간대 배경 (가로형 / 세로형) */
+                <div className="space-y-2 rounded-xl border border-surface2 p-3">
+                  <span className="text-xs font-medium text-slate-200">배경 이미지 (단일 시간대)</span>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
+                      <input
+                        value={loc.day_image_url}
+                        onChange={e => patchLocation(loc.id, { day_image_url: e.target.value })}
+                        placeholder="https://example.com/bg_wide.jpg"
+                        className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                      />
+                      <ImagePreviewBox url={loc.day_image_url} alt={`${loc.name || '장소'} 가로형`} emptyLabel="가로형 미리보기" />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
+                      <input
+                        value={loc.day_portrait_url}
+                        onChange={e => patchLocation(loc.id, { day_portrait_url: e.target.value })}
+                        placeholder="https://example.com/bg_tall.jpg"
+                        className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                      />
+                      <ImagePreviewBox url={loc.day_portrait_url} alt={`${loc.name || '장소'} 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="세로형 미리보기" />
+                    </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <>
+                  {/* 낮 배경 (가로형 / 세로형) */}
+                  <div className="space-y-2 rounded-xl border border-surface2 p-3">
+                    <span className="text-xs font-medium text-amber-200/90">☀ 낮 배경</span>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
+                        <input
+                          value={loc.day_image_url}
+                          onChange={e => patchLocation(loc.id, { day_image_url: e.target.value })}
+                          placeholder="https://example.com/base_day_wide.jpg"
+                          className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                        />
+                        <ImagePreviewBox url={loc.day_image_url} alt={`${loc.name || '장소'} 낮 가로형`} emptyLabel="낮 가로형 미리보기" />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
+                        <input
+                          value={loc.day_portrait_url}
+                          onChange={e => patchLocation(loc.id, { day_portrait_url: e.target.value })}
+                          placeholder="https://example.com/base_day_tall.jpg"
+                          className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                        />
+                        <ImagePreviewBox url={loc.day_portrait_url} alt={`${loc.name || '장소'} 낮 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="낮 세로형 미리보기" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 밤 배경 (가로형 / 세로형) */}
+                  <div className="space-y-2 rounded-xl border border-surface2 p-3">
+                    <span className="text-xs font-medium text-sky-200/90">🌙 밤 배경</span>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
+                        <input
+                          value={loc.night_image_url}
+                          onChange={e => patchLocation(loc.id, { night_image_url: e.target.value })}
+                          placeholder="https://example.com/base_night_wide.jpg"
+                          className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                        />
+                        <ImagePreviewBox url={loc.night_image_url} alt={`${loc.name || '장소'} 밤 가로형`} emptyLabel="밤 가로형 미리보기" />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
+                        <input
+                          value={loc.night_portrait_url}
+                          onChange={e => patchLocation(loc.id, { night_portrait_url: e.target.value })}
+                          placeholder="https://example.com/base_night_tall.jpg"
+                          className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                        />
+                        <ImagePreviewBox url={loc.night_portrait_url} alt={`${loc.name || '장소'} 밤 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="밤 세로형 미리보기" />
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
             </section>
           ))}
         </div>

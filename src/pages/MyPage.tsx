@@ -1,12 +1,14 @@
 import InterfaceIcon from '@/components/InterfaceIcon';
 import ModernPageHeading from '@/components/ModernPageHeading';
 import { FriendsEntry } from '@/components/Friends';
+import PersonaStageImageEditor from '@/components/PersonaStageImageEditor';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { getApiKey } from '@/lib/apiKeys';
 import { formatKrw, useUsdKrwRate } from '@/lib/exchangeRate';
+import { createDefaultPersonaStageImage, normalizePersonaStageImage, type PersonaStageImageConfig } from '@/lib/stageConfig';
 import type { Persona, Profile } from '@/types/db';
 
 interface OpenRouterCredit {
@@ -31,6 +33,7 @@ export default function MyPage() {
   const [editingPersona, setEditingPersona] = useState<Persona | null>(null);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newStageImage, setNewStageImage] = useState<PersonaStageImageConfig>(() => createDefaultPersonaStageImage());
   const [showAddForm, setShowAddForm] = useState(false);
 
   useEffect(() => {
@@ -81,26 +84,47 @@ export default function MyPage() {
   async function addPersona() {
     if (!newName.trim() || !user) return;
     const isFirst = personas.length === 0;
+    const stagePayload = newStageImage.enabled || newStageImage.image_url.trim()
+      ? normalizePersonaStageImage(newStageImage)
+      : null;
     const { data, error } = await supabase
       .from('personas')
-      .insert({ user_id: user.id, name: newName.trim(), description: newDesc.trim(), is_default: isFirst })
+      .insert({
+        user_id: user.id,
+        name: newName.trim(),
+        description: newDesc.trim(),
+        is_default: isFirst,
+        stage_image: stagePayload,
+      })
       .select('*')
       .single();
     if (error) { flash('저장 실패: ' + error.message); return; }
     setPersonas((p) => [...p, data as Persona]);
     setNewName('');
     setNewDesc('');
+    setNewStageImage(createDefaultPersonaStageImage());
     setShowAddForm(false);
   }
 
   async function updatePersona() {
     if (!editingPersona) return;
+    const normalizedStage = editingPersona.stage_image
+      ? normalizePersonaStageImage(editingPersona.stage_image)
+      : null;
+    const stagePayload = normalizedStage && (normalizedStage.enabled || normalizedStage.image_url.trim())
+      ? normalizedStage
+      : null;
+    const updatedPersona: Persona = { ...editingPersona, stage_image: stagePayload };
     const { error } = await supabase
       .from('personas')
-      .update({ name: editingPersona.name, description: editingPersona.description })
-      .eq('id', editingPersona.id);
+      .update({
+        name: updatedPersona.name,
+        description: updatedPersona.description,
+        stage_image: stagePayload,
+      })
+      .eq('id', updatedPersona.id);
     if (error) { flash('저장 실패: ' + error.message); return; }
-    setPersonas((p) => p.map((x) => (x.id === editingPersona.id ? editingPersona : x)));
+    setPersonas((p) => p.map((x) => (x.id === updatedPersona.id ? updatedPersona : x)));
     setEditingPersona(null);
   }
 
@@ -309,6 +333,11 @@ export default function MyPage() {
               />
               <p className={`mt-0.5 text-right text-[11px] ${newDesc.length > 500 ? 'text-red-400' : 'text-slate-500'}`}>{newDesc.length}/500</p>
             </div>
+            <PersonaStageImageEditor
+              value={newStageImage}
+              personaName={newName}
+              onChange={setNewStageImage}
+            />
             <button
               onClick={addPersona}
               disabled={!newName.trim() || newName.length > 20 || newDesc.length > 500}
@@ -344,6 +373,11 @@ export default function MyPage() {
                   />
                   <p className={`mt-0.5 text-right text-[11px] ${editingPersona.description.length > 500 ? 'text-red-400' : 'text-slate-500'}`}>{editingPersona.description.length}/500</p>
                 </div>
+                <PersonaStageImageEditor
+                  value={editingPersona.stage_image}
+                  personaName={editingPersona.name}
+                  onChange={(stage_image) => setEditingPersona({ ...editingPersona, stage_image })}
+                />
                 <div className="flex gap-2">
                   <button
                     onClick={updatePersona}
@@ -363,6 +397,7 @@ export default function MyPage() {
                   <div className="flex items-center gap-1.5">
                     <p className="font-semibold text-white">{p.name}</p>
                     {p.is_default && <span className="rounded bg-brand/20 px-1.5 py-0.5 text-[10px] text-brand">기본</span>}
+                    {p.stage_image?.enabled && <span className="rounded bg-brand/15 px-1.5 py-0.5 text-[10px] text-brand">스테이지</span>}
                   </div>
                   <p className="mt-0.5 line-clamp-2 text-xs text-slate-400">{p.description}</p>
                 </div>

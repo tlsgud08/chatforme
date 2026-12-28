@@ -2,14 +2,20 @@ import type { Message } from '@/types/db';
 import {
   fallbackCharacterImageForName,
   findStageCharacterBySpeaker,
+  getSingleDefaultLocation,
   isValidExternalImageUrl,
+  normalizePersonaStageImage,
   normalizeStageConfig,
   resolveCharacterImageUrl,
   resolveLocationImageUrl,
+  shouldAutoFlipForPosition,
   STAGE_SPEAKER_PALETTE,
+  type PersonaStageImageConfig,
   type StageCharacter,
+  type StageCharacterFacing,
   type StageCutMode,
   type StageCutsceneCategory,
+  type StageLocation,
   type StageWorkConfig,
 } from './stageConfig';
 import {
@@ -38,6 +44,9 @@ export interface StageSlotCharacter {
   scale: number;
   offsetY: number;
   flip: boolean;
+  autoFlip: boolean;
+  facing: StageCharacterFacing;
+  manualFlip: boolean;
   motion: StageCharMotion | null;
   closeup: boolean;
   silhouette: boolean;
@@ -108,9 +117,30 @@ export interface ParsedStageConversation {
   latestState: StageSceneState;
 }
 
-export function createInitialSceneState(): StageSceneState {
+export function buildLocationBackground(
+  location: StageLocation,
+  period: 'day' | 'night' | null,
+): StageBackgroundState {
+  const effectivePeriod = location.single_period ? null : period;
+  const pickPeriod = (day: string, night: string) =>
+    location.single_period
+      ? (day.trim() || night.trim())
+      : effectivePeriod === 'night'
+        ? (night.trim() || day.trim())
+        : (day.trim() || night.trim());
   return {
-    background: null,
+    locationName: location.name.trim(),
+    period: effectivePeriod,
+    imageUrl: resolveLocationImageUrl(location, effectivePeriod),
+    landscapeImageUrl: pickPeriod(location.day_image_url, location.night_image_url),
+    portraitImageUrl: pickPeriod(location.day_portrait_url, location.night_portrait_url),
+  };
+}
+
+export function createInitialSceneState(config?: StageWorkConfig | null): StageSceneState {
+  const soleLocation = config ? getSingleDefaultLocation(config.locations) : null;
+  return {
+    background: soleLocation ? buildLocationBackground(soleLocation, null) : null,
     slots: { left: null, center: null, right: null },
     comm: null,
     cutscene: null,
@@ -280,8 +310,11 @@ function makeSlotCharacter(
     }
   }
 
-  const baseFlip = character?.flip === true;
-  const flip = motion === 'flip' ? !baseFlip : (prevSlot ? prevSlot.flip : baseFlip);
+  const autoFlip = character?.auto_flip === true;
+  const facing: StageCharacterFacing = character?.facing === 'left' ? 'left' : 'right';
+  const baseManualFlip = !autoFlip && character?.flip === true;
+  const prevManual = prevSlot ? prevSlot.manualFlip : baseManualFlip;
+  const manualFlip = motion === 'flip' ? !prevManual : prevManual;
   const closeup = motion === 'closeup' ? true : (motion && motion !== 'flip') ? false : (prevSlot?.closeup ?? false);
   const silhouette = motion === 'silhouette' ? true : (motion && motion !== 'flip') ? false : (prevSlot?.silhouette ?? false);
   return {
@@ -293,12 +326,24 @@ function makeSlotCharacter(
     color: character?.color ?? prevSlot?.color ?? fallbackColorForName(name),
     scale: character?.scale ?? 100,
     offsetY: character?.offset_y ?? 0,
-    flip,
+    flip: manualFlip,
+    autoFlip,
+    facing,
+    manualFlip,
     motion: motion === 'flip' ? null : motion,
     closeup,
     silhouette,
     lastSpokenSeq: seq,
   };
+}
+
+function syncSlotsFlip(slots: StageSceneState['slots']): void {
+  for (const pos of ['left', 'center', 'right'] as const) {
+    const slot = slots[pos];
+    if (!slot) continue;
+    const auto = shouldAutoFlipForPosition({ auto_flip: slot.autoFlip, facing: slot.facing }, pos);
+    slot.flip = auto !== slot.manualFlip;
+  }
 }
 
 function findSlotOfCharacter(
@@ -332,12 +377,13 @@ function autoPlaceSpeaker(
   if (existingPos) {
     const existing = state.slots[existingPos]!;
     existing.lastSpokenSeq = seq;
-    // Update square card portrait if an unregistered speaker has a new inline image above this line.
+    // Update portrait card if an unregistered speaker has a new inline image above this line.
     const hasRegisteredImg = !!character && !!resolveCharacterImageUrl(character, existing.emotion);
     if (!hasRegisteredImg && cardFallbackUrl && isValidExternalImageUrl(cardFallbackUrl)) {
       existing.imageUrl = cardFallbackUrl.trim();
       existing.displayStyle = 'card';
     }
+    syncSlotsFlip(state.slots);
     return;
   }
 
@@ -346,24 +392,25 @@ function autoPlaceSpeaker(
 
   if (!left && !center && !right) {
     state.slots.center = slot;
-    return;
-  }
-  if (!left && center && !right) {
+  } else if (!left && center && !right) {
     // Smooth 1 -> 2 person staging: shift first speaker to left, place new speaker on right.
     state.slots.left = center;
     state.slots.center = null;
     state.slots.right = slot;
-    return;
+  } else if (!left) {
+    state.slots.left = slot;
+  } else if (!right) {
+    state.slots.right = slot;
+  } else if (!center) {
+    state.slots.center = slot;
+  } else {
+    // All 3 full: replace least recently spoken slot.
+    const oldest = (['left', 'center', 'right'] as const).reduce((acc, pos) =>
+      (state.slots[pos]!.lastSpokenSeq < state.slots[acc]!.lastSpokenSeq ? pos : acc),
+    'left' as StageSlotPosition);
+    state.slots[oldest] = slot;
   }
-  if (!left) { state.slots.left = slot; return; }
-  if (!right) { state.slots.right = slot; return; }
-  if (!center) { state.slots.center = slot; return; }
-
-  // All 3 full: replace least recently spoken slot.
-  const oldest = (['left', 'center', 'right'] as const).reduce((acc, pos) =>
-    (state.slots[pos]!.lastSpokenSeq < state.slots[acc]!.lastSpokenSeq ? pos : acc),
-  'left' as StageSlotPosition);
-  state.slots[oldest] = slot;
+  syncSlotsFlip(state.slots);
 }
 
 function applyDirective(
@@ -396,17 +443,19 @@ function applyDirective(
     const matched = config.locations.find(
       loc => loc.name.trim().toLowerCase() === locName.toLowerCase(),
     );
-    const pickPeriod = (day: string, night: string) =>
-      period === 'night' ? (night.trim() || day.trim()) : (day.trim() || night.trim());
-    const landscapeImageUrl = matched ? pickPeriod(matched.day_image_url, matched.night_image_url) : '';
-    const portraitImageUrl = matched ? pickPeriod(matched.day_portrait_url, matched.night_portrait_url) : '';
-    state.background = {
-      locationName: matched?.name.trim() || locName,
-      period,
-      imageUrl: matched ? resolveLocationImageUrl(matched, period) : '',
-      landscapeImageUrl,
-      portraitImageUrl,
-    };
+    const soleLocation = getSingleDefaultLocation(config.locations);
+    const targetLocation = matched ?? soleLocation;
+    if (targetLocation) {
+      state.background = buildLocationBackground(targetLocation, period);
+    } else {
+      state.background = {
+        locationName: locName,
+        period,
+        imageUrl: '',
+        landscapeImageUrl: '',
+        portraitImageUrl: '',
+      };
+    }
     return false;
   }
 
@@ -543,6 +592,7 @@ function applyDirective(
         state.slots.center = nextSlot;
       }
     }
+    syncSlotsFlip(state.slots);
     return true;
   }
 
@@ -695,6 +745,30 @@ function extractAndApplyDirectives(
   return { cleaned: withoutImages.trim(), hadDirective, hadCharDirective };
 }
 
+export interface StagePersonaOption {
+  name?: string | null;
+  stageImage?: PersonaStageImageConfig | null;
+}
+
+function buildPersonaStageCharacter(persona?: StagePersonaOption | null): StageCharacter | null {
+  if (!persona?.stageImage) return null;
+  const img = normalizePersonaStageImage(persona.stageImage);
+  if (!img.enabled || !isValidExternalImageUrl(img.image_url)) return null;
+  return {
+    id: '__persona__',
+    name: persona.name?.trim() || '나',
+    full_name: '',
+    aliases: [],
+    color: STAGE_SPEAKER_PALETTE[0],
+    default_image_url: img.image_url.trim(),
+    scale: img.scale,
+    offset_y: img.offset_y,
+    auto_flip: img.auto_flip === true,
+    facing: img.facing === 'left' ? 'left' : 'right',
+    emotions: [],
+  };
+}
+
 /**
  * Parse a single assistant (or user) message into sequential StageBeat cuts.
  */
@@ -705,25 +779,35 @@ export function parseStageMessage(
     cutMode?: StageCutMode;
     initialState?: StageSceneState;
     streaming?: boolean;
+    persona?: StagePersonaOption | null;
   },
 ): ParsedStageMessage {
-  const config = normalizeStageConfig(rawConfig);
+  const baseConfig = normalizeStageConfig(rawConfig);
+  const personaChar = buildPersonaStageCharacter(options?.persona);
+  const config: StageWorkConfig = personaChar && !findStageCharacterBySpeaker(baseConfig.characters, personaChar.name)
+    ? { ...baseConfig, characters: [...baseConfig.characters, personaChar] }
+    : baseConfig;
   const cutMode = options?.cutMode ?? config.default_cut_mode;
   const streaming = options?.streaming ?? message.generation_status === 'streaming';
-  const state = options?.initialState ? cloneSceneState(options.initialState) : createInitialSceneState();
+  const state = options?.initialState ? cloneSceneState(options.initialState) : createInitialSceneState(config);
   clearTransientEffects(state);
 
   if (message.role === 'user') {
     const cleanText = stripStageDirectives(stripSyncDateTags(stripThemeDirectives(message.content))).trim();
+    if (cleanText && personaChar) {
+      autoPlaceSpeaker(state, personaChar, personaChar.name, 1);
+      state.activeSpeakerId = personaChar.id;
+      state.activeSpeakerName = personaChar.name;
+    }
     const beats: StageBeat[] = cleanText
       ? [{
           id: `${message.id}:0`,
           messageId: message.id,
           beatIndex: 0,
           kind: 'user',
-          speaker: null,
+          speaker: personaChar ? personaChar.name : null,
           speakerColor: null,
-          characterId: null,
+          characterId: personaChar ? personaChar.id : null,
           text: cleanText,
           rawEndOffset: message.content.length,
           state: cloneSceneState(state),
@@ -944,10 +1028,11 @@ export function parseStageConversation(
   messages: readonly Pick<Message, 'id' | 'role' | 'content' | 'generation_status' | 'is_hidden' | 'is_active_variant'>[],
   rawConfig: StageWorkConfig | null | undefined,
   cutMode?: StageCutMode,
+  persona?: StagePersonaOption | null,
 ): ParsedStageConversation {
   const config = normalizeStageConfig(rawConfig);
   const resolvedCutMode = cutMode ?? config.default_cut_mode;
-  let state = createInitialSceneState();
+  let state = createInitialSceneState(config);
   let latestStatusBlock: string | null = null;
   const parsedMessages: ParsedStageMessage[] = [];
   const allBeats: StageBeat[] = [];
@@ -959,6 +1044,7 @@ export function parseStageConversation(
       cutMode: resolvedCutMode,
       initialState: state,
       streaming: message.generation_status === 'streaming',
+      persona,
     });
     parsedMessages.push(parsed);
     allBeats.push(...parsed.beats);

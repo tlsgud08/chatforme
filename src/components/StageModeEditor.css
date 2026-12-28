@@ -101,6 +101,16 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 0 16px color-mix(in srgb, var(--stage-accent, #d4af37) 10%, transparent);
 }
 
+.stage-dialogue-preview.is-compact {
+  margin: 0 6px 6px;
+  padding: 8px 11px;
+}
+
+.stage-dialogue-preview.is-compact.shape-nikke {
+  margin: 0;
+  padding: 18px 12px 9px;
+}
+
 .stage-hud-strip {
   display: flex;
   align-items: center;

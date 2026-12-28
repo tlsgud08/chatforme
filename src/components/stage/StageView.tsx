@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEve
 import { ArrowUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight } from 'lucide-react';
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
-import { isValidStageImageUrl, normalizeStageConfig, STAGE_FALLBACK_ASSETS, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
+import { getSingleDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveLocationBackground, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { parseStageConversation, type StageBeat, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import MessageContent from '../MessageContent';
 import StatusCodeBlock from '../StatusCodeBlock';
@@ -13,6 +13,7 @@ import './StageView.css';
 interface Props {
   title: string;
   personaName?: string | null;
+  personaStageImage?: PersonaStageImageConfig | null;
   stageConfig: StageWorkConfig | null | undefined;
   cutMode: StageCutMode;
   breathingEnabled: boolean;
@@ -32,6 +33,8 @@ interface Props {
   onInterruptSend: (messageId: string, rawEndOffset: number) => Promise<void>;
   onStop: () => void;
   onReroll: () => void;
+  onDeleteMessage?: (messageId: string) => void;
+  deletingMessageId?: string | null;
   onBack: () => void;
   onTitleClick: () => void;
   onOpenMenu: () => void;
@@ -53,42 +56,12 @@ function renderStandingSlot(
   breathingEnabled: boolean,
   beatId: string,
 ) {
-  if (!slot || !isValidStageImageUrl(slot.imageUrl)) return null;
+  if (!slot || slot.displayStyle === 'card' || !isValidStageImageUrl(slot.imageUrl)) return null;
   const hasActiveSpeaker = !!activeSpeakerId;
   const isSpeaking = hasActiveSpeaker && slot.characterId === activeSpeakerId;
   const isDimmed = hasActiveSpeaker && !isSpeaking && !slot.silhouette;
   const motionClass = slot.motion && ['hop', 'shiver', 'nod'].includes(slot.motion) ? `motion-${slot.motion}` : '';
   const flipValue = slot.flip ? -1 : 1;
-
-  if (slot.displayStyle === 'card') {
-    return (
-      <div
-        key={position}
-        className={`stage-slot pos-${position} ${isSpeaking ? 'is-speaking' : ''}`}
-      >
-        <div
-          key={`${slot.characterId}:${slot.motion ? beatId : 'still'}`}
-          className={`stage-slot-motion ${motionClass}`}
-        >
-          <div
-            className={`stage-card-frame ${isDimmed ? 'is-dimmed' : ''}`}
-            style={{ '--card-accent': slot.color, '--slot-flip': flipValue } as CSSProperties}
-          >
-            <img
-              src={slot.imageUrl}
-              alt={slot.name}
-              draggable={false}
-              className="stage-card-img"
-            />
-            <div className="stage-card-caption">
-              <span className="h-3 w-[3px] shrink-0 rounded-full" style={{ backgroundColor: slot.color }} />
-              <span className="truncate">{slot.name}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div
@@ -122,9 +95,58 @@ function renderStandingSlot(
   );
 }
 
+function renderCardSlot(
+  position: StageSlotPosition,
+  align: 'left' | 'center' | 'right',
+  isSolo: boolean,
+  slot: StageSlotCharacter | null,
+  activeSpeakerId: string | null,
+  beatId: string,
+) {
+  if (!slot || slot.displayStyle !== 'card' || !isValidStageImageUrl(slot.imageUrl)) return null;
+  const hasActiveSpeaker = !!activeSpeakerId;
+  const isSpeaking = hasActiveSpeaker && slot.characterId === activeSpeakerId;
+  const isDimmed = hasActiveSpeaker && !isSpeaking && !slot.silhouette;
+  const motionClass = slot.motion && ['hop', 'shiver', 'nod'].includes(slot.motion) ? `motion-${slot.motion}` : '';
+  const flipValue = slot.flip ? -1 : 1;
+  const edgeClass = align === 'left' ? 'edge-right' : align === 'right' ? 'edge-left' : 'edge-both';
+
+  return (
+    <div
+      key={`card:${position}`}
+      className={`stage-card-item align-${align} ${isSolo ? 'is-solo' : ''} ${isSpeaking ? 'is-speaking' : ''}`}
+    >
+      <div
+        key={`${slot.characterId}:${slot.motion ? beatId : 'still'}`}
+        className={`stage-card-motion ${motionClass}`}
+      >
+        <div
+          className={`stage-card-frame ${edgeClass} ${isDimmed ? 'is-dimmed' : ''}`}
+          style={{ '--slot-flip': flipValue } as CSSProperties}
+        >
+          <img
+            src={slot.imageUrl}
+            alt={slot.name}
+            draggable={false}
+            className="stage-card-img"
+          />
+          <img
+            src={slot.imageUrl}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="stage-card-blur"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function StageView({
   title,
   personaName,
+  personaStageImage,
   stageConfig,
   cutMode,
   breathingEnabled,
@@ -144,6 +166,8 @@ export default function StageView({
   onInterruptSend,
   onStop,
   onReroll,
+  onDeleteMessage,
+  deletingMessageId,
   onBack,
   onTitleClick,
   onOpenMenu,
@@ -174,8 +198,11 @@ export default function StageView({
   }, [messages, sending, streamingContent, liveMessageId]);
 
   const parsed = useMemo(
-    () => parseStageConversation(effectiveMessages, config, cutMode),
-    [effectiveMessages, config, cutMode],
+    () => parseStageConversation(effectiveMessages, config, cutMode, {
+      name: personaName,
+      stageImage: personaStageImage ?? null,
+    }),
+    [effectiveMessages, config, cutMode, personaName, personaStageImage],
   );
 
   const beats = parsed.allBeats;
@@ -338,6 +365,16 @@ export default function StageView({
     if (el?.closest('button, a, input, textarea, [data-spoiler], .spoiler, .stage-composer-dock, .stage-topbar, .stage-blur-overlay')) {
       return;
     }
+    // Left 28% of stage steps back to previous beat; right 72% advances forward.
+    const rect = rootRef.current?.getBoundingClientRect();
+    if (rect && rect.width > 0) {
+      const ratioX = (event.clientX - rect.left) / rect.width;
+      if (ratioX < 0.28) {
+        setAutoPlay(false);
+        setBeatIndex(prev => Math.max(0, prev - 1));
+        return;
+      }
+    }
     if (!isLastBeat) {
       setBeatIndex(prev => Math.min(prev + 1, totalBeats - 1));
     }
@@ -390,12 +427,22 @@ export default function StageView({
     if (orientation === 'portrait') {
       if (port) return { url: port, matchedOrientation: true };
       if (land) return { url: land, matchedOrientation: false };
-      return { url: STAGE_FALLBACK_ASSETS.bgPortrait, matchedOrientation: true };
+    } else {
+      if (land) return { url: land, matchedOrientation: true };
+      if (port) return { url: port, matchedOrientation: false };
     }
-    if (land) return { url: land, matchedOrientation: true };
-    if (port) return { url: port, matchedOrientation: false };
-    return { url: STAGE_FALLBACK_ASSETS.bgLandscape, matchedOrientation: true };
-  }, [currentState.background, orientation]);
+    const soleLocation = getSingleDefaultLocation(config.locations);
+    if (soleLocation) {
+      const resolved = resolveLocationBackground(soleLocation, null, orientation);
+      if (resolved.imageUrl) {
+        return { url: resolved.imageUrl, matchedOrientation: resolved.matchedOrientation };
+      }
+    }
+    return {
+      url: orientation === 'portrait' ? STAGE_FALLBACK_ASSETS.bgPortrait : STAGE_FALLBACK_ASSETS.bgLandscape,
+      matchedOrientation: true,
+    };
+  }, [currentState.background, config.locations, orientation]);
 
   const bgUrl = resolvedBg.url;
   const cgUrl = currentState.cutscene?.imageUrl ?? '';
@@ -443,13 +490,31 @@ export default function StageView({
           <div className="stage-bg-vignette" />
         </div>
 
-        {/* Character Standings (hidden while full-screen CG is active) */}
+        {/* Character Standings & Unregistered Landscape Cards (hidden while full-screen CG is active) */}
         {!showCg && (
-          <div className="stage-standing-layer">
-            {renderStandingSlot('left', currentState.slots.left, currentState.activeSpeakerId, breathingEnabled, currentBeat?.id ?? '0')}
-            {renderStandingSlot('center', currentState.slots.center, currentState.activeSpeakerId, breathingEnabled, currentBeat?.id ?? '0')}
-            {renderStandingSlot('right', currentState.slots.right, currentState.activeSpeakerId, breathingEnabled, currentBeat?.id ?? '0')}
-          </div>
+          <>
+            <div className="stage-standing-layer">
+              {renderStandingSlot('left', currentState.slots.left, currentState.activeSpeakerId, breathingEnabled, currentBeat?.id ?? '0')}
+              {renderStandingSlot('center', currentState.slots.center, currentState.activeSpeakerId, breathingEnabled, currentBeat?.id ?? '0')}
+              {renderStandingSlot('right', currentState.slots.right, currentState.activeSpeakerId, breathingEnabled, currentBeat?.id ?? '0')}
+            </div>
+            {(currentState.slots.left?.displayStyle === 'card'
+              || currentState.slots.center?.displayStyle === 'card'
+              || currentState.slots.right?.displayStyle === 'card') && (
+              <div className="stage-card-layer">
+                {renderCardSlot('left', 'left', !currentState.slots.right && !currentState.slots.center, currentState.slots.left, currentState.activeSpeakerId, currentBeat?.id ?? '0')}
+                {renderCardSlot(
+                  'center',
+                  !currentState.slots.left && !currentState.slots.right ? 'left' : 'center',
+                  !currentState.slots.left && !currentState.slots.right,
+                  currentState.slots.center,
+                  currentState.activeSpeakerId,
+                  currentBeat?.id ?? '0',
+                )}
+                {renderCardSlot('right', 'right', !currentState.slots.left && !currentState.slots.center, currentState.slots.right, currentState.activeSpeakerId, currentBeat?.id ?? '0')}
+              </div>
+            )}
+          </>
         )}
 
         {/* Full-screen Cutscene CG Layer */}
@@ -823,29 +888,43 @@ export default function StageView({
                         {m.role === 'user' && m.command_name && <p className="mb-1 font-bold text-sky-200">/{m.command_name}</p>}
                         <MessageContent content={m.content} role={m.role} status={m.generation_status} showImages={showImages} />
                       </div>
-                      {firstBeatIdx >= 0 && (
-                        <div className="flex items-center justify-end gap-2 px-1">
+                      {(firstBeatIdx >= 0 || onDeleteMessage) && (
+                        <div className="flex items-center justify-end gap-1.5 px-1">
                           {isCurrentTurn && (
                             <span className="text-[11px] font-medium" style={{ color: 'var(--stage-accent)' }}>
                               현재 위치
                             </span>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAutoPlay(false);
-                              setBeatIndex(firstBeatIdx);
-                              setLogOpen(false);
-                            }}
-                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                              isCurrentTurn
-                                ? 'border-white/25 bg-white/15 text-white hover:bg-white/25'
-                                : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white'
-                            }`}
-                          >
-                            <CornerDownRight size={12} />
-                            <span>{isCurrentTurn ? '이 턴 처음으로' : '이 턴으로 이동'}</span>
-                          </button>
+                          {firstBeatIdx >= 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAutoPlay(false);
+                                setBeatIndex(firstBeatIdx);
+                                setLogOpen(false);
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                                isCurrentTurn
+                                  ? 'border-white/25 bg-white/15 text-white hover:bg-white/25'
+                                  : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white'
+                              }`}
+                            >
+                              <CornerDownRight size={12} />
+                              <span>{isCurrentTurn ? '이 턴 처음으로' : '이 턴으로 이동'}</span>
+                            </button>
+                          )}
+                          {onDeleteMessage && (
+                            <button
+                              type="button"
+                              disabled={sending || !contextReady || deletingMessageId === m.id}
+                              onClick={() => onDeleteMessage(m.id)}
+                              aria-label="메시지 삭제"
+                              title="삭제"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-[#DA7F88] transition-colors hover:bg-red-500/20 disabled:opacity-40"
+                            >
+                              <InterfaceIcon name="delete" />
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>

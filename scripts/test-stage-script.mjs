@@ -237,14 +237,18 @@ NODE 04: COMPROMISED
   const stageAssembled = mod.assemblePrompt({
     systemPrompt: 'sys',
     mainPrompt: 'stage main',
+    autoThemeEnabled: true,
+    themePrompt: 'theme rules',
+    themeCatalog: '- 밤의거리',
     stageModeEnabled: true,
     stagePrompt: mod.DEFAULT_STAGE_DIRECTION_RULES,
     stageCatalog: mod.stageAssetCatalogPrompt(stageConfig),
     history,
     latestUserMessage: '다음',
   });
-  assert.ok(!stageAssembled.messages[0].content.includes('{{theme::'), 'stage mode strips theme tags before sending to AI');
+  assert.ok(stageAssembled.messages[0].content.includes('{{theme::밤의거리}}'), 'stage mode keeps theme tags when autoThemeEnabled');
   assert.ok(stageAssembled.messages[0].content.includes('{{bg::연구 기지:밤}}'), 'stage mode keeps stage tags for continuity');
+  assert.ok(stageAssembled.systemParts.core.includes('# Theme Change Rules'), 'theme rules remain active in Stage Mode');
   assert.ok(stageAssembled.systemParts.core.includes('# Stage Mode Rules'));
   assert.ok(stageAssembled.systemParts.core.includes('루시 (다른 이름: 루시 하퍼트)'));
 
@@ -253,7 +257,7 @@ NODE 04: COMPROMISED
   ]);
   assert.equal(exported, '**루시** | "안녕!"');
 
-  // 6b. Unregistered speaker with preceding ![](url) renders as square card; without image uses fallback silhouette; :flip works
+  // 6b. Unregistered speaker with preceding ![](url) renders as card; without image uses fallback silhouette; :flip & auto_flip & sole default location & persona image work
   const fallbackSample = `![](https://igx.kr/u/npc/1)
 **엘리시아** | "어서 오세요, 방문증 확인해 드릴게요."
 
@@ -268,8 +272,9 @@ NODE 04: COMPROMISED
     { cutMode: 'paragraph' },
   );
   assert.equal(parsedFallback.beats.length, 3);
+  assert.equal(parsedFallback.beats[0].state.background?.imageUrl, 'https://cdn.test/base_day.jpg', 'sole location auto-seeds as default background');
   const npcCardSlot = parsedFallback.beats[0].state.slots.center;
-  assert.equal(npcCardSlot?.displayStyle, 'card', 'unregistered speaker with preceding markdown image displays as square card');
+  assert.equal(npcCardSlot?.displayStyle, 'card', 'unregistered speaker with preceding markdown image displays as card');
   assert.equal(npcCardSlot?.imageUrl, 'https://igx.kr/u/npc/1');
 
   const guardSlot = parsedFallback.beats[1].state.slots.right;
@@ -283,6 +288,44 @@ NODE 04: COMPROMISED
   assert.equal(flippedLucy?.characterId, 'lucy');
   assert.equal(flippedLucy?.displayStyle, 'standing');
   assert.equal(flippedLucy?.flip, true, ':flip directive mirrors standing character');
+
+  // 6c. Auto-flip by position & Persona Stage standing image
+  const autoFlipConfig = mod.normalizeStageConfig({
+    enabled: true,
+    characters: [
+      {
+        id: 'lucy',
+        name: '루시',
+        default_image_url: 'https://cdn.test/lucy_base.png',
+        auto_flip: true,
+        facing: 'right',
+      },
+    ],
+  });
+  const convoWithPersona = mod.parseStageConversation(
+    [
+      { id: 'u1', role: 'user', content: '안녕 루시!', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'a1', role: 'assistant', content: '**루시** | "반가워!"', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+    ],
+    autoFlipConfig,
+    'paragraph',
+    {
+      name: '앨리스',
+      stageImage: {
+        enabled: true,
+        image_url: 'https://cdn.test/alice_pc.png',
+        scale: 95,
+        offset_y: 4,
+        auto_flip: true,
+        facing: 'left',
+      },
+    },
+  );
+  assert.equal(convoWithPersona.allBeats[0].state.slots.center?.characterId, '__persona__', 'persona standing image enters on user turn');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.left?.characterId, '__persona__', 'persona shifts left when NPC enters');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.left?.flip, true, 'left-facing persona auto-flips on left slot to face center');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.right?.characterId, 'lucy');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.right?.flip, true, 'right-facing NPC auto-flips on right slot to face center');
 
   // 7. Standard chat mode amber tag highlighting (remarkStageTag)
   const tree = mod.fromMarkdown('{{bg::연구 기지:밤}} 대사 `{{char::코드안}}`\n\n```\n{{fx::shake}}\n```');

@@ -1642,6 +1642,7 @@ export default function ChatPage() {
           <StageView
             title={currentSession.title || work.title}
             personaName={persona?.name ?? null}
+            personaStageImage={persona?.stage_image ?? null}
             stageConfig={work.stage_config}
             cutMode={effectiveStageCutMode}
             breathingEnabled={effectiveStageBreathing}
@@ -1661,6 +1662,8 @@ export default function ChatPage() {
             onInterruptSend={interruptAndSend}
             onStop={() => (sessionId ? activeGenerations.get(sessionId)?.controller : abortControllerRef.current)?.abort('사용자가 응답 생성을 중단했습니다.')}
             onReroll={() => setRerollSessionId(sessionId ?? null)}
+            onDeleteMessage={(id) => void deleteMsg(id)}
+            deletingMessageId={deletingMessageId}
             onBack={() => navigate(sessionListPath)}
             onTitleClick={() => navigate(`/works/${work.id}`)}
             onOpenMenu={() => setMenuOpen(true)}

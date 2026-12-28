@@ -31,6 +31,36 @@ function parseTurnLimit(value: string) {
   return /^[0-9]+$/.test(value) && Number.isSafeInteger(limit) ? limit : null;
 }
 
+function isSessionStageActive(session: SessionRow): boolean {
+  if (session.stage_mode === 'stage') return true;
+  if (session.stage_mode === 'standard') return false;
+  return session.works?.stage_config?.enabled === true && session.works.stage_config.default_mode === 'stage';
+}
+
+function StageModeAccentIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-label="스테이지 모드"
+      className="h-4 w-4 shrink-0 text-brand"
+    >
+      <title>스테이지 모드</title>
+      <rect x="2.5" y="4" width="19" height="14.5" rx="2.75" stroke="currentColor" strokeWidth="1.75" />
+      <path d="M2.5 8.5C5.2 8.2 7 6.6 7.4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M21.5 8.5C18.8 8.2 17 6.6 16.6 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M12 7.4L12.95 9.65L15.2 10.6L12.95 11.55L12 13.8L11.05 11.55L8.8 10.6L11.05 9.65L12 7.4Z"
+        fill="currentColor"
+      />
+      <path d="M6.5 15.6H17.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />
+      <path d="M9 21H15" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
+    </svg>
+  );
+}
+
 function loadTurnLimit() {
   try {
     return String(parseTurnLimit(localStorage.getItem(SELECTION_TURN_LIMIT_KEY) ?? '') ?? 1);
@@ -77,7 +107,7 @@ export default function SessionsPage() {
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from('sessions')
-        .select('id,title,work_id,is_archived,works(title,thumbnail_url),personas(name),session_branch_members(group_id,is_main,position)')
+        .select('id,title,work_id,is_archived,stage_mode,works(title,thumbnail_url,stage_config),personas(name),session_branch_members(group_id,is_main,position)')
         .eq('user_id', user!.id).is('multichat_room_id', null)
         .order('updated_at', { ascending: false }).abortSignal(signal);
       if (error) throw error;
@@ -561,10 +591,12 @@ export default function SessionsPage() {
                 <WorkThumbnail src={s.works.thumbnail_url} alt="" className="h-full w-full object-cover" />
               )}
             </div>;
+            const stageEnabled = isSessionStageActive(s);
             const details = <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-1 font-semibold text-white">
+              <p className="flex items-center gap-1.5 font-semibold text-white">
                 {s.is_archived && <span className="inline-flex shrink-0 text-brand" title="북마크"><InterfaceIcon name="bookmark" filled /></span>}
                 <span className="truncate">{title}</span>
+                {stageEnabled && <span className="inline-flex shrink-0 items-center" title="스테이지 모드"><StageModeAccentIcon /></span>}
                 {isMain && <span className="shrink-0 text-xs text-brand">메인</span>}
               </p>
               <p className="flex min-w-0 items-center gap-1 text-xs text-slate-500">

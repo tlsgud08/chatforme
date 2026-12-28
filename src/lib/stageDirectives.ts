@@ -72,13 +72,21 @@ export function stageAssetCatalogPrompt(rawConfig: StageWorkConfig | null | unde
 
   const validLocations = config.locations.filter(loc => loc.name.trim());
   if (validLocations.length > 0) {
+    const isSingleOnly = validLocations.length === 1;
     const lines = validLocations.map(loc => {
       const periods: string[] = [];
-      if (loc.day_image_url.trim()) periods.push('낮');
-      if (loc.night_image_url.trim()) periods.push('밤');
-      const periodText = periods.length ? ` [${periods.join('/')}]` : '';
+      if (!loc.single_period) {
+        if (loc.day_image_url.trim() || loc.day_portrait_url.trim()) periods.push('낮');
+        if (loc.night_image_url.trim() || loc.night_portrait_url.trim()) periods.push('밤');
+      }
+      const periodText = loc.single_period
+        ? ' [단일 배경]'
+        : periods.length
+          ? ` [${periods.join('/')}]`
+          : '';
+      const defaultNote = isSingleOnly ? ' (기본 배경)' : '';
       const descText = loc.description.trim() ? ` — ${loc.description.trim()}` : '';
-      return `- ${loc.name.trim()}${periodText}${descText}`;
+      return `- ${loc.name.trim()}${periodText}${defaultNote}${descText}`;
     });
     sections.push(`## 장소(배경) 목록\n${lines.join('\n')}`);
   }

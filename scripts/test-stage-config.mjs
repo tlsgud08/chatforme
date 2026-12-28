@@ -141,7 +141,7 @@ try {
     { imageUrl: 'https://example.com/base_night_tall.jpg', matchedOrientation: true },
   );
 
-  // 5. External & built-in Stage URL validation + fallback silhouette
+  // 5. External & built-in Stage URL validation + fallback silhouette + auto-flip + single-period + persona image
   assert.equal(mod.isValidExternalImageUrl('https://igx.kr/u/crc/j/c'), true);
   assert.equal(mod.isValidExternalImageUrl('http://example.com/a.png'), true);
   assert.equal(mod.isValidExternalImageUrl('javascript:alert(1)'), false);
@@ -152,6 +152,42 @@ try {
     [mod.STAGE_FALLBACK_ASSETS.char1, mod.STAGE_FALLBACK_ASSETS.char2].includes(mod.fallbackCharacterImageForName('미등록인물')),
     'fallback silhouette returns one of built-in cowboy-shot assets',
   );
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: false, facing: 'right' }, 'right'), false);
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: true, facing: 'right' }, 'right'), true);
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: true, facing: 'right' }, 'left'), false);
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: true, facing: 'left' }, 'left'), true);
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: true, facing: 'left' }, 'right'), false);
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: true, facing: 'left' }, 'center'), false);
+
+  const singlePeriodLoc = {
+    ...normalized.locations[0],
+    single_period: true,
+    night_image_url: 'https://example.com/ignored_night.jpg',
+  };
+  assert.deepEqual(
+    mod.resolveLocationBackground(singlePeriodLoc, 'night', 'landscape'),
+    { imageUrl: 'https://example.com/base_day.jpg', matchedOrientation: true },
+    'single_period ignores night variant and always uses unified background',
+  );
+  assert.equal(mod.getSingleDefaultLocation([singlePeriodLoc])?.id, 'l1');
+  assert.equal(mod.getSingleDefaultLocation([singlePeriodLoc, { ...singlePeriodLoc, id: 'l2' }]), null);
+
+  const personaImg = mod.normalizePersonaStageImage({
+    enabled: true,
+    image_url: 'https://example.com/pc.png',
+    scale: 180,
+    offset_y: -45,
+    auto_flip: true,
+    facing: 'left',
+  });
+  assert.deepEqual(personaImg, {
+    enabled: true,
+    image_url: 'https://example.com/pc.png',
+    scale: 150,
+    offset_y: -30,
+    auto_flip: true,
+    facing: 'left',
+  });
 
   // 6. Prompt part mode scoping
   const parts = [

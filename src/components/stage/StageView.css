@@ -341,52 +341,152 @@
   filter: brightness(0) contrast(1.1) drop-shadow(0 0 18px rgba(0, 0, 0, 0.85));
 }
 
-/* Framed square portrait card for unregistered characters using inline ![](url) images */
-.stage-card-frame {
-  position: relative;
-  margin-bottom: clamp(130px, 24dvh, 210px);
-  width: min(210px, 44vw);
-  aspect-ratio: 1 / 1;
-  overflow: hidden;
-  border-radius: 14px;
-  border: 2px solid color-mix(in srgb, var(--card-accent, var(--stage-accent)) 75%, rgba(255, 255, 255, 0.25));
-  background: color-mix(in srgb, var(--stage-panel) 84%, transparent);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.08);
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms ease, opacity 240ms ease;
+/* Borderless staggered middle-zone panels for unregistered inline ![](url) images */
+.stage-card-layer {
+  position: absolute;
+  top: 58px;
+  bottom: clamp(220px, 34dvh, 290px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100%, 920px);
+  z-index: 6;
+  pointer-events: none;
+}
+
+.stage-card-item {
+  position: absolute;
+  width: min(74%, 340px);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
+  z-index: 1;
+}
+
+.stage-card-item.align-left {
+  left: 0;
+  top: 4%;
+}
+
+.stage-card-item.align-left.is-solo {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.stage-card-item.align-right {
+  right: 0;
+  bottom: 4%;
+}
+
+.stage-card-item.align-right.is-solo {
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.stage-card-item.align-center {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.stage-card-item.is-speaking {
+  z-index: 3;
 }
 
 @media (min-width: 768px) and (orientation: landscape) {
-  .stage-card-frame {
-    width: min(240px, 26vw);
+  .stage-card-layer {
+    top: 62px;
+    bottom: clamp(210px, 32dvh, 270px);
+  }
+  .stage-card-item {
+    width: min(50%, 430px);
+  }
+  .stage-card-item.align-left {
+    left: 2%;
+    top: 6%;
+  }
+  .stage-card-item.align-right {
+    right: 2%;
+    bottom: 6%;
   }
 }
 
-.stage-card-frame.is-dimmed {
-  filter: brightness(0.62) saturate(0.82);
-  transform: scale(0.95);
+.stage-card-motion {
+  width: 100%;
+  height: 100%;
 }
 
-.stage-card-img {
+.stage-card-motion.motion-hop {
+  animation: stage-motion-hop 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stage-card-motion.motion-shiver {
+  animation: stage-motion-shiver 380ms ease-in-out;
+}
+
+.stage-card-motion.motion-nod {
+  animation: stage-motion-nod 440ms ease-in-out;
+}
+
+.stage-card-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms ease, opacity 240ms ease;
+}
+
+.stage-card-frame.is-dimmed {
+  filter: brightness(0.62) saturate(0.84);
+  transform: scale(0.96);
+}
+
+.stage-card-img,
+.stage-card-blur {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center top;
+  object-position: center 22%;
   transform: scaleX(var(--slot-flip, 1));
 }
 
-.stage-card-caption {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  padding: 18px 10px 6px;
-  background: linear-gradient(to top, rgba(4, 7, 15, 0.88), transparent);
-  font-size: 11px;
-  font-weight: 600;
-  color: #f8fafc;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.stage-card-blur {
+  filter: blur(10px) saturate(1.06);
+  transform: scaleX(var(--slot-flip, 1)) scale(1.04);
+  pointer-events: none;
+}
+
+/* Left-side image: soften & blur its center-facing right edge */
+.stage-card-frame.edge-right .stage-card-img {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 66%, rgba(0, 0, 0, 0.45) 84%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 66%, rgba(0, 0, 0, 0.45) 84%, transparent 100%);
+}
+
+.stage-card-frame.edge-right .stage-card-blur {
+  -webkit-mask-image: linear-gradient(to right, transparent 54%, rgba(0, 0, 0, 0.9) 80%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 54%, rgba(0, 0, 0, 0.9) 80%, transparent 100%);
+}
+
+/* Right-side image: soften & blur its center-facing left edge */
+.stage-card-frame.edge-left .stage-card-img {
+  -webkit-mask-image: linear-gradient(to left, #000 0%, #000 66%, rgba(0, 0, 0, 0.45) 84%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 0%, #000 66%, rgba(0, 0, 0, 0.45) 84%, transparent 100%);
+}
+
+.stage-card-frame.edge-left .stage-card-blur {
+  -webkit-mask-image: linear-gradient(to left, transparent 54%, rgba(0, 0, 0, 0.9) 80%, transparent 100%);
+  mask-image: linear-gradient(to left, transparent 54%, rgba(0, 0, 0, 0.9) 80%, transparent 100%);
+}
+
+/* Center image (when 3 slots active): soften & blur both left and right edges */
+.stage-card-frame.edge-both .stage-card-img {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 22%, #000 78%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 22%, #000 78%, transparent 100%);
+}
+
+.stage-card-frame.edge-both .stage-card-blur {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 14%, transparent 32%, transparent 68%, rgba(0, 0, 0, 0.85) 86%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 14%, transparent 32%, transparent 68%, rgba(0, 0, 0, 0.85) 86%, transparent 100%);
 }
 
 /* Comm hologram inset (Nikke Shifty style) */

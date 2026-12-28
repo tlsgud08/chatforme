@@ -38,6 +38,8 @@ export interface StageEmotionSlot {
   image_url: string;
 }
 
+export type StageCharacterFacing = 'right' | 'left';
+
 export interface StageCharacter {
   id: string;
   name: string;
@@ -51,7 +53,11 @@ export interface StageCharacter {
   scale: number;
   /** Vertical offset percentage (-30~30, default 0) for framing alignment. */
   offset_y: number;
-  /** Horizontally mirror this character's standing image by default. */
+  /** Automatically flip horizontally based on left/right slot placement (default false). */
+  auto_flip?: boolean;
+  /** Default facing direction of the source artwork (default 'right'). */
+  facing?: StageCharacterFacing;
+  /** @deprecated Legacy static flip flag kept for backward compatibility. */
   flip?: boolean;
   emotions: StageEmotionSlot[];
 }
@@ -60,6 +66,8 @@ export interface StageLocation {
   id: string;
   name: string;
   description: string;
+  /** Use a single unified background without day/night split. */
+  single_period?: boolean;
   day_image_url: string;
   night_image_url: string;
   day_portrait_url: string;
@@ -104,6 +112,40 @@ export const DEFAULT_STAGE_UI: StageUiAppearance = {
   text_color: '#f8fafc',
   use_theme_colors: true,
 };
+
+export interface PersonaStageImageConfig {
+  enabled: boolean;
+  image_url: string;
+  scale: number;
+  offset_y: number;
+  auto_flip?: boolean;
+  facing?: StageCharacterFacing;
+}
+
+export function createDefaultPersonaStageImage(): PersonaStageImageConfig {
+  return {
+    enabled: false,
+    image_url: '',
+    scale: 100,
+    offset_y: 0,
+    auto_flip: false,
+    facing: 'right',
+  };
+}
+
+export function normalizePersonaStageImage(raw: unknown): PersonaStageImageConfig {
+  const base = createDefaultPersonaStageImage();
+  if (!raw || typeof raw !== 'object') return base;
+  const obj = raw as Record<string, unknown>;
+  return {
+    enabled: obj.enabled === true,
+    image_url: typeof obj.image_url === 'string' ? obj.image_url : '',
+    scale: clampScale(obj.scale),
+    offset_y: clampOffsetY(obj.offset_y),
+    auto_flip: obj.auto_flip === true,
+    facing: obj.facing === 'left' ? 'left' : 'right',
+  };
+}
 
 export function createDefaultStageConfig(): StageWorkConfig {
   return {
@@ -201,6 +243,8 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
           default_image_url: normalizeText(item.default_image_url),
           scale: clampScale(item.scale),
           offset_y: clampOffsetY(item.offset_y),
+          auto_flip: item.auto_flip === true,
+          facing: item.facing === 'left' ? 'left' : 'right',
           flip: item.flip === true,
           emotions: rawEmotions
             .filter((slot): slot is Record<string, unknown> => !!slot && typeof slot === 'object')
@@ -217,6 +261,7 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
         id: normalizeId(item.id, 'loc', idx),
         name: normalizeText(item.name),
         description: normalizeText(item.description),
+        single_period: item.single_period === true,
         day_image_url: normalizeText(item.day_image_url),
         night_image_url: normalizeText(item.night_image_url),
         day_portrait_url: normalizeText(item.day_portrait_url),
@@ -270,6 +315,19 @@ export function fallbackCharacterImageForName(name: string): string {
     hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
   }
   return hash % 2 === 0 ? STAGE_FALLBACK_ASSETS.char1 : STAGE_FALLBACK_ASSETS.char2;
+}
+
+/** Decide whether a character should be horizontally mirrored at a given slot position. */
+export function shouldAutoFlipForPosition(
+  character: Pick<StageCharacter, 'auto_flip' | 'facing'> | null | undefined,
+  position: 'left' | 'center' | 'right',
+): boolean {
+  if (!character?.auto_flip) return false;
+  const facing: StageCharacterFacing = character.facing === 'left' ? 'left' : 'right';
+  // Left slot faces right toward center; right slot faces left toward center.
+  if (position === 'left') return facing === 'left';
+  if (position === 'right') return facing === 'right';
+  return false;
 }
 
 /** Collect all recognized names (primary + aliases + legacy full_name) for a character. */
@@ -330,6 +388,17 @@ export function resolveLocationImageUrl(location: StageLocation, period?: 'day' 
   return resolveLocationBackground(location, period, 'landscape').imageUrl;
 }
 
+/** Return the sole usable background location when a work registers only one location with an image. */
+export function getSingleDefaultLocation(locations: readonly StageLocation[]): StageLocation | null {
+  const usable = locations.filter(loc =>
+    isValidExternalImageUrl(loc.day_image_url)
+    || isValidExternalImageUrl(loc.night_image_url)
+    || isValidExternalImageUrl(loc.day_portrait_url)
+    || isValidExternalImageUrl(loc.night_portrait_url),
+  );
+  return usable.length === 1 ? usable[0] : null;
+}
+
 /** Resolve orientation-matched background URL; matchedOrientation=false triggers blurred ambient margins. */
 export function resolveLocationBackground(
   location: StageLocation,
@@ -342,7 +411,11 @@ export function resolveLocationBackground(
   const portNight = (location.night_portrait_url ?? '').trim();
 
   const pickPeriod = (day: string, night: string) =>
-    period === 'night' ? (night || day) : (day || night);
+    location.single_period
+      ? (day || night)
+      : period === 'night'
+        ? (night || day)
+        : (day || night);
 
   const landscape = pickPeriod(landDay, landNight);
   const portrait = pickPeriod(portDay, portNight);

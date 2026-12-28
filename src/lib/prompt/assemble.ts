@@ -42,22 +42,20 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
   if (combination !== null) coreParts.push(combination);
   else if (input.mainPrompt.trim()) coreParts.push(section('Main Prompt', input.mainPrompt));
 
-  if (input.stageModeEnabled) {
-    if (input.stagePrompt?.trim()) coreParts.push(section('Stage Mode Rules', input.stagePrompt));
-    if (input.stageCatalog?.trim()) coreParts.push(section('Stage Mode Assets', input.stageCatalog));
-  } else if (input.autoThemeEnabled) {
+  if (input.autoThemeEnabled) {
     if (input.themePrompt?.trim()) coreParts.push(section('Theme Change Rules', input.themePrompt));
     if (input.themeCatalog?.trim()) coreParts.push(section('Available Work Themes', input.themeCatalog));
   }
+  if (input.stageModeEnabled) {
+    if (input.stagePrompt?.trim()) coreParts.push(section('Stage Mode Rules', input.stagePrompt));
+    if (input.stageCatalog?.trim()) coreParts.push(section('Stage Mode Assets', input.stageCatalog));
+  }
 
   const outgoing = (text: string) => {
-    if (input.stageModeEnabled) {
-      return stripThemeDirectives(text);
-    }
     const themeHandled = input.autoThemeEnabled
       ? normalizeThemePeriods(text, input.dayNightThemeNames)
       : stripThemeDirectives(text);
-    return stripStageDirectives(themeHandled);
+    return input.stageModeEnabled ? themeHandled : stripStageDirectives(themeHandled);
   };
 
   // L2: persona — 희소 변경

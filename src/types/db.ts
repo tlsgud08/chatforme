@@ -132,6 +132,7 @@ export interface Persona {
   name: string;
   description: string;
   is_default: boolean;
+  stage_image?: import('@/lib/stageConfig').PersonaStageImageConfig | null;
   created_at: string;
 }
 
