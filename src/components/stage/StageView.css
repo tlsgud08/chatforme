@@ -298,9 +298,10 @@
   pointer-events: none;
 }
 
-/* Character standings */
+/* Character standings — layer order: standing (3) > fallback banner (2) > background (1) */
 .stage-standing-layer {
   position: absolute;
+  z-index: 3;
   inset: 0;
   pointer-events: none;
   display: flex;
@@ -497,7 +498,7 @@
 /* Borderless staggered middle-zone panels for unregistered inline ![](url) images */
 .stage-card-layer {
   position: absolute;
-  z-index: 6;
+  z-index: 2;
   top: 62px;
   bottom: clamp(228px, 35dvh, 295px);
   left: 50%;

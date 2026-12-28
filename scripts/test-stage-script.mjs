@@ -368,6 +368,31 @@ NODE 04: COMPROMISED
   const lucyLast = lucyParsed.allBeats[lucyParsed.allBeats.length - 1];
   assert.ok([lucyLast.state.cards.left, lucyLast.state.cards.right].some(c => c?.name === '루시'), 'Lucy banner persists across sentence-cut dialogue beats');
 
+  // 6c-3. Regression: fallback banner must not linger into a turn where its
+  // character does not appear, and returns when she speaks again.
+  const lucyTurns = mod.parseStageConversation(
+    [
+      { id: 'b0', role: 'assistant', content: lucyScene, generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'b1', role: 'user', content: '응, 알겠어.', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'b2', role: 'assistant', content: '**나탈리** | "루시는 먼저 갔어."', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'b3', role: 'assistant', content: '**루시** | "다시 왔어!"', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+    ],
+    lucyConfig,
+    'sentence',
+  );
+  const beatsOf = (id) => lucyTurns.allBeats.filter(b => b.messageId === id);
+  assert.ok(beatsOf('b0').some(b => [b.state.cards.left, b.state.cards.right].some(c => c?.name === '루시')), 'banner visible in the turn Lucy appears');
+  for (const id of ['b1', 'b2']) {
+    assert.ok(
+      beatsOf(id).every(b => ![b.state.cards.left, b.state.cards.right].some(c => c?.name === '루시')),
+      `no Lucy banner in turn ${id} where she does not appear`,
+    );
+  }
+  const lucyReturn = beatsOf('b3').find(b => b.speaker === '루시');
+  const lucyRestored = [lucyReturn.state.cards.left, lucyReturn.state.cards.right].find(c => c?.name === '루시');
+  assert.equal(lucyRestored?.displayStyle, 'card', 'banner restored when Lucy speaks again');
+  assert.equal(lucyRestored?.imageUrl, 'https://igx.kr/u/crc/j/c', 'restored banner keeps its image');
+
   // 6d. @center deprecation + independent max-2 standings & max-2 fallback cards
   const twoPlusTwoSample = `{{char::루시:기본@center}}
 **루시** | "중앙 태그는 자동 배치돼!"
