@@ -318,12 +318,14 @@ try {
   assert.equal(mod.stageStandingRenderScale(150), 1.395);
   assert.equal(mod.clampScale(100), 100, 'stored scale value unchanged');
 
-  // Fallback banner layer must stay above the opaque background layer.
-  // The card layer creates its own stacking context (transform), so the
-  // z-index on individual cards cannot lift it above the background.
+  // Layer order must be standing > fallback banner > background: the banner
+  // stays visible above the opaque background but never covers a standing
+  // (it was slicing character ears at its bottom edge). The card layer
+  // creates its own stacking context (transform), so the z-index on
+  // individual cards cannot lift it above the background.
   const stageViewCss = readFileSync(new URL('../src/components/stage/StageView.css', import.meta.url), 'utf8');
   const layerZIndex = (selector) => {
-    const block = stageViewCss.match(new RegExp(`\\${selector} \\{([^}]*)\\}`));
+    const block = stageViewCss.match(new RegExp(`^\\${selector} \\{([^}]*)\\}`, 'm'));
     assert.ok(block, `${selector} rule exists`);
     const zIndex = block[1].match(/z-index:\s*(\d+)/);
     assert.ok(zIndex, `${selector} declares z-index`);
@@ -333,6 +335,16 @@ try {
     layerZIndex('.stage-card-layer') > layerZIndex('.stage-bg-layer'),
     'fallback banner layer renders above background layer',
   );
+  assert.ok(
+    layerZIndex('.stage-standing-layer') > layerZIndex('.stage-card-layer'),
+    'standing layer renders above fallback banner layer',
+  );
+
+  // Editor layout preview must use the same order (standing z-10 > banner).
+  const layoutSettings = readFileSync(new URL('../src/components/StageLayoutSettings.tsx', import.meta.url), 'utf8');
+  const previewBanner = layoutSettings.match(/Upper fallback card banner layer[\s\S]*?z-\[(\d+)\]/);
+  assert.ok(previewBanner, 'preview banner layer declares z-index');
+  assert.ok(Number(previewBanner[1]) < 10, 'preview banner renders behind standings (z-10)');
 
   console.log('Stage config & prompt scoping tests passed.');
 } finally {

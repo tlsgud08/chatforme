@@ -203,8 +203,8 @@ export default function StageLayoutSettings() {
               )}
             </div>
 
-            {/* Upper fallback card banner layer */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-[28%] top-[9%] z-15">
+            {/* Upper fallback card banner layer — behind standings (z-10), above background */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-[28%] top-[9%] z-[5]">
               {previewScene === 'standing_banner' && (
                 <div
                   className="absolute right-0 flex aspect-[16/10] items-center justify-center rounded-l-md border border-sky-400/50 bg-sky-500/25 text-[10px] font-semibold text-sky-100 backdrop-blur-sm"
