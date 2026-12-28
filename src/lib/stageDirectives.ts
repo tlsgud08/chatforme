@@ -52,12 +52,23 @@ export const DEFAULT_STAGE_DIRECTION_RULES = `현재 세션은 **스테이지 �
 - [연출 절제 원칙] 모든 효과는 꼭 필요한 순간에만 아껴 쓰세요. \`{{emote::...}}\`은 한 턴에 최대 0~1회, 감정이 강하게 터지는 핵심 대사 직전에만 사용하고 평범한 대화에는 절대 넣지 마세요. 파티클(\`rain\`/\`snow\`/\`petals\`/\`fog\`/\`embers\`/\`sparkle\`)은 비·눈·화재·마법 등 서사상 환경이 명확할 때만 켜고, 실내 진입이나 상황이 끝나면 반드시 \`{{fx::clear}}\`로 끄세요.
 - 목록에 없는 이름이나 상태를 임의로 지어내지 마세요.`;
 
-/** Build Stage Mode rules prompt, adding the compact affinity tag rule only when enabled. */
-export function buildStageDirectionRules(rawConfig?: StageWorkConfig | null): string {
+export const DEFAULT_STAGE_AFFINITY_RULE = `- 인물 호감도: \`{{aff::인물명:수치}}\` (여러 명은 쉼표 구분, 예: \`{{aff::루시:95, 나탈리:100}}\`. 상태창의 관계/호감도 수치와 동일한 값을 출력하고, 변동이 없을 때는 생략 가능)`;
+
+export interface StagePromptOverrides {
+  direction_rules?: string | null;
+  affinity_rule?: string | null;
+}
+
+/** Build Stage Mode rules prompt, applying admin overrides when set and adding the compact affinity tag rule only when enabled. */
+export function buildStageDirectionRules(
+  rawConfig?: StageWorkConfig | null,
+  overrides?: StagePromptOverrides | null,
+): string {
   const config = normalizeStageConfig(rawConfig);
-  if (!config.affinity_enabled) return DEFAULT_STAGE_DIRECTION_RULES;
-  return `${DEFAULT_STAGE_DIRECTION_RULES}
-- 인물 호감도: \`{{aff::인물명:수치}}\` (여러 명은 쉼표 구분, 예: \`{{aff::루시:95, 나탈리:100}}\`. 상태창의 관계/호감도 수치와 동일한 값을 출력하고, 변동이 없을 때는 생략 가능)`;
+  const baseRules = overrides?.direction_rules?.trim() || DEFAULT_STAGE_DIRECTION_RULES;
+  if (!config.affinity_enabled) return baseRules;
+  const affinityRule = overrides?.affinity_rule?.trim() || DEFAULT_STAGE_AFFINITY_RULE;
+  return `${baseRules}\n${affinityRule}`;
 }
 
 /** Build the Stage Mode asset catalog prompt from a work's StageWorkConfig. */

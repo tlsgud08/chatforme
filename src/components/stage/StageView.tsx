@@ -149,11 +149,13 @@ function CrossfadeStandingImg({
   alt,
   className,
   style,
+  dimmed = false,
 }: {
   src: string;
   alt: string;
   className: string;
   style: CSSProperties;
+  dimmed?: boolean;
 }) {
   const prevSrcRef = useRef(src);
   const [ghostSrc, setGhostSrc] = useState<string | null>(null);
@@ -168,7 +170,7 @@ function CrossfadeStandingImg({
   }, [src]);
 
   return (
-    <div className="stage-img-stack">
+    <div className={`stage-img-stack ${dimmed ? 'is-dimmed' : ''}`}>
       {ghostSrc && (
         <CachedImage
           src={ghostSrc}
@@ -255,7 +257,6 @@ function renderStandingEntry(
   const imgClassName = [
     'stage-slot-img',
     !isExiting && breathingEnabled && !slot.closeup ? 'is-breathing' : '',
-    isDimmed ? 'is-dimmed' : '',
     slot.closeup ? 'is-closeup' : '',
     slot.silhouette ? 'is-silhouette' : '',
     slot.bottomFade ? 'is-bottom-fade' : '',
@@ -284,6 +285,7 @@ function renderStandingEntry(
             alt={isExiting ? '' : slot.name}
             className={imgClassName}
             style={imgStyle}
+            dimmed={isDimmed}
           />
           {emotesEnabled && !isExiting && slot.emote && (
             <StageEmoteBadge

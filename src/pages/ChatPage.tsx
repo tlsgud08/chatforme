@@ -58,6 +58,7 @@ import RerollDialog from '@/components/RerollDialog';
 import { showConfirmDialog } from '@/lib/dialog';
 import { automaticThemeEnabled, availableWorkThemes, dayNightCatalogNames, dayNightModeEnabled, finalThemeDirective, normalizeThemePeriods, observeThemeDirective, resolveThemeDirectiveChoice, stripThemeDirectives, themeCatalogPrompt } from '@/lib/themeDirectives';
 import { buildStageDirectionRules, DEFAULT_STAGE_DIRECTION_RULES, resolveActiveStageMode, resolveWorkMainPrompt, stageAssetCatalogPrompt, stripStageDirectives } from '@/lib/stageDirectives';
+import { fetchStagePromptSettings } from '@/lib/stagePromptSettings';
 import { truncateContentAtBeat } from '@/lib/stageScript';
 import { mergeStageConfigWithPlugins, normalizeStageCharacters, type StageCharacter, type StageCutMode, type StageDisplayMode } from '@/lib/stageConfig';
 import StageView from '@/components/stage/StageView';
@@ -1272,6 +1273,9 @@ export default function ChatPage() {
     const activeStageMode = typeof resolveActiveStageMode === 'function' ? resolveActiveStageMode(session, work) : 'standard';
     const stageModeEnabled = activeStageMode === 'stage';
     const effectiveMainPrompt = typeof resolveWorkMainPrompt === 'function' ? resolveWorkMainPrompt(work, activeStageMode) : work.main_prompt;
+    const stagePromptOverrides = stageModeEnabled
+      ? await fetchStagePromptSettings(controller.signal).catch(() => null)
+      : null;
     const requestStageConfig = stageModeEnabled
       ? mergeStageConfigWithPlugins(work.stage_config, plugins.flatMap(p => p.stage_characters ?? []))
       : work.stage_config;
@@ -1280,7 +1284,7 @@ export default function ChatPage() {
       dayNightThemeNames:liveTheme.names,themePrompt,themeCatalog:themeCatalogPrompt(liveTheme.themes,liveTheme.dayNight,liveTheme.scope),
       stageModeEnabled,
       stagePrompt: stageModeEnabled
-        ? (typeof buildStageDirectionRules === 'function' ? buildStageDirectionRules(requestStageConfig) : (typeof DEFAULT_STAGE_DIRECTION_RULES === 'string' ? DEFAULT_STAGE_DIRECTION_RULES : undefined))
+        ? (typeof buildStageDirectionRules === 'function' ? buildStageDirectionRules(requestStageConfig, stagePromptOverrides) : (typeof DEFAULT_STAGE_DIRECTION_RULES === 'string' ? DEFAULT_STAGE_DIRECTION_RULES : undefined))
         : undefined,
       stageCatalog: stageModeEnabled && typeof stageAssetCatalogPrompt === 'function' ? stageAssetCatalogPrompt(requestStageConfig) : undefined,
       systemPrompt, mainPrompt: effectiveMainPrompt, workCombination, userNote: session.user_note,

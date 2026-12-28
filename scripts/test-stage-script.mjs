@@ -492,6 +492,18 @@ NODE 04: COMPROMISED
   assert.ok(catalogWithDefault.includes('- 카페 [낮/밤] (기본 배경)'), 'catalog marks explicit default location');
   assert.ok(!catalogWithDefault.includes('- 번화가 [낮/밤] (기본 배경)'), 'non-default location not marked default');
 
+  // Admin stage prompt overrides
+  const customRules = mod.buildStageDirectionRules(
+    { ...multiLocStage, affinity_enabled: true },
+    { direction_rules: '커스텀 스테이지 규칙', affinity_rule: '- 커스텀 호감도 규칙' },
+  );
+  assert.equal(customRules, '커스텀 스테이지 규칙\n- 커스텀 호감도 규칙');
+  const fallbackRules = mod.buildStageDirectionRules(
+    { ...multiLocStage, affinity_enabled: false },
+    { direction_rules: '   ', affinity_rule: 'ignored' },
+  );
+  assert.equal(fallbackRules, mod.DEFAULT_STAGE_DIRECTION_RULES);
+
   console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, emotes, particles, typewriter, default location & export tests passed.');
 } finally {
   unlinkSync(tempFile);
