@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import { ArrowUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight } from 'lucide-react';
+import { ArrowUp, Bug, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight, X } from 'lucide-react';
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
-import { getSingleDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveLocationBackground, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
-import { parseStageConversation, type StageBeat, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
+import { getSingleDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
+import { buildLocationBackground, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
+import { STAGE_INSTANT_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageInstantEffect, type StagePersistentEffect } from '@/lib/stageTags';
 import MessageContent from '../MessageContent';
 import StatusCodeBlock from '../StatusCodeBlock';
 import InterfaceIcon from '../InterfaceIcon';
@@ -41,7 +42,48 @@ interface Props {
   onExitStage: () => void;
   onChangeCutMode: (mode: StageCutMode) => void;
   showImages?: boolean;
+  debugMode?: boolean;
 }
+
+interface StageDebugOverride {
+  instant: { name: StageInstantEffect; seq: number } | null;
+  filters: StagePersistentEffect[];
+  charMotion: { motion: 'hop' | 'shiver' | 'nod'; seq: number } | null;
+  charCloseup: boolean;
+  charSilhouette: boolean;
+  charFlip: boolean;
+  commTest: boolean;
+  cutsceneId: string | null;
+  locationOverride: { locationId: string; period: 'day' | 'night' } | null;
+}
+
+const EMPTY_DEBUG_OVERRIDE: StageDebugOverride = {
+  instant: null,
+  filters: [],
+  charMotion: null,
+  charCloseup: false,
+  charSilhouette: false,
+  charFlip: false,
+  commTest: false,
+  cutsceneId: null,
+  locationOverride: null,
+};
+
+const INSTANT_LABELS: Record<StageInstantEffect, string> = {
+  shake: '흔들림 (shake)',
+  flash: '섬광 (flash)',
+  fade: '페이드 (fade)',
+};
+
+const FILTER_LABELS: Record<StagePersistentEffect, string> = {
+  dim: '어둡게',
+  danger: '위험',
+  glitch: '글리치',
+  mono: '흑백',
+  sepia: '세피아',
+  blur: '흐림',
+  closeup: '확대',
+};
 
 const SLOT_BREATHE_DELAYS: Record<StageSlotPosition, string> = {
   left: '-1.3s',
@@ -82,6 +124,7 @@ function renderStandingSlot(
             isDimmed ? 'is-dimmed' : '',
             slot.closeup ? 'is-closeup' : '',
             slot.silhouette ? 'is-silhouette' : '',
+            slot.bottomFade ? 'is-bottom-fade' : '',
           ].filter(Boolean).join(' ')}
           style={{
             '--slot-scale': slot.scale / 100,
@@ -167,6 +210,7 @@ export default function StageView({
   onExitStage,
   onChangeCutMode,
   showImages = true,
+  debugMode = false,
 }: Props) {
   const config = useMemo(() => normalizeStageConfig(stageConfig), [stageConfig]);
 
@@ -214,7 +258,8 @@ export default function StageView({
 
   const [beatIndex, setBeatIndex] = useState<number>(initialIndex);
   const [hideUi, setHideUi] = useState(false);
-  const [autoPlay, setAutoPlay] = useState(false);
+  const [debugOpen, setDebugOpen] = useState(false);
+  const [debugOverride, setDebugOverride] = useState<StageDebugOverride>(EMPTY_DEBUG_OVERRIDE);
   const [logOpen, setLogOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [interruptBusy, setInterruptBusy] = useState(false);
@@ -225,7 +270,14 @@ export default function StageView({
   const rootRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const prevLastMsgIdRef = useRef<string | null>(parsed.messages[parsed.messages.length - 1]?.messageId ?? null);
-  const prevSendingRef = useRef(sending);
+
+  // Close & clear debug menu when debugMode is turned off.
+  useEffect(() => {
+    if (!debugMode) {
+      setDebugOpen(false);
+      setDebugOverride(EMPTY_DEBUG_OVERRIDE);
+    }
+  }, [debugMode]);
 
   useEffect(() => {
     const el = rootRef.current;
@@ -266,16 +318,72 @@ export default function StageView({
     }
   }, [parsed.messages, beats]);
 
-  // Stop auto-play when streaming starts.
-  useEffect(() => {
-    if (sending && !prevSendingRef.current) {
-      setAutoPlay(false);
-    }
-    prevSendingRef.current = sending;
-  }, [sending]);
-
   const currentBeat: StageBeat | null = totalBeats > 0 ? beats[Math.min(beatIndex, totalBeats - 1)] : null;
-  const currentState = currentBeat?.state ?? parsed.latestState;
+  const baseState = currentBeat?.state ?? parsed.latestState;
+
+  const currentState: StageSceneState = useMemo(() => {
+    if (!debugMode) return baseState;
+    const hasSlotMod = !!debugOverride.charMotion || debugOverride.charCloseup || debugOverride.charSilhouette || debugOverride.charFlip;
+    const applySlotMod = (slot: StageSlotCharacter | null): StageSlotCharacter | null => {
+      if (!slot || !hasSlotMod) return slot;
+      return {
+        ...slot,
+        motion: debugOverride.charMotion ? debugOverride.charMotion.motion : slot.motion,
+        closeup: debugOverride.charCloseup ? true : slot.closeup,
+        silhouette: debugOverride.charSilhouette ? true : slot.silhouette,
+        flip: debugOverride.charFlip ? !slot.flip : slot.flip,
+      };
+    };
+
+    const filters = [...new Set([...baseState.filters, ...debugOverride.filters])];
+    const instantEffects = debugOverride.instant
+      ? [...new Set([...baseState.instantEffects, debugOverride.instant.name])]
+      : baseState.instantEffects;
+
+    let background = baseState.background;
+    if (debugOverride.locationOverride) {
+      const loc = config.locations.find(l => l.id === debugOverride.locationOverride?.locationId);
+      if (loc) {
+        background = buildLocationBackground(loc, debugOverride.locationOverride.period);
+      }
+    }
+
+    let cutscene = baseState.cutscene;
+    if (debugOverride.cutsceneId) {
+      const cg = config.cutscenes.find(c => c.id === debugOverride.cutsceneId);
+      if (cg && cg.image_url.trim()) {
+        cutscene = { name: cg.name.trim() || '컷신', category: cg.category, imageUrl: cg.image_url.trim() };
+      }
+    }
+
+    let comm = baseState.comm;
+    if (debugOverride.commTest && !comm) {
+      const firstChar = config.characters.find(c => resolveCharacterImageUrl(c, ''));
+      const activeSlot = baseState.slots.center ?? baseState.slots.left ?? baseState.slots.right;
+      comm = {
+        characterId: firstChar?.id ?? activeSlot?.characterId ?? '__debug_comm__',
+        name: firstChar?.name.trim() || activeSlot?.name || '통신 테스트',
+        emotion: '기본',
+        imageUrl: (firstChar ? resolveCharacterImageUrl(firstChar, '') : '') || activeSlot?.imageUrl || STAGE_FALLBACK_ASSETS.char2,
+        color: firstChar?.color ?? activeSlot?.color ?? '#eab308',
+      };
+    }
+
+    return {
+      ...baseState,
+      background,
+      cutscene,
+      comm,
+      filters,
+      instantEffects,
+      slots: {
+        left: applySlotMod(baseState.slots.left),
+        center: applySlotMod(baseState.slots.center),
+        right: applySlotMod(baseState.slots.right),
+      },
+    };
+  }, [baseState, config.characters, config.cutscenes, config.locations, debugMode, debugOverride]);
+
   const isLastBeat = totalBeats === 0 || beatIndex >= totalBeats - 1;
 
   // Identify current turn beats for progress indicator & natural mid-turn interruption.
@@ -297,21 +405,6 @@ export default function StageView({
     return { indexInTurn, totalInTurn: turnBeats.length, remainingInTurn, canInterrupt };
   }, [beats, currentBeat, messages, sending, contextReady, disabledSend]);
 
-  // AUTO advance timer.
-  useEffect(() => {
-    if (!autoPlay || hideUi || logOpen || statusOpen || sending) return;
-    if (isLastBeat) {
-      setAutoPlay(false);
-      return;
-    }
-    const textLen = currentBeat?.text.length ?? 20;
-    const delayMs = Math.min(5400, Math.max(2000, textLen * 44));
-    const timer = window.setTimeout(() => {
-      setBeatIndex(prev => Math.min(prev + 1, Math.max(0, totalBeats - 1)));
-    }, delayMs);
-    return () => window.clearTimeout(timer);
-  }, [autoPlay, hideUi, logOpen, statusOpen, sending, isLastBeat, beatIndex, currentBeat?.text.length, totalBeats]);
-
   // Keyboard navigation.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -320,6 +413,7 @@ export default function StageView({
       if (event.key === 'Escape') {
         if (logOpen) { setLogOpen(false); return; }
         if (statusOpen) { setStatusOpen(false); return; }
+        if (debugOpen) { setDebugOpen(false); return; }
         if (hideUi) { setHideUi(false); return; }
         return;
       }
@@ -345,7 +439,7 @@ export default function StageView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [logOpen, statusOpen, hideUi, isLastBeat, beatIndex, totalBeats, parsed.latestStatusBlock]);
+  }, [logOpen, statusOpen, debugOpen, hideUi, isLastBeat, beatIndex, totalBeats, parsed.latestStatusBlock]);
 
   function handleStageAdvance(event: MouseEvent<HTMLDivElement>) {
     if (hideUi) {
@@ -355,7 +449,7 @@ export default function StageView({
     const selection = window.getSelection?.()?.toString();
     if (selection && selection.trim().length > 0) return;
     const el = event.target as HTMLElement | null;
-    if (el?.closest('button, a, input, textarea, [data-spoiler], .spoiler, .stage-composer-dock, .stage-topbar, .stage-blur-overlay')) {
+    if (el?.closest('button, a, input, textarea, [data-spoiler], .spoiler, .stage-composer-dock, .stage-topbar, .stage-blur-overlay, .stage-debug-panel')) {
       return;
     }
     // Left 28% of stage steps back to previous beat; right 72% advances forward.
@@ -363,7 +457,6 @@ export default function StageView({
     if (rect && rect.width > 0) {
       const ratioX = (event.clientX - rect.left) / rect.width;
       if (ratioX < 0.28) {
-        setAutoPlay(false);
         setBeatIndex(prev => Math.max(0, prev - 1));
         return;
       }
@@ -374,7 +467,6 @@ export default function StageView({
   }
 
   function handleSkip() {
-    setAutoPlay(false);
     if (totalBeats > 0) setBeatIndex(totalBeats - 1);
   }
 
@@ -442,6 +534,31 @@ export default function StageView({
   const showCg = isValidStageImageUrl(cgUrl);
   const showComm = !!currentState.comm && isValidStageImageUrl(currentState.comm.imageUrl);
   const displayPersonaName = personaName?.trim() || '나';
+  const motionKey = `${currentBeat?.id ?? '0'}:${debugOverride.charMotion?.seq ?? 0}`;
+  const instantKey = `${currentBeat?.id ?? '0'}:${debugOverride.instant?.seq ?? 0}`;
+
+  function triggerDebugInstant(name: StageInstantEffect) {
+    setDebugOverride(prev => ({
+      ...prev,
+      instant: { name, seq: (prev.instant?.seq ?? 0) + 1 },
+    }));
+  }
+
+  function toggleDebugFilter(name: StagePersistentEffect) {
+    setDebugOverride(prev => ({
+      ...prev,
+      filters: prev.filters.includes(name)
+        ? prev.filters.filter(f => f !== name)
+        : [...prev.filters, name],
+    }));
+  }
+
+  function triggerDebugMotion(motion: 'hop' | 'shiver' | 'nod') {
+    setDebugOverride(prev => ({
+      ...prev,
+      charMotion: { motion, seq: (prev.charMotion?.seq ?? 0) + 1 },
+    }));
+  }
 
   return (
     <div
@@ -454,7 +571,7 @@ export default function StageView({
     >
       {/* Visual Stage Canvas (re-keyed only when shake fires so shake replays cleanly) */}
       <div
-        key={hasInstant('shake') ? `shake:${currentBeat?.id}` : 'canvas'}
+        key={hasInstant('shake') ? `shake:${instantKey}` : 'canvas'}
         className={canvasClasses}
       >
         {/* Background Layer */}
@@ -487,24 +604,24 @@ export default function StageView({
         {!showCg && (
           <>
             <div className="stage-standing-layer">
-              {renderStandingSlot('left', currentState.slots.left, currentState.activeSpeakerId, breathingEnabled, currentBeat?.id ?? '0')}
-              {renderStandingSlot('center', currentState.slots.center, currentState.activeSpeakerId, breathingEnabled, currentBeat?.id ?? '0')}
-              {renderStandingSlot('right', currentState.slots.right, currentState.activeSpeakerId, breathingEnabled, currentBeat?.id ?? '0')}
+              {renderStandingSlot('left', currentState.slots.left, currentState.activeSpeakerId, breathingEnabled, motionKey)}
+              {renderStandingSlot('center', currentState.slots.center, currentState.activeSpeakerId, breathingEnabled, motionKey)}
+              {renderStandingSlot('right', currentState.slots.right, currentState.activeSpeakerId, breathingEnabled, motionKey)}
             </div>
             {(currentState.slots.left?.displayStyle === 'card'
               || currentState.slots.center?.displayStyle === 'card'
               || currentState.slots.right?.displayStyle === 'card') && (
               <div className="stage-card-layer">
-                {renderCardSlot('left', 'left', !currentState.slots.right && !currentState.slots.center, currentState.slots.left, currentState.activeSpeakerId, currentBeat?.id ?? '0')}
+                {renderCardSlot('left', 'left', !currentState.slots.right && !currentState.slots.center, currentState.slots.left, currentState.activeSpeakerId, motionKey)}
                 {renderCardSlot(
                   'center',
                   !currentState.slots.left && !currentState.slots.right ? 'left' : 'center',
                   !currentState.slots.left && !currentState.slots.right,
                   currentState.slots.center,
                   currentState.activeSpeakerId,
-                  currentBeat?.id ?? '0',
+                  motionKey,
                 )}
-                {renderCardSlot('right', 'right', !currentState.slots.left && !currentState.slots.center, currentState.slots.right, currentState.activeSpeakerId, currentBeat?.id ?? '0')}
+                {renderCardSlot('right', 'right', !currentState.slots.left && !currentState.slots.center, currentState.slots.right, currentState.activeSpeakerId, motionKey)}
               </div>
             )}
           </>
@@ -527,17 +644,17 @@ export default function StageView({
         {hasFilter('dim') && <div className="stage-overlay-dim" />}
         {hasFilter('danger') && <div className="stage-overlay-danger" />}
         {hasFilter('glitch') && <div className="stage-overlay-glitch" />}
-        {hasInstant('flash') && <div key={`flash:${currentBeat?.id}`} className="stage-overlay-flash" />}
-        {hasInstant('fade') && <div key={`fade:${currentBeat?.id}`} className="stage-overlay-fade" />}
+        {hasInstant('flash') && <div key={`flash:${instantKey}`} className="stage-overlay-flash" />}
+        {hasInstant('fade') && <div key={`fade:${instantKey}`} className="stage-overlay-fade" />}
       </div>
 
-      {/* Top-left Comm Hologram Inset (Nikke Shifty style) */}
+      {/* Top-left Comm Hologram Inset */}
       {showComm && currentState.comm && !hideUi && (
         <div className="stage-comm-frame" aria-label={`통신: ${currentState.comm.name}`}>
           <img src={currentState.comm.imageUrl} alt={currentState.comm.name} draggable={false} className="stage-comm-img" />
           <div className="stage-comm-scanlines" />
           <div className="stage-comm-label flex items-center gap-1.5">
-            <span className="inline-block h-2 w-0.5 rounded-full" style={{ backgroundColor: currentState.comm.color }} />
+            <span className="inline-block h-2 w-0.5 rounded-full" style={{ backgroundColor: resolveStageColorCss(currentState.comm.color) }} />
             <span className="truncate">{currentState.comm.name}</span>
           </div>
         </div>
@@ -575,26 +692,28 @@ export default function StageView({
         <div className="stage-hud-actions">
           <button
             type="button"
-            onClick={() => { setAutoPlay(false); setHideUi(true); }}
+            onClick={() => setHideUi(true)}
             className="stage-hud-btn"
             aria-label="UI 숨기기"
           >
             <EyeOff size={13} />
             <span className="hidden sm:inline">HIDE</span>
           </button>
+          {debugMode && (
+            <button
+              type="button"
+              onClick={() => setDebugOpen(v => !v)}
+              className={`stage-hud-btn is-debug ${debugOpen ? 'is-active' : ''}`}
+              aria-pressed={debugOpen}
+              aria-label="스테이지 디버그 메뉴"
+            >
+              <Bug size={13} />
+              <span className="hidden sm:inline">DEBUG</span>
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setAutoPlay(v => !v)}
-            className={`stage-hud-btn ${autoPlay ? 'is-active' : ''}`}
-            aria-pressed={autoPlay}
-            aria-label="자동 넘김"
-          >
-            <Play size={12} fill={autoPlay ? 'currentColor' : 'none'} />
-            <span className="hidden sm:inline">AUTO</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => { setAutoPlay(false); setLogOpen(true); }}
+            onClick={() => setLogOpen(true)}
             className={`stage-hud-btn ${logOpen ? 'is-active' : ''}`}
             aria-label="대화 로그 열기"
           >
@@ -613,7 +732,7 @@ export default function StageView({
           </button>
           <button
             type="button"
-            onClick={() => { setAutoPlay(false); setStatusOpen(true); }}
+            onClick={() => setStatusOpen(true)}
             disabled={!parsed.latestStatusBlock}
             className={`stage-hud-btn relative disabled:opacity-35 ${statusOpen ? 'is-active' : ''}`}
             aria-label="상태창 열기"
@@ -638,6 +757,202 @@ export default function StageView({
           </button>
         </div>
       </header>
+
+      {/* Floating Stage Debug Menu (only visible when Debug Mode is enabled) */}
+      {debugMode && debugOpen && !hideUi && (
+        <aside
+          className="stage-debug-panel"
+          aria-label="스테이지 디버그 메뉴"
+          onClick={e => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between border-b border-yellow-400/20 px-3 py-2">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-yellow-300">
+              <Bug size={13} />
+              스테이지 디버그
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDebugOverride(EMPTY_DEBUG_OVERRIDE)}
+                className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:bg-white/20"
+              >
+                초기화
+              </button>
+              <button
+                type="button"
+                onClick={() => setDebugOpen(false)}
+                aria-label="디버그 메뉴 닫기"
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-300 hover:bg-white/10"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 overflow-y-auto p-3 text-[11px]">
+            {/* 1. Instant FX */}
+            <div>
+              <p className="mb-1.5 font-semibold text-slate-300">순간 효과 (즉시 재생)</p>
+              <div className="flex flex-wrap gap-1.5">
+                {STAGE_INSTANT_EFFECTS.map(eff => (
+                  <button
+                    key={eff}
+                    type="button"
+                    onClick={() => triggerDebugInstant(eff)}
+                    className="rounded-md border border-yellow-400/30 bg-yellow-500/10 px-2 py-1 text-yellow-100 hover:bg-yellow-500/25"
+                  >
+                    {INSTANT_LABELS[eff]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 2. Persistent Filters */}
+            <div>
+              <p className="mb-1.5 font-semibold text-slate-300">화면 필터 (토글)</p>
+              <div className="flex flex-wrap gap-1.5">
+                {STAGE_PERSISTENT_EFFECTS.map(f => {
+                  const active = debugOverride.filters.includes(f);
+                  return (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => toggleDebugFilter(f)}
+                      className={`rounded-md border px-2 py-1 transition-colors ${
+                        active
+                          ? 'border-yellow-400 bg-yellow-400/25 font-semibold text-yellow-200'
+                          : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {FILTER_LABELS[f]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 3. Character Motions & States */}
+            <div>
+              <p className="mb-1.5 font-semibold text-slate-300">인물 동작 · 상태</p>
+              <div className="flex flex-wrap gap-1.5">
+                {([
+                  ['hop', '통통 (hop)'],
+                  ['shiver', '떨림 (shiver)'],
+                  ['nod', '끄덕임 (nod)'],
+                ] as const).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => triggerDebugMotion(m)}
+                    className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-slate-200 hover:bg-white/15"
+                  >
+                    {label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setDebugOverride(p => ({ ...p, charCloseup: !p.charCloseup }))}
+                  className={`rounded-md border px-2 py-1 ${debugOverride.charCloseup ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
+                >
+                  확대
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDebugOverride(p => ({ ...p, charSilhouette: !p.charSilhouette }))}
+                  className={`rounded-md border px-2 py-1 ${debugOverride.charSilhouette ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
+                >
+                  실루엣
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDebugOverride(p => ({ ...p, charFlip: !p.charFlip }))}
+                  className={`rounded-md border px-2 py-1 ${debugOverride.charFlip ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
+                >
+                  좌우 반전
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDebugOverride(p => ({ ...p, commTest: !p.commTest }))}
+                  className={`rounded-md border px-2 py-1 ${debugOverride.commTest ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
+                >
+                  통신창
+                </button>
+              </div>
+            </div>
+
+            {/* 4. Registered Locations */}
+            {config.locations.length > 0 && (
+              <div>
+                <p className="mb-1.5 font-semibold text-slate-300">장소 미리보기</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {config.locations.map(loc => {
+                    const isDay = debugOverride.locationOverride?.locationId === loc.id && debugOverride.locationOverride.period === 'day';
+                    const isNight = debugOverride.locationOverride?.locationId === loc.id && debugOverride.locationOverride.period === 'night';
+                    return loc.single_period ? (
+                      <button
+                        key={loc.id}
+                        type="button"
+                        onClick={() => setDebugOverride(p => ({
+                          ...p,
+                          locationOverride: isDay ? null : { locationId: loc.id, period: 'day' },
+                        }))}
+                        className={`rounded-md border px-2 py-1 ${isDay ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
+                      >
+                        {loc.name || '장소'}
+                      </button>
+                    ) : (
+                      <span key={loc.id} className="inline-flex overflow-hidden rounded-md border border-white/15">
+                        <button
+                          type="button"
+                          onClick={() => setDebugOverride(p => ({
+                            ...p,
+                            locationOverride: isDay ? null : { locationId: loc.id, period: 'day' },
+                          }))}
+                          className={`px-2 py-1 ${isDay ? 'bg-yellow-400/25 text-yellow-200' : 'bg-white/5 text-slate-300'}`}
+                        >
+                          {loc.name || '장소'} ☀
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDebugOverride(p => ({
+                            ...p,
+                            locationOverride: isNight ? null : { locationId: loc.id, period: 'night' },
+                          }))}
+                          className={`border-l border-white/10 px-2 py-1 ${isNight ? 'bg-yellow-400/25 text-yellow-200' : 'bg-white/5 text-slate-300'}`}
+                        >
+                          🌙
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 5. Registered Cutscenes */}
+            {config.cutscenes.length > 0 && (
+              <div>
+                <p className="mb-1.5 font-semibold text-slate-300">특수 컷신(CG)</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {config.cutscenes.map(cg => {
+                    const active = debugOverride.cutsceneId === cg.id;
+                    return (
+                      <button
+                        key={cg.id}
+                        type="button"
+                        onClick={() => setDebugOverride(p => ({ ...p, cutsceneId: active ? null : cg.id }))}
+                        className={`rounded-md border px-2 py-1 ${active ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
+                      >
+                        {cg.name || '컷신'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
 
       {/* Center Interactive Code Panel Beat (e.g. hacking/terminal screen mid-response) */}
       {currentBeat?.kind === 'panel' && !hideUi && (
@@ -668,7 +983,7 @@ export default function StageView({
                     <>
                       <span
                         className="h-4 w-[3.5px] shrink-0 rounded-full"
-                        style={{ backgroundColor: currentBeat.speakerColor ?? 'var(--stage-accent)' }}
+                        style={{ backgroundColor: resolveStageColorCss(currentBeat.speakerColor) }}
                       />
                       <span className="truncate text-sm font-bold tracking-wide text-white sm:text-base">
                         {currentBeat.speaker}
@@ -678,9 +993,12 @@ export default function StageView({
                     <>
                       <span
                         className="h-4 w-[3.5px] shrink-0 rounded-full"
-                        style={{ backgroundColor: 'var(--stage-accent)' }}
+                        style={{ backgroundColor: resolveStageColorCss(currentBeat.speakerColor) }}
                       />
-                      <span className="truncate text-sm font-bold tracking-wide" style={{ color: 'var(--stage-accent)' }}>
+                      <span
+                        className="truncate text-sm font-bold tracking-wide"
+                        style={{ color: resolveStageColorCss(currentBeat.speakerColor) }}
+                      >
                         {displayPersonaName}
                       </span>
                     </>
@@ -810,11 +1128,7 @@ export default function StageView({
                 }}
                 rows={1}
                 aria-label="스테이지 메시지 입력"
-                placeholder={
-                  currentTurnMeta.canInterrupt
-                    ? `현재 컷에서 끼어들어 입력… (전송 시 남은 ${currentTurnMeta.remainingInTurn}컷 생략)`
-                    : '메시지 입력…'
-                }
+                placeholder="메시지 입력"
                 className="max-h-28 flex-1 resize-none rounded-2xl bg-white/10 px-3.5 py-2 text-sm text-white placeholder-slate-400 outline-none focus:ring-1 focus:ring-brand/70"
               />
               {sending ? (
@@ -892,7 +1206,6 @@ export default function StageView({
                             <button
                               type="button"
                               onClick={() => {
-                                setAutoPlay(false);
                                 setBeatIndex(firstBeatIdx);
                                 setLogOpen(false);
                               }}

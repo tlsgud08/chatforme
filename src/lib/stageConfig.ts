@@ -21,6 +21,12 @@ export const STAGE_CUTSCENE_CATEGORIES: { value: StageCutsceneCategory; label: s
   { value: 'other', label: '기타 특수' },
 ];
 
+export const STAGE_THEME_COLOR = 'theme' as const;
+
+export const STAGE_NAME_COLOR_PRESETS = [
+  '#f472b6', '#a78bfa', '#34d399', '#fbbf24',
+] as const;
+
 export const STAGE_SPEAKER_PALETTE = [
   '#38bdf8', '#f472b6', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#60a5fa', '#f97316',
 ] as const;
@@ -36,6 +42,8 @@ export interface StageEmotionSlot {
   id: string;
   name: string;
   image_url: string;
+  /** Optional per-emotion scale override (50~150); falls back to character.scale when omitted. */
+  scale?: number;
 }
 
 export type StageCharacterFacing = 'right' | 'left';
@@ -47,6 +55,7 @@ export interface StageCharacter {
   full_name: string;
   /** Additional recognized names (full name, nickname, alias, title, etc.). */
   aliases: string[];
+  /** Speaker nameplate color: 'theme' (active theme accent) or '#rrggbb'. */
   color: string;
   default_image_url: string;
   /** Standing size percentage (50~150, default 100) for natural height comparison. */
@@ -57,6 +66,8 @@ export interface StageCharacter {
   auto_flip?: boolean;
   /** Default facing direction of the source artwork (default 'right'). */
   facing?: StageCharacterFacing;
+  /** Softly fade out the lower edge of cowboy-shot standing artwork (default false). */
+  bottom_fade?: boolean;
   /** @deprecated Legacy static flip flag kept for backward compatibility. */
   flip?: boolean;
   emotions: StageEmotionSlot[];
@@ -116,21 +127,42 @@ export const DEFAULT_STAGE_UI: StageUiAppearance = {
 export interface PersonaStageImageConfig {
   enabled: boolean;
   image_url: string;
+  color?: string;
   scale: number;
   offset_y: number;
   auto_flip?: boolean;
   facing?: StageCharacterFacing;
+  bottom_fade?: boolean;
 }
 
 export function createDefaultPersonaStageImage(): PersonaStageImageConfig {
   return {
     enabled: false,
     image_url: '',
+    color: STAGE_THEME_COLOR,
     scale: 100,
     offset_y: 0,
     auto_flip: false,
     facing: 'right',
+    bottom_fade: false,
   };
+}
+
+export function normalizeSpeakerColor(value: unknown, fallback: string = STAGE_THEME_COLOR): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim().toLowerCase();
+    if (trimmed === STAGE_THEME_COLOR) return STAGE_THEME_COLOR;
+    if (/^#[0-9a-f]{6}$/.test(trimmed)) return trimmed;
+  }
+  return fallback;
+}
+
+/** Convert stored speaker color ('theme' or hex) into a usable CSS color expression. */
+export function resolveStageColorCss(color?: string | null): string {
+  if (!color || color === STAGE_THEME_COLOR) {
+    return 'var(--stage-accent, rgb(var(--color-brand)))';
+  }
+  return color;
 }
 
 export function normalizePersonaStageImage(raw: unknown): PersonaStageImageConfig {
@@ -140,10 +172,12 @@ export function normalizePersonaStageImage(raw: unknown): PersonaStageImageConfi
   return {
     enabled: obj.enabled === true,
     image_url: typeof obj.image_url === 'string' ? obj.image_url : '',
+    color: normalizeSpeakerColor(obj.color, STAGE_THEME_COLOR),
     scale: clampScale(obj.scale),
     offset_y: clampOffsetY(obj.offset_y),
     auto_flip: obj.auto_flip === true,
     facing: obj.facing === 'left' ? 'left' : 'right',
+    bottom_fade: obj.bottom_fade === true,
   };
 }
 
@@ -239,20 +273,25 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
           name: normalizeText(item.name),
           full_name: Array.isArray(item.aliases) ? '' : legacyFull,
           aliases: rawAliases,
-          color: normalizeHex(item.color, STAGE_SPEAKER_PALETTE[idx % STAGE_SPEAKER_PALETTE.length]),
+          color: normalizeSpeakerColor(item.color, STAGE_THEME_COLOR),
           default_image_url: normalizeText(item.default_image_url),
           scale: clampScale(item.scale),
           offset_y: clampOffsetY(item.offset_y),
           auto_flip: item.auto_flip === true,
           facing: item.facing === 'left' ? 'left' : 'right',
+          bottom_fade: item.bottom_fade === true,
           flip: item.flip === true,
           emotions: rawEmotions
             .filter((slot): slot is Record<string, unknown> => !!slot && typeof slot === 'object')
-            .map((slot, slotIdx) => ({
-              id: normalizeId(slot.id, 'emo', slotIdx),
-              name: normalizeText(slot.name),
-              image_url: normalizeText(slot.image_url),
-            })),
+            .map((slot, slotIdx) => {
+              const hasCustomScale = slot.scale !== undefined && slot.scale !== null && slot.scale !== '';
+              return {
+                id: normalizeId(slot.id, 'emo', slotIdx),
+                name: normalizeText(slot.name),
+                image_url: normalizeText(slot.image_url),
+                ...(hasCustomScale ? { scale: clampScale(slot.scale) } : {}),
+              };
+            }),
         };
       }),
     locations: rawLocs
@@ -381,6 +420,18 @@ export function resolveCharacterImageUrl(character: StageCharacter, emotion?: st
     if (found) return found.image_url.trim();
   }
   return character.default_image_url.trim();
+}
+
+/** Resolve standing scale for a character emotion, falling back to the character's default scale. */
+export function resolveCharacterScale(character: StageCharacter, emotion?: string | null): number {
+  const key = normalizeSpeakerKey(emotion ?? '');
+  if (key && key !== '기본' && key !== 'default') {
+    const found = character.emotions.find(slot => normalizeSpeakerKey(slot.name) === key);
+    if (found && typeof found.scale === 'number' && Number.isFinite(found.scale)) {
+      return clampScale(found.scale);
+    }
+  }
+  return clampScale(character.scale);
 }
 
 /** Resolve location background URL for day/night, falling back to whichever variant is filled. */

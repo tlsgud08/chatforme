@@ -175,19 +175,43 @@ try {
   const personaImg = mod.normalizePersonaStageImage({
     enabled: true,
     image_url: 'https://example.com/pc.png',
+    color: 'theme',
     scale: 180,
     offset_y: -45,
     auto_flip: true,
     facing: 'left',
+    bottom_fade: true,
   });
   assert.deepEqual(personaImg, {
     enabled: true,
     image_url: 'https://example.com/pc.png',
+    color: 'theme',
     scale: 150,
     offset_y: -30,
     auto_flip: true,
     facing: 'left',
+    bottom_fade: true,
   });
+  assert.equal(mod.resolveStageColorCss('theme'), 'var(--stage-accent, rgb(var(--color-brand)))');
+  assert.equal(mod.resolveStageColorCss('#f472b6'), '#f472b6');
+
+  const scaledChar = mod.normalizeStageConfig({
+    characters: [
+      {
+        id: 'sc1',
+        name: '테스트',
+        scale: 100,
+        bottom_fade: true,
+        emotions: [
+          { id: 'e1', name: '놀람', image_url: 'https://example.com/s.png', scale: 118 },
+        ],
+      },
+    ],
+  }).characters[0];
+  assert.equal(scaledChar.color, 'theme', 'default character color falls back to theme');
+  assert.equal(scaledChar.bottom_fade, true);
+  assert.equal(mod.resolveCharacterScale(scaledChar, '놀람'), 118);
+  assert.equal(mod.resolveCharacterScale(scaledChar, '기본'), 100);
 
   // 6. Prompt part mode scoping
   const parts = [

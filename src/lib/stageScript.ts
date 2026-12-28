@@ -7,9 +7,11 @@ import {
   normalizePersonaStageImage,
   normalizeStageConfig,
   resolveCharacterImageUrl,
+  resolveCharacterScale,
   resolveLocationImageUrl,
   shouldAutoFlipForPosition,
   STAGE_SPEAKER_PALETTE,
+  STAGE_THEME_COLOR,
   type PersonaStageImageConfig,
   type StageCharacter,
   type StageCharacterFacing,
@@ -43,6 +45,7 @@ export interface StageSlotCharacter {
   color: string;
   scale: number;
   offsetY: number;
+  bottomFade: boolean;
   flip: boolean;
   autoFlip: boolean;
   facing: StageCharacterFacing;
@@ -324,8 +327,9 @@ function makeSlotCharacter(
     imageUrl,
     displayStyle,
     color: character?.color ?? prevSlot?.color ?? fallbackColorForName(name),
-    scale: character?.scale ?? 100,
+    scale: character ? resolveCharacterScale(character, resolvedEmotion) : 100,
     offsetY: character?.offset_y ?? 0,
+    bottomFade: character?.bottom_fade === true,
     flip: manualFlip,
     autoFlip,
     facing,
@@ -759,12 +763,13 @@ function buildPersonaStageCharacter(persona?: StagePersonaOption | null): StageC
     name: persona.name?.trim() || '나',
     full_name: '',
     aliases: [],
-    color: STAGE_SPEAKER_PALETTE[0],
+    color: img.color ?? STAGE_THEME_COLOR,
     default_image_url: img.image_url.trim(),
     scale: img.scale,
     offset_y: img.offset_y,
     auto_flip: img.auto_flip === true,
     facing: img.facing === 'left' ? 'left' : 'right',
+    bottom_fade: img.bottom_fade === true,
     emotions: [],
   };
 }
@@ -784,6 +789,9 @@ export function parseStageMessage(
 ): ParsedStageMessage {
   const baseConfig = normalizeStageConfig(rawConfig);
   const personaChar = buildPersonaStageCharacter(options?.persona);
+  const personaColor = options?.persona?.stageImage?.enabled
+    ? normalizePersonaStageImage(options.persona.stageImage).color ?? STAGE_THEME_COLOR
+    : STAGE_THEME_COLOR;
   const config: StageWorkConfig = personaChar && !findStageCharacterBySpeaker(baseConfig.characters, personaChar.name)
     ? { ...baseConfig, characters: [...baseConfig.characters, personaChar] }
     : baseConfig;
@@ -806,7 +814,7 @@ export function parseStageMessage(
           beatIndex: 0,
           kind: 'user',
           speaker: personaChar ? personaChar.name : null,
-          speakerColor: null,
+          speakerColor: personaColor,
           characterId: personaChar ? personaChar.id : null,
           text: cleanText,
           rawEndOffset: message.content.length,

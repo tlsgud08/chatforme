@@ -7,20 +7,24 @@ import {
   isValidExternalImageUrl,
   normalizeStageConfig,
   resolveCharacterImageUrl,
+  resolveCharacterScale,
   resolveLocationImageUrl,
+  resolveStageColorCss,
   shouldAutoFlipForPosition,
   STAGE_CUTSCENE_CATEGORIES,
   STAGE_DIALOGUE_SHAPES,
   STAGE_FALLBACK_ASSETS,
-  STAGE_SPEAKER_PALETTE,
+  STAGE_THEME_COLOR,
   type StageCharacter,
   type StageCutscene,
+  type StageDialogueShape,
   type StageLocation,
   type StageUiAppearance,
   type StageWorkConfig,
 } from '@/lib/stageConfig';
 import ChoiceDropdown from './ChoiceDropdown';
 import InterfaceIcon from './InterfaceIcon';
+import StageNameColorPicker from './StageNameColorPicker';
 import Toggle from './Toggle';
 import './StageModeEditor.css';
 
@@ -108,6 +112,7 @@ function CharacterScaleComparison({
     ...peers.map(c => ({ value: c.id, label: c.name.trim() || c.aliases.find(a => a.trim())?.trim() || c.full_name.trim() || '이름 없는 인물' })),
   ];
 
+  const activeScale = resolveCharacterScale(character, previewEmotion);
   const peerFlipped = comparePeer
     ? (comparePeer.auto_flip ? shouldAutoFlipForPosition(comparePeer, 'left') : comparePeer.flip === true)
     : false;
@@ -115,11 +120,18 @@ function CharacterScaleComparison({
     ? shouldAutoFlipForPosition(character, 'right')
     : character.flip === true;
 
-  const dialoguePreviewStyle = {
-    '--stage-accent': ui.accent_color,
-    '--stage-panel': ui.panel_bg_color,
-    '--stage-text': ui.text_color,
-  } as CSSProperties;
+  const dialoguePreviewStyle = (ui.use_theme_colors
+    ? {
+        '--stage-accent': 'rgb(var(--color-brand))',
+        '--stage-panel': 'rgb(var(--color-bg))',
+        '--stage-text': 'var(--page-text, #f8fafc)',
+      }
+    : {
+        '--stage-accent': ui.accent_color,
+        '--stage-panel': ui.panel_bg_color,
+        '--stage-text': ui.text_color,
+      }) as CSSProperties;
+  const charColorCss = resolveStageColorCss(character.color);
 
   return (
     <div className="space-y-2 rounded-xl border border-surface2 bg-surface2/40 p-3">
@@ -170,9 +182,9 @@ function CharacterScaleComparison({
           </span>
           <span
             className="whitespace-nowrap rounded bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white"
-            style={{ borderLeft: `3px solid ${character.color}` }}
+            style={{ borderLeft: `3px solid ${charColorCss}` }}
           >
-            {character.name || '현재 인물'} ({character.scale}%)
+            {character.name || '현재 인물'} ({activeScale}%)
           </span>
         </div>
 
@@ -183,7 +195,7 @@ function CharacterScaleComparison({
               <img
                 src={isValidExternalImageUrl(peerUrl) ? peerUrl : STAGE_FALLBACK_ASSETS.char2}
                 alt={comparePeer.name || '비교 인물'}
-                className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-75 brightness-75 ${breathingEnabled ? 'is-breathing' : ''}`}
+                className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-75 brightness-75 ${comparePeer.bottom_fade ? 'is-bottom-fade' : ''} ${breathingEnabled ? 'is-breathing' : ''}`}
                 style={{
                   '--stage-scale': comparePeer.scale / 100,
                   '--stage-offset-y': `${comparePeer.offset_y}%`,
@@ -207,9 +219,9 @@ function CharacterScaleComparison({
             <img
               src={isValidExternalImageUrl(activeUrl) ? activeUrl : STAGE_FALLBACK_ASSETS.char2}
               alt={character.name || '현재 인물'}
-              className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${breathingEnabled ? 'is-breathing' : ''}`}
+              className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${character.bottom_fade ? 'is-bottom-fade' : ''} ${breathingEnabled ? 'is-breathing' : ''}`}
               style={{
-                '--stage-scale': character.scale / 100,
+                '--stage-scale': activeScale / 100,
                 '--stage-offset-y': `${character.offset_y}%`,
                 '--stage-flip': charFlipped ? -1 : 1,
                 '--stage-breathe-delay': '0s',
@@ -224,7 +236,7 @@ function CharacterScaleComparison({
             <div className="mb-0.5 flex items-center gap-1.5">
               <span
                 className="h-3 w-[2.5px] rounded-full"
-                style={{ backgroundColor: character.color }}
+                style={{ backgroundColor: charColorCss }}
               />
               <span className="truncate text-[11px] font-bold tracking-wide">
                 {character.name.trim() || '현재 인물'}
@@ -254,18 +266,18 @@ export default function StageModeEditor({ config, onChange }: Props) {
   }
 
   function addCharacter() {
-    const color = STAGE_SPEAKER_PALETTE[stage.characters.length % STAGE_SPEAKER_PALETTE.length];
     const next: StageCharacter = {
       id: crypto.randomUUID(),
       name: '',
       full_name: '',
       aliases: [],
-      color,
+      color: STAGE_THEME_COLOR,
       default_image_url: '',
       scale: 100,
       offset_y: 0,
       auto_flip: false,
       facing: 'right',
+      bottom_fade: false,
       emotions: [],
     };
     update({ characters: [...stage.characters, next] });
@@ -319,11 +331,21 @@ export default function StageModeEditor({ config, onChange }: Props) {
     });
   }
 
-  function patchEmotion(charId: string, emoId: string, change: { name?: string; image_url?: string }) {
+  function patchEmotion(charId: string, emoId: string, change: { name?: string; image_url?: string; scale?: number }) {
     update({
       characters: stage.characters.map(ch =>
         ch.id === charId
-          ? { ...ch, emotions: ch.emotions.map(em => (em.id === emoId ? { ...em, ...change } : em)) }
+          ? {
+              ...ch,
+              emotions: ch.emotions.map(em => {
+                if (em.id !== emoId) return em;
+                const next = { ...em, ...change };
+                if ('scale' in change && change.scale === undefined) {
+                  delete next.scale;
+                }
+                return next;
+              }),
+            }
           : ch,
       ),
     });
@@ -383,16 +405,24 @@ export default function StageModeEditor({ config, onChange }: Props) {
     update({ cutscenes: stage.cutscenes.filter(cg => cg.id !== id) });
   }
 
-  const previewStyle = {
-    '--stage-accent': stage.ui.accent_color,
-    '--stage-panel': stage.ui.panel_bg_color,
-    '--stage-text': stage.ui.text_color,
-  } as CSSProperties;
+  const previewStyle = (stage.ui.use_theme_colors
+    ? {
+        '--stage-accent': 'rgb(var(--color-brand))',
+        '--stage-panel': 'rgb(var(--color-bg))',
+        '--stage-text': 'var(--page-text, #f8fafc)',
+      }
+    : {
+        '--stage-accent': stage.ui.accent_color,
+        '--stage-panel': stage.ui.panel_bg_color,
+        '--stage-text': stage.ui.text_color,
+      }) as CSSProperties;
 
+  const dialogueShapeChoices = STAGE_DIALOGUE_SHAPES.map(item => ({ value: item.value as StageDialogueShape, label: item.label }));
+  const currentShapeInfo = STAGE_DIALOGUE_SHAPES.find(item => item.value === stage.ui.dialogue_shape) ?? STAGE_DIALOGUE_SHAPES[0];
   const statusStyleChoices = CODE_BLOCK_STYLES.map(item => ({ value: item.value as CodeBlockStyle, label: item.label }));
   const firstChar = stage.characters[0];
   const sampleSpeaker = firstChar?.name.trim() || '세라';
-  const sampleSpeakerColor = firstChar?.color || stage.ui.accent_color;
+  const sampleSpeakerColor = firstChar ? resolveStageColorCss(firstChar.color) : 'var(--stage-accent)';
   const sampleCharImg = (firstChar && isValidExternalImageUrl(resolveCharacterImageUrl(firstChar, '')))
     ? resolveCharacterImageUrl(firstChar, '')
     : STAGE_FALLBACK_ASSETS.char2;
@@ -546,17 +576,16 @@ export default function StageModeEditor({ config, onChange }: Props) {
                 </div>
                 <div className="stage-hud-strip">
                   <span>HIDE</span>
-                  <span>AUTO</span>
                   <span>LOG</span>
                   <span>SKIP</span>
-                  <span style={{ color: stage.ui.accent_color }}>STATUS</span>
+                  <span style={{ color: 'var(--stage-accent)' }}>STATUS</span>
                 </div>
               </div>
 
               <img
                 src={sampleCharImg}
                 alt={sampleSpeaker}
-                className={`stage-standing-figure pointer-events-none absolute bottom-0 left-1/2 h-[82%] -translate-x-1/2 object-contain object-bottom ${stage.breathing_enabled ? 'is-breathing' : ''}`}
+                className={`stage-standing-figure pointer-events-none absolute bottom-0 left-1/2 h-[82%] -translate-x-1/2 object-contain object-bottom ${firstChar?.bottom_fade ? 'is-bottom-fade' : ''} ${stage.breathing_enabled ? 'is-breathing' : ''}`}
                 style={{ '--stage-scale': 1, '--stage-offset-y': '0%', '--stage-flip': firstChar?.flip ? -1 : 1 } as CSSProperties}
               />
 
@@ -568,30 +597,22 @@ export default function StageModeEditor({ config, onChange }: Props) {
                 <p className="text-xs leading-relaxed opacity-95">
                   안개가 생각보다 빠르게 내려오고 있어요. 등불이 꺼지기 전에 안쪽으로 들어가죠.
                 </p>
-                <span className="mt-1 block text-right text-[10px] opacity-75" style={{ color: stage.ui.accent_color }}>▼</span>
+                <span className="mt-1 block text-right text-[10px] opacity-75" style={{ color: 'var(--stage-accent)' }}>▼</span>
               </div>
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs text-slate-400">대사창 모양</label>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {STAGE_DIALOGUE_SHAPES.map(shape => (
-                  <button
-                    key={shape.value}
-                    type="button"
-                    aria-pressed={stage.ui.dialogue_shape === shape.value}
-                    onClick={() => updateUi({ dialogue_shape: shape.value })}
-                    className={`rounded-xl border p-3 text-left transition-colors ${
-                      stage.ui.dialogue_shape === shape.value
-                        ? 'border-brand bg-brand/10 text-white'
-                        : 'border-surface2 bg-surface2/40 text-slate-300 hover:bg-surface2'
-                    }`}
-                  >
-                    <p className="text-xs font-semibold">{shape.label}</p>
-                    <p className="mt-0.5 text-[11px] text-slate-400">{shape.desc}</p>
-                  </button>
-                ))}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface2/40 p-3">
+              <div>
+                <p className="text-xs font-medium text-white">대사창 모양</p>
+                <p className="mt-0.5 text-[11px] text-slate-400">{currentShapeInfo.desc}</p>
               </div>
+              <ChoiceDropdown
+                label="대사창 모양"
+                available={dialogueShapeChoices}
+                value={stage.ui.dialogue_shape}
+                onChange={dialogue_shape => updateUi({ dialogue_shape })}
+                triggerClass="rounded-lg bg-surface px-3 py-2 text-xs text-white"
+              />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface2/40 p-3">
@@ -697,7 +718,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
               <section key={ch.id} className="flex flex-col gap-3 rounded-xl bg-surface p-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="h-3.5 w-1 shrink-0 rounded-full" style={{ backgroundColor: ch.color }} />
+                    <span className="h-3.5 w-1 shrink-0 rounded-full" style={{ backgroundColor: resolveStageColorCss(ch.color) }} />
                     <span className="text-sm font-semibold text-white">
                       {ch.name.trim() || `인물 ${idx + 1}`}
                     </span>
@@ -760,30 +781,13 @@ export default function StageModeEditor({ config, onChange }: Props) {
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-slate-400">이름표 색</span>
-                  <input
-                    type="color"
-                    aria-label={`${ch.name || `인물 ${idx + 1}`} 이름표 색`}
-                    value={ch.color}
-                    onChange={e => patchCharacter(ch.id, { color: e.target.value })}
-                    className="h-7 w-7 cursor-pointer rounded bg-transparent"
-                  />
-                  <div className="flex flex-wrap gap-1.5">
-                    {STAGE_SPEAKER_PALETTE.map(hex => (
-                      <button
-                        key={hex}
-                        type="button"
-                        aria-label={`색상 ${hex}`}
-                        onClick={() => patchCharacter(ch.id, { color: hex })}
-                        className={`h-5 w-5 rounded-full border ${ch.color.toLowerCase() === hex ? 'border-white scale-110' : 'border-transparent opacity-80'}`}
-                        style={{ backgroundColor: hex }}
-                      />
-                    ))}
-                  </div>
-                </div>
+                <StageNameColorPicker
+                  value={ch.color}
+                  onChange={color => patchCharacter(ch.id, { color })}
+                  labelPrefix={ch.name || `인물 ${idx + 1}`}
+                />
 
-                {/* 위치별 자동 좌우 반전 & 기본 시선 방향 */}
+                {/* 위치별 자동 좌우 반전 & 하단부 페이드 */}
                 <div className="flex flex-col gap-2 rounded-lg bg-surface2/50 px-3 py-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div>
@@ -798,26 +802,41 @@ export default function StageModeEditor({ config, onChange }: Props) {
                       aria-label={`${ch.name || `인물 ${idx + 1}`} 위치별 자동 좌우 반전`}
                     />
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2">
-                    <span className="text-[11px] text-slate-400">이미지 기본 방향</span>
-                    <div className="flex rounded-lg bg-surface p-0.5 text-[11px]">
-                      {([
-                        ['right', '오른쪽 봄 →'],
-                        ['left', '← 왼쪽 봄'],
-                      ] as const).map(([dir, label]) => (
-                        <button
-                          key={dir}
-                          type="button"
-                          aria-pressed={(ch.facing ?? 'right') === dir}
-                          onClick={() => patchCharacter(ch.id, { facing: dir })}
-                          className={`rounded-md px-2.5 py-1 transition-colors ${
-                            (ch.facing ?? 'right') === dir ? 'bg-brand text-white' : 'text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
+                  {ch.auto_flip && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2">
+                      <span className="text-[11px] text-slate-400">이미지 기본 방향</span>
+                      <div className="flex rounded-lg bg-surface p-0.5 text-[11px]">
+                        {([
+                          ['right', '오른쪽 봄 →'],
+                          ['left', '← 왼쪽 봄'],
+                        ] as const).map(([dir, label]) => (
+                          <button
+                            key={dir}
+                            type="button"
+                            aria-pressed={(ch.facing ?? 'right') === dir}
+                            onClick={() => patchCharacter(ch.id, { facing: dir })}
+                            className={`rounded-md px-2.5 py-1 transition-colors ${
+                              (ch.facing ?? 'right') === dir ? 'bg-brand text-white' : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2">
+                    <div>
+                      <span className="text-xs font-medium text-slate-200">하단부 페이드</span>
+                      <p className="text-[11px] text-slate-400">
+                        스탠딩 이미지 아래쪽 경계를 자연스럽게 투명 페이드 처리해요.
+                      </p>
+                    </div>
+                    <Toggle
+                      checked={ch.bottom_fade === true}
+                      onChange={bottom_fade => patchCharacter(ch.id, { bottom_fade })}
+                      aria-label={`${ch.name || `인물 ${idx + 1}`} 하단부 페이드`}
+                    />
                   </div>
                 </div>
 
@@ -904,38 +923,65 @@ export default function StageModeEditor({ config, onChange }: Props) {
                     <div className="space-y-2">
                       {ch.emotions.map(em => {
                         const isPreviewing = activeEmotion === em.name && !!em.name.trim();
+                        const effectiveScale = typeof em.scale === 'number' ? em.scale : ch.scale;
+                        const hasCustomScale = typeof em.scale === 'number';
                         return (
-                          <div key={em.id} className="flex flex-col gap-2 rounded-lg bg-surface2/50 p-2.5 sm:flex-row sm:items-center">
-                            <input
-                              value={em.name}
-                              onChange={e => patchEmotion(ch.id, em.id, { name: e.target.value })}
-                              placeholder="감정 (예: 웃음)"
-                              className="w-full rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none sm:w-28"
-                            />
-                            <input
-                              value={em.image_url}
-                              onChange={e => patchEmotion(ch.id, em.id, { image_url: e.target.value })}
-                              placeholder="https://example.com/smile.png"
-                              className="min-w-0 flex-1 rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none"
-                            />
-                            <div className="flex items-center justify-end gap-1.5">
-                              {em.name.trim() && (
+                          <div key={em.id} className="flex flex-col gap-2 rounded-lg bg-surface2/50 p-2.5">
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                              <input
+                                value={em.name}
+                                onChange={e => patchEmotion(ch.id, em.id, { name: e.target.value })}
+                                placeholder="감정 (예: 웃음)"
+                                className="w-full rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none sm:w-28"
+                              />
+                              <input
+                                value={em.image_url}
+                                onChange={e => patchEmotion(ch.id, em.id, { image_url: e.target.value })}
+                                placeholder="https://example.com/smile.png"
+                                className="min-w-0 flex-1 rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none"
+                              />
+                              <div className="flex items-center justify-end gap-1.5">
+                                {em.name.trim() && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewEmotions(prev => ({ ...prev, [ch.id]: isPreviewing ? '' : em.name }))}
+                                    className={`rounded-md px-2 py-1 text-[11px] ${isPreviewing ? 'bg-brand text-white' : 'bg-surface text-slate-300'}`}
+                                  >
+                                    {isPreviewing ? '미리보기 중' : '보기'}
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => setPreviewEmotions(prev => ({ ...prev, [ch.id]: isPreviewing ? '' : em.name }))}
-                                  className={`rounded-md px-2 py-1 text-[11px] ${isPreviewing ? 'bg-brand text-white' : 'bg-surface text-slate-300'}`}
+                                  onClick={() => removeEmotion(ch.id, em.id)}
+                                  aria-label="감정 슬롯 삭제"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-surface text-red-400 hover:bg-red-500/15"
                                 >
-                                  {isPreviewing ? '미리보기 중' : '보기'}
+                                  <InterfaceIcon name="close" />
+                                </button>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 border-t border-white/5 pt-1.5 text-[11px]">
+                              <span className="shrink-0 text-slate-400">개별 크기</span>
+                              <input
+                                type="range"
+                                min={50}
+                                max={150}
+                                step={1}
+                                value={effectiveScale}
+                                aria-label={`${em.name || '감정'} 이미지 크기`}
+                                onChange={e => patchEmotion(ch.id, em.id, { scale: clampScale(Number(e.target.value)) })}
+                                className="min-w-0 flex-1"
+                              />
+                              <span className="w-9 shrink-0 text-right tabular-nums text-slate-200">{effectiveScale}%</span>
+                              {hasCustomScale && (
+                                <button
+                                  type="button"
+                                  onClick={() => patchEmotion(ch.id, em.id, { scale: undefined })}
+                                  className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-white"
+                                >
+                                  기본값
                                 </button>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => removeEmotion(ch.id, em.id)}
-                                aria-label="감정 슬롯 삭제"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-surface text-red-400 hover:bg-red-500/15"
-                              >
-                                <InterfaceIcon name="close" />
-                              </button>
                             </div>
                           </div>
                         );

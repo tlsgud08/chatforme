@@ -12,6 +12,7 @@
   touch-action: manipulation;
 }
 .app-toggle[aria-checked='true'] { background: rgb(var(--color-brand)); }
+.app-toggle[data-tone='amber'][aria-checked='true'] { background: #eab308; }
 .app-toggle:disabled { opacity: .5; }
 .app-toggle-thumb {
   position: absolute;
@@ -29,6 +30,9 @@
 .app-toggle[aria-checked='true'] .app-toggle-thumb {
   background: var(--custom-accent-text, #fff);
   transform: translateX(1.25rem);
+}
+.app-toggle[data-tone='amber'][aria-checked='true'] .app-toggle-thumb {
+  background: #ffffff;
 }
 @media (prefers-reduced-motion: reduce) {
   .app-toggle-thumb { transition: none; }

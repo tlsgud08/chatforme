@@ -18,17 +18,22 @@
 
 @keyframes stage-breathe {
   0%, 100% {
-    transform: translateY(var(--stage-offset-y, 0%)) scale(calc(var(--stage-scale, 1) * var(--stage-flip, 1)), var(--stage-scale, 1));
+    transform: translateY(var(--stage-offset-y, 0%)) scaleX(var(--stage-flip, 1)) scale(var(--stage-scale, 1));
   }
   50% {
-    transform: translateY(calc(var(--stage-offset-y, 0%) - 0.35%)) scale(calc(var(--stage-scale, 1) * var(--stage-flip, 1) * 1.008), calc(var(--stage-scale, 1) * 1.012));
+    transform: translateY(calc(var(--stage-offset-y, 0%) - 0.35%)) scaleX(var(--stage-flip, 1)) scale(calc(var(--stage-scale, 1) * 1.008), calc(var(--stage-scale, 1) * 1.012));
   }
 }
 
 .stage-standing-figure {
   transform-origin: center bottom;
-  transform: translateY(var(--stage-offset-y, 0%)) scale(calc(var(--stage-scale, 1) * var(--stage-flip, 1)), var(--stage-scale, 1));
+  transform: translateY(var(--stage-offset-y, 0%)) scaleX(var(--stage-flip, 1)) scale(var(--stage-scale, 1));
   transition: transform 180ms ease, filter 180ms ease;
+}
+
+.stage-standing-figure.is-bottom-fade {
+  -webkit-mask-image: linear-gradient(to top, transparent 0%, #000 18%, #000 100%);
+  mask-image: linear-gradient(to top, transparent 0%, #000 18%, #000 100%);
 }
 
 .stage-standing-figure.is-breathing {

@@ -1670,6 +1670,7 @@ export default function ChatPage() {
             onExitStage={() => void updateStagePrefs({ stage_mode: 'standard' })}
             onChangeCutMode={mode => void updateStagePrefs({ stage_cut_mode: mode })}
             showImages={showImages}
+            debugMode={debugMode}
           />
         </div>
       ) : (
