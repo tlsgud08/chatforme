@@ -246,12 +246,43 @@ NODE 04: COMPROMISED
   assert.ok(!stageAssembled.messages[0].content.includes('{{theme::'), 'stage mode strips theme tags before sending to AI');
   assert.ok(stageAssembled.messages[0].content.includes('{{bg::연구 기지:밤}}'), 'stage mode keeps stage tags for continuity');
   assert.ok(stageAssembled.systemParts.core.includes('# Stage Mode Rules'));
-  assert.ok(stageAssembled.systemParts.core.includes('루시 (풀네임: 루시 하퍼트)'));
+  assert.ok(stageAssembled.systemParts.core.includes('루시 (다른 이름: 루시 하퍼트)'));
 
   const exported = mod.formatConversationText([
     { id: '1', role: 'assistant', content: '{{bg::연구 기지:밤}}\n**루시** | "안녕!"', is_hidden: false, is_active_variant: true, generation_status: 'complete' },
   ]);
   assert.equal(exported, '**루시** | "안녕!"');
+
+  // 6b. Unregistered speaker with preceding ![](url) renders as square card; without image uses fallback silhouette; :flip works
+  const fallbackSample = `![](https://igx.kr/u/npc/1)
+**엘리시아** | "어서 오세요, 방문증 확인해 드릴게요."
+
+**경비원** | "신분증을 보여 주십시오."
+
+{{char::루시:기본@right:flip}}
+**루시** | "반대로 돌아섰어!"`;
+
+  const parsedFallback = mod.parseStageMessage(
+    { id: 'm5', role: 'assistant', content: fallbackSample, generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(parsedFallback.beats.length, 3);
+  const npcCardSlot = parsedFallback.beats[0].state.slots.center;
+  assert.equal(npcCardSlot?.displayStyle, 'card', 'unregistered speaker with preceding markdown image displays as square card');
+  assert.equal(npcCardSlot?.imageUrl, 'https://igx.kr/u/npc/1');
+
+  const guardSlot = parsedFallback.beats[1].state.slots.right;
+  assert.equal(guardSlot?.displayStyle, 'standing', 'unregistered speaker without image uses standing fallback silhouette');
+  assert.ok(
+    [mod.STAGE_FALLBACK_ASSETS.char1, mod.STAGE_FALLBACK_ASSETS.char2].includes(guardSlot?.imageUrl),
+    'unregistered speaker without image gets built-in cowboy-shot silhouette',
+  );
+
+  const flippedLucy = parsedFallback.beats[2].state.slots.right;
+  assert.equal(flippedLucy?.characterId, 'lucy');
+  assert.equal(flippedLucy?.displayStyle, 'standing');
+  assert.equal(flippedLucy?.flip, true, ':flip directive mirrors standing character');
 
   // 7. Standard chat mode amber tag highlighting (remarkStageTag)
   const tree = mod.fromMarkdown('{{bg::연구 기지:밤}} 대사 `{{char::코드안}}`\n\n```\n{{fx::shake}}\n```');

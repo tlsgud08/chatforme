@@ -44,7 +44,7 @@ export const DEFAULT_STAGE_DIRECTION_RULES = `현재 세션은 **스테이지 �
 [연출 태그 문법] (독립된 줄에 작성, 본문에서 태그 존재를 언급하지 마세요)
 - 배경 변경: \`{{bg::장소이름:낮}}\` 또는 \`{{bg::장소이름:밤}}\` (유지 시 생략 가능, 암전 해제 시 \`{{bg::off}}\`)
 - 인물 배치/표정: \`{{char::인물명:감정@위치}}\` (여러 명은 쉼표 구분, 위치: \`left\` / \`center\` / \`right\`, 퇴장: \`{{char::인물명:off}}\` 또는 \`{{char::off}}\`)
-- 인물 동작(선택): 위치 뒤에 \`:hop\`(통통 튐), \`:shiver\`(떨림), \`:nod\`(끄덕임), \`:closeup\`(확대), \`:silhouette\`(실루엣) 추가 가능 (예: \`{{char::루시:당황@right:hop}}\`)
+- 인물 동작(선택): 위치 뒤에 \`:hop\`(통통 튐), \`:shiver\`(떨림), \`:nod\`(끄덕임), \`:closeup\`(확대), \`:silhouette\`(실루엣), \`:flip\`(좌우 반전) 추가 가능 (예: \`{{char::루시:당황@right:hop}}\`)
 - 원격 통신창: \`{{comm::인물명:감정}}\` / 닫기 \`{{comm::off}}\`
 - 풀스크린 컷신(CG): \`{{cg::컷신이름}}\` / 닫기 \`{{cg::off}}\`
 - 화면 효과: \`{{fx::효과}}\` (순간: \`shake\`, \`flash\`, \`fade\` / 유지: \`dim\`, \`glitch\`, \`mono\`, \`sepia\`, \`danger\`, \`blur\`, \`closeup\` / 해제: \`{{fx::clear}}\`)
@@ -55,14 +55,17 @@ export function stageAssetCatalogPrompt(rawConfig: StageWorkConfig | null | unde
   const config = normalizeStageConfig(rawConfig);
   const sections: string[] = [];
 
-  const validChars = config.characters.filter(ch => ch.name.trim() || ch.full_name.trim());
+  const validChars = config.characters.filter(ch => ch.name.trim() || ch.aliases.some(a => a.trim()) || ch.full_name.trim());
   if (validChars.length > 0) {
     const lines = validChars.map(ch => {
-      const displayName = ch.name.trim() || ch.full_name.trim();
-      const fullPart = ch.full_name.trim() && ch.full_name.trim() !== displayName ? ` (풀네임: ${ch.full_name.trim()})` : '';
+      const displayName = ch.name.trim() || ch.aliases.find(a => a.trim())?.trim() || ch.full_name.trim();
+      const extraNames = ch.aliases
+        .map(a => a.trim())
+        .filter(a => a && a !== displayName);
+      const aliasPart = extraNames.length > 0 ? ` (다른 이름: ${extraNames.join(', ')})` : '';
       const emotions = ch.emotions.map(em => em.name.trim()).filter(Boolean);
       const emoList = ['기본', ...emotions.filter(e => e !== '기본')].join(', ');
-      return `- ${displayName}${fullPart} — 사용 가능 감정: ${emoList}`;
+      return `- ${displayName}${aliasPart} — 사용 가능 감정: ${emoList}`;
     });
     sections.push(`## 등장인물 목록\n${lines.join('\n')}`);
   }

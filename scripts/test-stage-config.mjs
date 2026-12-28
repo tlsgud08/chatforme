@@ -32,6 +32,9 @@ try {
   assert.equal(def.default_cut_mode, 'paragraph');
   assert.equal(def.breathing_enabled, true);
   assert.equal(def.ui.dialogue_shape, 'nikke');
+  assert.equal(def.ui.use_theme_colors, true, 'defaults to standard chat theme colors');
+  assert.equal(mod.normalizeDialogueShape('oriental'), 'oriental');
+  assert.equal(mod.normalizeDialogueShape('victorian'), 'victorian');
   assert.equal(mod.hasCustomStageConfig(def), false);
 
   const normalized = mod.normalizeStageConfig({
@@ -56,9 +59,20 @@ try {
         default_image_url: 'https://example.com/lucy_base.png',
         scale: 300,
         offset_y: -99,
+        flip: true,
         emotions: [
           { id: 'e1', name: '웃음', image_url: 'https://example.com/lucy_smile.png' },
         ],
+      },
+      {
+        id: 'c2',
+        name: '세라',
+        aliases: ['세라 린', '코드명 S', '은빛 여우'],
+        color: '#38bdf8',
+        default_image_url: 'https://example.com/sera_base.png',
+        scale: 100,
+        offset_y: 0,
+        emotions: [],
       },
     ],
     locations: [
@@ -84,15 +98,20 @@ try {
   assert.equal(mod.hasCustomStageConfig(normalized), true);
   assert.equal(normalized.characters[0].scale, 150, 'scale clamped to max 150');
   assert.equal(normalized.characters[0].offset_y, -30, 'offset_y clamped to min -30');
+  assert.equal(normalized.characters[0].flip, true, 'flip preserved');
+  assert.deepEqual(normalized.characters[0].aliases, ['루시 하퍼트'], 'legacy full_name migrated to aliases');
+  assert.deepEqual(normalized.characters[1].aliases, ['세라 린', '코드명 S', '은빛 여우']);
   assert.equal(normalized.ui.accent_color, '#ff00aa');
   assert.equal(normalized.ui.panel_bg_color, mod.DEFAULT_STAGE_UI.panel_bg_color, 'invalid hex falls back');
   assert.equal(normalized.ui.status_style, 'noir');
 
-  // 2. Speaker matching (short name, full name, compact spacing)
+  // 2. Speaker matching (short name, migrated full name, multiple aliases, compact spacing)
   const chars = normalized.characters;
   assert.equal(mod.findStageCharacterBySpeaker(chars, '루시')?.id, 'c1');
   assert.equal(mod.findStageCharacterBySpeaker(chars, '루시 하퍼트')?.id, 'c1');
   assert.equal(mod.findStageCharacterBySpeaker(chars, '루시하퍼트')?.id, 'c1');
+  assert.equal(mod.findStageCharacterBySpeaker(chars, '코드명 S')?.id, 'c2');
+  assert.equal(mod.findStageCharacterBySpeaker(chars, '은빛여우')?.id, 'c2');
   assert.equal(mod.findStageCharacterBySpeaker(chars, '없는인물'), null);
 
   // 3. Emotion lookup & automatic fallback to default_image_url
@@ -122,11 +141,17 @@ try {
     { imageUrl: 'https://example.com/base_night_tall.jpg', matchedOrientation: true },
   );
 
-  // 5. External URL validation
+  // 5. External & built-in Stage URL validation + fallback silhouette
   assert.equal(mod.isValidExternalImageUrl('https://igx.kr/u/crc/j/c'), true);
   assert.equal(mod.isValidExternalImageUrl('http://example.com/a.png'), true);
   assert.equal(mod.isValidExternalImageUrl('javascript:alert(1)'), false);
   assert.equal(mod.isValidExternalImageUrl('not-a-url'), false);
+  assert.equal(mod.isValidStageImageUrl('/stage/fallback-char-1.png'), true);
+  assert.equal(mod.isValidStageImageUrl('javascript:alert(1)'), false);
+  assert.ok(
+    [mod.STAGE_FALLBACK_ASSETS.char1, mod.STAGE_FALLBACK_ASSETS.char2].includes(mod.fallbackCharacterImageForName('미등록인물')),
+    'fallback silhouette returns one of built-in cowboy-shot assets',
+  );
 
   // 6. Prompt part mode scoping
   const parts = [

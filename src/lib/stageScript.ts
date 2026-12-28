@@ -1,6 +1,8 @@
 import type { Message } from '@/types/db';
 import {
+  fallbackCharacterImageForName,
   findStageCharacterBySpeaker,
+  isValidExternalImageUrl,
   normalizeStageConfig,
   resolveCharacterImageUrl,
   resolveLocationImageUrl,
@@ -24,15 +26,18 @@ import { stripSyncDateTags } from './syncDate';
 import { stripThemeDirectives } from './themeDirectives';
 
 export type StageSlotPosition = 'left' | 'center' | 'right';
+export type StageSlotDisplayStyle = 'standing' | 'card';
 
 export interface StageSlotCharacter {
   characterId: string;
   name: string;
   emotion: string;
   imageUrl: string;
+  displayStyle: StageSlotDisplayStyle;
   color: string;
   scale: number;
   offsetY: number;
+  flip: boolean;
   motion: StageCharMotion | null;
   closeup: boolean;
   silhouette: boolean;
@@ -254,21 +259,42 @@ function makeSlotCharacter(
   motion: StageCharMotion | null,
   seq: number,
   prevSlot?: StageSlotCharacter | null,
+  overrideCardUrl?: string | null,
 ): StageSlotCharacter {
-  const name = character?.name.trim() || character?.full_name.trim() || fallbackName;
+  const name = character?.name.trim() || character?.aliases?.find(a => a.trim())?.trim() || character?.full_name.trim() || fallbackName;
   const resolvedEmotion = emotion.trim() || prevSlot?.emotion || '기본';
-  const imageUrl = character ? resolveCharacterImageUrl(character, resolvedEmotion) : '';
-  const closeup = motion === 'closeup' ? true : motion ? false : (prevSlot?.closeup ?? false);
-  const silhouette = motion === 'silhouette' ? true : motion ? false : (prevSlot?.silhouette ?? false);
+  const registeredUrl = character ? resolveCharacterImageUrl(character, resolvedEmotion) : '';
+
+  let imageUrl = registeredUrl;
+  let displayStyle: StageSlotDisplayStyle = 'standing';
+  if (!imageUrl) {
+    if (overrideCardUrl && isValidExternalImageUrl(overrideCardUrl)) {
+      imageUrl = overrideCardUrl.trim();
+      displayStyle = 'card';
+    } else if (prevSlot?.displayStyle === 'card' && prevSlot.imageUrl) {
+      imageUrl = prevSlot.imageUrl;
+      displayStyle = 'card';
+    } else {
+      imageUrl = fallbackCharacterImageForName(name);
+      displayStyle = 'standing';
+    }
+  }
+
+  const baseFlip = character?.flip === true;
+  const flip = motion === 'flip' ? !baseFlip : (prevSlot ? prevSlot.flip : baseFlip);
+  const closeup = motion === 'closeup' ? true : (motion && motion !== 'flip') ? false : (prevSlot?.closeup ?? false);
+  const silhouette = motion === 'silhouette' ? true : (motion && motion !== 'flip') ? false : (prevSlot?.silhouette ?? false);
   return {
     characterId: character?.id ?? `ad-hoc:${name.toLowerCase()}`,
     name,
     emotion: resolvedEmotion,
     imageUrl,
+    displayStyle,
     color: character?.color ?? prevSlot?.color ?? fallbackColorForName(name),
     scale: character?.scale ?? 100,
     offsetY: character?.offset_y ?? 0,
-    motion,
+    flip,
+    motion: motion === 'flip' ? null : motion,
     closeup,
     silhouette,
     lastSpokenSeq: seq,
@@ -291,21 +317,31 @@ function removeCharacterFromSlots(slots: StageSceneState['slots'], characterId: 
   }
 }
 
-function autoPlaceCharacter(
+function autoPlaceSpeaker(
   state: StageSceneState,
-  character: StageCharacter,
+  character: StageCharacter | null,
+  speakerName: string,
   seq: number,
+  cardFallbackUrl?: string | null,
 ): void {
+  const characterId = character?.id ?? `ad-hoc:${speakerName.toLowerCase()}`;
   // Don't duplicate onto standing stage if currently displayed in the comm inset.
-  if (state.comm?.characterId === character.id) return;
-  const existingPos = findSlotOfCharacter(state.slots, character.id);
+  if (state.comm?.characterId === characterId) return;
+
+  const existingPos = findSlotOfCharacter(state.slots, characterId);
   if (existingPos) {
     const existing = state.slots[existingPos]!;
     existing.lastSpokenSeq = seq;
+    // Update square card portrait if an unregistered speaker has a new inline image above this line.
+    const hasRegisteredImg = !!character && !!resolveCharacterImageUrl(character, existing.emotion);
+    if (!hasRegisteredImg && cardFallbackUrl && isValidExternalImageUrl(cardFallbackUrl)) {
+      existing.imageUrl = cardFallbackUrl.trim();
+      existing.displayStyle = 'card';
+    }
     return;
   }
 
-  const slot = makeSlotCharacter(character, character.name, '기본', null, seq);
+  const slot = makeSlotCharacter(character, speakerName, '기본', null, seq, null, cardFallbackUrl);
   const { left, center, right } = state.slots;
 
   if (!left && !center && !right) {
@@ -397,7 +433,7 @@ function applyDirective(
     }
     const [charPart, emotionPart = '기본'] = value.split(':').map(s => s.trim());
     const matched = findStageCharacterBySpeaker(config.characters, charPart);
-    const name = matched?.name.trim() || matched?.full_name.trim() || charPart;
+    const name = matched?.name.trim() || matched?.aliases?.find(a => a.trim())?.trim() || matched?.full_name.trim() || charPart;
     state.comm = {
       characterId: matched?.id ?? `ad-hoc:${name.toLowerCase()}`,
       name,
@@ -738,12 +774,13 @@ export function parseStageMessage(
   const beats: StageBeat[] = [];
   let seq = 1;
   let explicitCharSinceLastBeat = false;
+  let pendingInlineImageUrl: string | null = null;
 
   const pushBeat = (
     kind: StageBeatKind,
     text: string,
     rawEndOffset: number,
-    meta?: { speaker?: string | null; panelTitle?: string },
+    meta?: { speaker?: string | null; panelTitle?: string; cardFallbackUrl?: string | null },
   ) => {
     const clean = text.trim();
     if (!clean) return;
@@ -757,12 +794,12 @@ export function parseStageMessage(
       if (matched) {
         characterId = matched.id;
         speakerColor = matched.color;
-        if (!explicitCharSinceLastBeat) {
-          autoPlaceCharacter(state, matched, seq);
-        }
       } else {
         characterId = `ad-hoc:${speaker.toLowerCase()}`;
         speakerColor = fallbackColorForName(speaker);
+      }
+      if (!explicitCharSinceLastBeat) {
+        autoPlaceSpeaker(state, matched, speaker, seq, meta?.cardFallbackUrl ?? null);
       }
       state.activeSpeakerId = characterId;
       state.activeSpeakerName = speaker;
@@ -796,10 +833,11 @@ export function parseStageMessage(
     blockRawStart: number,
     blockRawEnd: number,
     speaker?: string | null,
+    cardFallbackUrl?: string | null,
   ) => {
     const chunks = cutMode === 'sentence' ? splitIntoSentences(text) : splitLongParagraph(text);
     if (chunks.length === 1) {
-      pushBeat(kind, chunks[0], blockRawEnd, { speaker });
+      pushBeat(kind, chunks[0], blockRawEnd, { speaker, cardFallbackUrl });
       return;
     }
     let searchFrom = blockRawStart;
@@ -817,12 +855,13 @@ export function parseStageMessage(
           searchFrom = endOffset;
         }
       }
-      pushBeat(kind, chunk, endOffset, { speaker });
+      pushBeat(kind, chunk, endOffset, { speaker, cardFallbackUrl: idx === 0 ? cardFallbackUrl : null });
     }
   };
 
   for (const segment of segments) {
     if (segment.type === 'panel') {
+      pendingInlineImageUrl = null;
       pushBeat('panel', segment.span.body, segment.span.end, {
         panelTitle: segment.span.lang || undefined,
       });
@@ -855,7 +894,13 @@ export function parseStageMessage(
 
       if (!rawLine.trim()) {
         flushPendingNarration();
+        pendingInlineImageUrl = null;
         continue;
+      }
+
+      const inlineImgMatch = rawLine.match(/!\[[^\]]*\]\(([^)\n]+)\)/);
+      if (inlineImgMatch?.[1] && isValidExternalImageUrl(inlineImgMatch[1].trim())) {
+        pendingInlineImageUrl = inlineImgMatch[1].trim();
       }
 
       const { cleaned, hadDirective, hadCharDirective } = extractAndApplyDirectives(
@@ -868,7 +913,6 @@ export function parseStageMessage(
       if (hadCharDirective) explicitCharSinceLastBeat = true;
 
       if (!cleaned) {
-        // Standalone directive line or ignored markdown image line: flush preceding narration so timing aligns.
         if (hadDirective) {
           flushPendingNarration();
         }
@@ -878,8 +922,11 @@ export function parseStageMessage(
       const dialogue = matchDialogueLine(cleaned, config.characters);
       if (dialogue) {
         flushPendingNarration();
-        emitTextChunks('dialogue', dialogue.body, absStart, absEnd, dialogue.speaker);
+        const cardUrl = pendingInlineImageUrl;
+        pendingInlineImageUrl = null;
+        emitTextChunks('dialogue', dialogue.body, absStart, absEnd, dialogue.speaker, cardUrl);
       } else {
+        pendingInlineImageUrl = null;
         if (!pendingLines.length) pendingStart = absStart;
         pendingLines.push(cleaned);
         pendingEnd = absEnd;

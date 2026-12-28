@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { ArrowUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, Scissors, ChevronLeft } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { ArrowUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight } from 'lucide-react';
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
-import { isValidExternalImageUrl, normalizeStageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
+import { isValidStageImageUrl, normalizeStageConfig, STAGE_FALLBACK_ASSETS, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { parseStageConversation, type StageBeat, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import MessageContent from '../MessageContent';
 import StatusCodeBlock from '../StatusCodeBlock';
@@ -12,6 +12,7 @@ import './StageView.css';
 
 interface Props {
   title: string;
+  personaName?: string | null;
   stageConfig: StageWorkConfig | null | undefined;
   cutMode: StageCutMode;
   breathingEnabled: boolean;
@@ -36,7 +37,7 @@ interface Props {
   onOpenMenu: () => void;
   onExitStage: () => void;
   onChangeCutMode: (mode: StageCutMode) => void;
-  logContent: ReactNode;
+  showImages?: boolean;
 }
 
 const SLOT_BREATHE_DELAYS: Record<StageSlotPosition, string> = {
@@ -52,11 +53,42 @@ function renderStandingSlot(
   breathingEnabled: boolean,
   beatId: string,
 ) {
-  if (!slot || !isValidExternalImageUrl(slot.imageUrl)) return null;
+  if (!slot || !isValidStageImageUrl(slot.imageUrl)) return null;
   const hasActiveSpeaker = !!activeSpeakerId;
   const isSpeaking = hasActiveSpeaker && slot.characterId === activeSpeakerId;
   const isDimmed = hasActiveSpeaker && !isSpeaking && !slot.silhouette;
   const motionClass = slot.motion && ['hop', 'shiver', 'nod'].includes(slot.motion) ? `motion-${slot.motion}` : '';
+  const flipValue = slot.flip ? -1 : 1;
+
+  if (slot.displayStyle === 'card') {
+    return (
+      <div
+        key={position}
+        className={`stage-slot pos-${position} ${isSpeaking ? 'is-speaking' : ''}`}
+      >
+        <div
+          key={`${slot.characterId}:${slot.motion ? beatId : 'still'}`}
+          className={`stage-slot-motion ${motionClass}`}
+        >
+          <div
+            className={`stage-card-frame ${isDimmed ? 'is-dimmed' : ''}`}
+            style={{ '--card-accent': slot.color, '--slot-flip': flipValue } as CSSProperties}
+          >
+            <img
+              src={slot.imageUrl}
+              alt={slot.name}
+              draggable={false}
+              className="stage-card-img"
+            />
+            <div className="stage-card-caption">
+              <span className="h-3 w-[3px] shrink-0 rounded-full" style={{ backgroundColor: slot.color }} />
+              <span className="truncate">{slot.name}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -81,6 +113,7 @@ function renderStandingSlot(
           style={{
             '--slot-scale': slot.scale / 100,
             '--slot-offset-y': `${slot.offsetY}%`,
+            '--slot-flip': flipValue,
             '--slot-breathe-delay': SLOT_BREATHE_DELAYS[position],
           } as CSSProperties}
         />
@@ -91,6 +124,7 @@ function renderStandingSlot(
 
 export default function StageView({
   title,
+  personaName,
   stageConfig,
   cutMode,
   breathingEnabled,
@@ -115,7 +149,7 @@ export default function StageView({
   onOpenMenu,
   onExitStage,
   onChangeCutMode,
-  logContent,
+  showImages = true,
 }: Props) {
   const config = useMemo(() => normalizeStageConfig(stageConfig), [stageConfig]);
 
@@ -163,13 +197,6 @@ export default function StageView({
   const [autoPlay, setAutoPlay] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
-  const [composerManualOpen, setComposerManualOpen] = useState(false);
-  const [interruptTarget, setInterruptTarget] = useState<{
-    messageId: string;
-    beatIndex: number;
-    rawEndOffset: number;
-    remainingBeats: number;
-  } | null>(null);
   const [interruptBusy, setInterruptBusy] = useState(false);
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>(() =>
     typeof window !== 'undefined' && window.innerWidth >= window.innerHeight ? 'landscape' : 'portrait',
@@ -214,18 +241,14 @@ export default function StageView({
         const idx = beats.findIndex(b => b.id === lastParsed.beats[0].id);
         if (idx >= 0) {
           setBeatIndex(idx);
-          setComposerManualOpen(false);
-          setInterruptTarget(null);
         }
       }
     }
   }, [parsed.messages, beats]);
 
-  // When streaming starts, close composer so the incoming scene takes center stage.
+  // Stop auto-play when streaming starts.
   useEffect(() => {
     if (sending && !prevSendingRef.current) {
-      setComposerManualOpen(false);
-      setInterruptTarget(null);
       setAutoPlay(false);
     }
     prevSendingRef.current = sending;
@@ -235,7 +258,7 @@ export default function StageView({
   const currentState = currentBeat?.state ?? parsed.latestState;
   const isLastBeat = totalBeats === 0 || beatIndex >= totalBeats - 1;
 
-  // Identify current turn beats for progress indicator & mid-turn interruption eligibility.
+  // Identify current turn beats for progress indicator & natural mid-turn interruption.
   const currentTurnMeta = useMemo(() => {
     if (!currentBeat) return { indexInTurn: 0, totalInTurn: 0, remainingInTurn: 0, canInterrupt: false };
     const turnBeats = beats.filter(b => b.messageId === currentBeat.messageId);
@@ -254,18 +277,9 @@ export default function StageView({
     return { indexInTurn, totalInTurn: turnBeats.length, remainingInTurn, canInterrupt };
   }, [beats, currentBeat, messages, sending, contextReady, disabledSend]);
 
-  const composerVisible = !hideUi && (composerManualOpen || !!interruptTarget || (isLastBeat && !sending));
-
-  // Clear interruption if user moves to a different beat.
-  useEffect(() => {
-    if (interruptTarget && interruptTarget.beatIndex !== beatIndex) {
-      setInterruptTarget(null);
-    }
-  }, [beatIndex, interruptTarget]);
-
   // AUTO advance timer.
   useEffect(() => {
-    if (!autoPlay || hideUi || logOpen || statusOpen || !!interruptTarget || sending) return;
+    if (!autoPlay || hideUi || logOpen || statusOpen || sending) return;
     if (isLastBeat) {
       setAutoPlay(false);
       return;
@@ -276,7 +290,7 @@ export default function StageView({
       setBeatIndex(prev => Math.min(prev + 1, Math.max(0, totalBeats - 1)));
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, hideUi, logOpen, statusOpen, interruptTarget, sending, isLastBeat, beatIndex, currentBeat?.text.length, totalBeats]);
+  }, [autoPlay, hideUi, logOpen, statusOpen, sending, isLastBeat, beatIndex, currentBeat?.text.length, totalBeats]);
 
   // Keyboard navigation.
   useEffect(() => {
@@ -287,7 +301,6 @@ export default function StageView({
         if (logOpen) { setLogOpen(false); return; }
         if (statusOpen) { setStatusOpen(false); return; }
         if (hideUi) { setHideUi(false); return; }
-        if (interruptTarget) { setInterruptTarget(null); setComposerManualOpen(false); return; }
         return;
       }
       if (inEditable || logOpen || statusOpen) return;
@@ -312,14 +325,13 @@ export default function StageView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [logOpen, statusOpen, hideUi, interruptTarget, isLastBeat, beatIndex, totalBeats, parsed.latestStatusBlock]);
+  }, [logOpen, statusOpen, hideUi, isLastBeat, beatIndex, totalBeats, parsed.latestStatusBlock]);
 
   function handleStageAdvance(event: MouseEvent<HTMLDivElement>) {
     if (hideUi) {
       setHideUi(false);
       return;
     }
-    // Don't advance if user is selecting text or clicking interactive elements (buttons, links, spoilers).
     const selection = window.getSelection?.()?.toString();
     if (selection && selection.trim().length > 0) return;
     const el = event.target as HTMLElement | null;
@@ -336,34 +348,19 @@ export default function StageView({
     if (totalBeats > 0) setBeatIndex(totalBeats - 1);
   }
 
-  function beginInterrupt() {
-    if (!currentBeat || !currentTurnMeta.canInterrupt) return;
-    setAutoPlay(false);
-    setInterruptTarget({
-      messageId: currentBeat.messageId,
-      beatIndex,
-      rawEndOffset: currentBeat.rawEndOffset,
-      remainingBeats: currentTurnMeta.remainingInTurn,
-    });
-    setComposerManualOpen(true);
-    window.setTimeout(() => composerInputRef.current?.focus(), 40);
-  }
-
   async function submitComposer() {
     if (disabledSend || interruptBusy) return;
-    if (interruptTarget) {
+    // If user sends a message while on an earlier beat of the latest assistant turn, truncate unread beats seamlessly.
+    if (currentTurnMeta.canInterrupt && currentBeat && (input.trim() || selectedCommand)) {
       setInterruptBusy(true);
       try {
-        await onInterruptSend(interruptTarget.messageId, interruptTarget.rawEndOffset);
-        setInterruptTarget(null);
-        setComposerManualOpen(false);
+        await onInterruptSend(currentBeat.messageId, currentBeat.rawEndOffset);
       } finally {
         setInterruptBusy(false);
       }
       return;
     }
     onSend();
-    setComposerManualOpen(false);
   }
 
   const rootStyle = config.ui.use_theme_colors
@@ -388,23 +385,23 @@ export default function StageView({
 
   const resolvedBg = useMemo(() => {
     const bg = currentState.background;
-    if (!bg) return { url: '', matchedOrientation: true };
-    const land = (bg.landscapeImageUrl ?? bg.imageUrl ?? '').trim();
-    const port = (bg.portraitImageUrl ?? '').trim();
+    const land = (bg?.landscapeImageUrl ?? bg?.imageUrl ?? '').trim();
+    const port = (bg?.portraitImageUrl ?? '').trim();
     if (orientation === 'portrait') {
       if (port) return { url: port, matchedOrientation: true };
       if (land) return { url: land, matchedOrientation: false };
-      return { url: '', matchedOrientation: true };
+      return { url: STAGE_FALLBACK_ASSETS.bgPortrait, matchedOrientation: true };
     }
     if (land) return { url: land, matchedOrientation: true };
     if (port) return { url: port, matchedOrientation: false };
-    return { url: '', matchedOrientation: true };
+    return { url: STAGE_FALLBACK_ASSETS.bgLandscape, matchedOrientation: true };
   }, [currentState.background, orientation]);
 
   const bgUrl = resolvedBg.url;
   const cgUrl = currentState.cutscene?.imageUrl ?? '';
-  const showCg = isValidExternalImageUrl(cgUrl);
-  const showComm = !!currentState.comm && isValidExternalImageUrl(currentState.comm.imageUrl);
+  const showCg = isValidStageImageUrl(cgUrl);
+  const showComm = !!currentState.comm && isValidStageImageUrl(currentState.comm.imageUrl);
+  const displayPersonaName = personaName?.trim() || '나';
 
   return (
     <div
@@ -422,7 +419,7 @@ export default function StageView({
       >
         {/* Background Layer */}
         <div className="stage-bg-layer">
-          {isValidExternalImageUrl(bgUrl) && (
+          {isValidStageImageUrl(bgUrl) && (
             <>
               {!resolvedBg.matchedOrientation && (
                 <img
@@ -625,7 +622,9 @@ export default function StageView({
                         className="h-4 w-[3.5px] shrink-0 rounded-full"
                         style={{ backgroundColor: 'var(--stage-accent)' }}
                       />
-                      <span className="text-xs font-semibold tracking-wider text-sky-300">YOU</span>
+                      <span className="truncate text-sm font-bold tracking-wide" style={{ color: 'var(--stage-accent)' }}>
+                        {displayPersonaName}
+                      </span>
                     </>
                   ) : (
                     <span className="text-[11px] font-medium tracking-wider text-slate-400">
@@ -661,16 +660,6 @@ export default function StageView({
                   >
                     {cutMode === 'paragraph' ? '문단' : '문장'}
                   </button>
-                  {currentTurnMeta.canInterrupt && !interruptTarget && (
-                    <button
-                      type="button"
-                      onClick={beginInterrupt}
-                      className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/25"
-                    >
-                      <Scissors size={11} />
-                      <span>끼어들기</span>
-                    </button>
-                  )}
                   {isLastBeat && !sending && totalBeats > 0 && (
                     <button
                       type="button"
@@ -681,16 +670,6 @@ export default function StageView({
                       className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white/10 text-slate-200 hover:bg-white/20 disabled:opacity-40"
                     >
                       <RotateCcw size={12} />
-                    </button>
-                  )}
-                  {!isLastBeat && !sending && (
-                    <button
-                      type="button"
-                      onClick={() => setComposerManualOpen(v => !v)}
-                      aria-label="입력창 토글"
-                      className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-white/20"
-                    >
-                      {composerManualOpen ? '닫기' : '입력'}
                     </button>
                   )}
                 </div>
@@ -716,8 +695,8 @@ export default function StageView({
               <div className="mt-1.5 flex items-center justify-between text-[11px]">
                 <div className="flex items-center gap-2">
                   {sending && (
-                    <span className="inline-flex items-center gap-1.5 text-sky-300">
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />
+                    <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--stage-accent)' }}>
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: 'var(--stage-accent)' }} />
                       응답 생성 중…
                     </span>
                   )}
@@ -739,84 +718,70 @@ export default function StageView({
           </div>
         )}
 
-        {/* In-Stage Composer */}
-        {composerVisible && (
-          <div className="stage-composer-dock px-3 py-2">
-            <div className="mx-auto flex w-full max-w-[860px] flex-col gap-1.5">
-              {interruptTarget && (
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-xs text-amber-200">
-                  <span className="min-w-0 truncate">
-                    현재 컷에서 끼어들기 중 · 남은 {interruptTarget.remainingBeats}컷은 전송 시 잘리며, 취소하면 원본이 그대로 유지돼요.
-                  </span>
-                  <button
-                    type="button"
-                    disabled={interruptBusy}
-                    onClick={() => { setInterruptTarget(null); setComposerManualOpen(false); }}
-                    className="shrink-0 rounded bg-amber-400/20 px-2 py-0.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/30"
-                  >
-                    취소
-                  </button>
-                </div>
-              )}
+        {/* Always-Visible Bottom Composer (mid-turn submit seamlessly cuts remaining unread beats) */}
+        <div className="stage-composer-dock px-3 py-2">
+          <div className="mx-auto flex w-full max-w-[860px] flex-col gap-1.5">
+            {selectedCommand && (
+              <div className="flex items-center gap-2 rounded-lg bg-brand/15 px-2.5 py-1 text-xs">
+                <span className="font-semibold text-brand">/{selectedCommand.name}</span>
+                <span className="min-w-0 flex-1 truncate text-slate-300">{selectedCommand.description}</span>
+                <button type="button" onClick={onClearCommand} aria-label="선택한 명령어 해제" className="text-slate-400">×</button>
+              </div>
+            )}
 
-              {selectedCommand && (
-                <div className="flex items-center gap-2 rounded-lg bg-brand/15 px-2.5 py-1 text-xs">
-                  <span className="font-semibold text-brand">/{selectedCommand.name}</span>
-                  <span className="min-w-0 flex-1 truncate text-slate-300">{selectedCommand.description}</span>
-                  <button type="button" onClick={onClearCommand} aria-label="선택한 명령어 해제" className="text-slate-400">×</button>
-                </div>
-              )}
-
-              <div className="flex items-end gap-2">
+            <div className="flex items-end gap-2">
+              <button
+                type="button"
+                onClick={onOpenCommandMenu}
+                aria-label="명령어 메뉴 열기"
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-semibold ${
+                  selectedCommand ? 'bg-brand text-white' : 'bg-white/10 text-slate-200'
+                }`}
+              >
+                /
+              </button>
+              <textarea
+                ref={composerInputRef}
+                value={input}
+                onChange={e => onInputChange(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void submitComposer();
+                  }
+                }}
+                rows={1}
+                aria-label="스테이지 메시지 입력"
+                placeholder={
+                  currentTurnMeta.canInterrupt
+                    ? `현재 컷에서 끼어들어 입력… (전송 시 남은 ${currentTurnMeta.remainingInTurn}컷 생략)`
+                    : '메시지 입력…'
+                }
+                className="max-h-28 flex-1 resize-none rounded-2xl bg-white/10 px-3.5 py-2 text-sm text-white placeholder-slate-400 outline-none focus:ring-1 focus:ring-brand/70"
+              />
+              {sending ? (
                 <button
                   type="button"
-                  onClick={onOpenCommandMenu}
-                  aria-label="명령어 메뉴 열기"
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-semibold ${
-                    selectedCommand ? 'bg-brand text-white' : 'bg-white/10 text-slate-200'
-                  }`}
+                  onClick={onStop}
+                  aria-label="응답 생성 중단"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-500 text-white"
                 >
-                  /
+                  <Square size={14} fill="currentColor" />
                 </button>
-                <textarea
-                  ref={composerInputRef}
-                  value={input}
-                  onChange={e => onInputChange(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      void submitComposer();
-                    }
-                  }}
-                  rows={1}
-                  aria-label="스테이지 메시지 입력"
-                  placeholder={interruptTarget ? '끼어들 대사나 행동을 입력하세요…' : '메시지 입력…'}
-                  className="max-h-28 flex-1 resize-none rounded-2xl bg-white/10 px-3.5 py-2 text-sm text-white placeholder-slate-400 outline-none focus:ring-1 focus:ring-sky-400/60"
-                />
-                {sending ? (
-                  <button
-                    type="button"
-                    onClick={onStop}
-                    aria-label="응답 생성 중단"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-500 text-white"
-                  >
-                    <Square size={14} fill="currentColor" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={disabledSend || interruptBusy}
-                    onClick={() => void submitComposer()}
-                    aria-label={input.trim() || selectedCommand ? '메시지 전송' : '계속'}
-                    className="flex h-9 shrink-0 items-center justify-center rounded-full bg-brand px-3.5 text-xs font-semibold text-white disabled:opacity-45"
-                  >
-                    {interruptBusy ? '처리 중…' : input.trim() || selectedCommand ? <ArrowUp size={18} /> : <Play size={14} fill="currentColor" />}
-                  </button>
-                )}
-              </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={disabledSend || interruptBusy}
+                  onClick={() => void submitComposer()}
+                  aria-label={input.trim() || selectedCommand ? '메시지 전송' : '계속'}
+                  className="flex h-9 shrink-0 items-center justify-center rounded-full bg-brand px-3.5 text-xs font-semibold text-white disabled:opacity-45"
+                >
+                  {interruptBusy ? '처리 중…' : input.trim() || selectedCommand ? <ArrowUp size={18} /> : <Play size={14} fill="currentColor" />}
+                </button>
+              )}
             </div>
           </div>
-        )}
+        </div>
       </div>
 
       {/* Blurred LOG Overlay — displays actual chat log over darkened blurred stage */}
@@ -842,7 +807,52 @@ export default function StageView({
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
-            <div className="mx-auto max-w-[780px]">{logContent}</div>
+            <div className="mx-auto flex max-w-[780px] flex-col gap-3">
+              {messages.length === 0 ? (
+                <p className="py-8 text-center text-sm text-slate-400">아직 대화가 없습니다.</p>
+              ) : (
+                messages.map((m, index) => {
+                  const firstBeatIdx = beats.findIndex(b => b.messageId === m.id);
+                  const isCurrentTurn = currentBeat?.messageId === m.id;
+                  return (
+                    <div key={m.id} className="flex w-full min-w-0 flex-col gap-1.5">
+                      {index > 0 && <hr className="border-white/10" />}
+                      <div className={`w-full min-w-0 break-words [overflow-wrap:anywhere] px-3.5 py-2.5 text-sm leading-relaxed ${
+                        m.role === 'user' ? 'rounded-2xl bg-brand/85 text-white' : 'text-slate-100'
+                      }`}>
+                        {m.role === 'user' && m.command_name && <p className="mb-1 font-bold text-sky-200">/{m.command_name}</p>}
+                        <MessageContent content={m.content} role={m.role} status={m.generation_status} showImages={showImages} />
+                      </div>
+                      {firstBeatIdx >= 0 && (
+                        <div className="flex items-center justify-end gap-2 px-1">
+                          {isCurrentTurn && (
+                            <span className="text-[11px] font-medium" style={{ color: 'var(--stage-accent)' }}>
+                              현재 위치
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAutoPlay(false);
+                              setBeatIndex(firstBeatIdx);
+                              setLogOpen(false);
+                            }}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                              isCurrentTurn
+                                ? 'border-white/25 bg-white/15 text-white hover:bg-white/25'
+                                : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white'
+                            }`}
+                          >
+                            <CornerDownRight size={12} />
+                            <span>{isCurrentTurn ? '이 턴 처음으로' : '이 턴으로 이동'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}

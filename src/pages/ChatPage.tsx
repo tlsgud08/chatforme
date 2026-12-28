@@ -1592,26 +1592,6 @@ export default function ChatPage() {
   const effectiveStageBreathing = currentSession.stage_breathing_enabled ?? work.stage_config?.breathing_enabled ?? true;
   const stageDisabledSend = workCombinationSaving || !contextReady || !!editingSavingId || !!deletingMessageId || !!selectingVariantId || summaryGenerating;
 
-  const stageLogContent = (
-    <div className="flex w-full flex-col gap-3">
-      {visibleMessages.length === 0 ? (
-        <p className="py-8 text-center text-sm text-slate-400">아직 대화가 없습니다.</p>
-      ) : (
-        visibleMessages.map((m, index) => (
-          <div key={m.id} className="flex w-full min-w-0 flex-col gap-1">
-            {index > 0 && <hr className="border-white/10" />}
-            <div className={`w-full min-w-0 break-words [overflow-wrap:anywhere] px-3.5 py-2.5 text-sm leading-relaxed ${
-              m.role === 'user' ? 'rounded-2xl bg-brand/85 text-white' : 'text-slate-100'
-            }`}>
-              {m.role === 'user' && m.command_name && <p className="mb-1 font-bold text-sky-200">/{m.command_name}</p>}
-              <MessageContent content={m.content} role={m.role} status={m.generation_status} showImages={showImages} />
-            </div>
-          </div>
-        ))
-      )}
-    </div>
-  );
-
   return (
     <div
       style={stageActive ? undefined : chatGradientStyle(sceneEdges.top, sceneEdges.bottom)}
@@ -1661,6 +1641,7 @@ export default function ChatPage() {
         <div className="min-h-0 flex-1">
           <StageView
             title={currentSession.title || work.title}
+            personaName={persona?.name ?? null}
             stageConfig={work.stage_config}
             cutMode={effectiveStageCutMode}
             breathingEnabled={effectiveStageBreathing}
@@ -1685,7 +1666,7 @@ export default function ChatPage() {
             onOpenMenu={() => setMenuOpen(true)}
             onExitStage={() => void updateStagePrefs({ stage_mode: 'standard' })}
             onChangeCutMode={mode => void updateStagePrefs({ stage_cut_mode: mode })}
-            logContent={stageLogContent}
+            showImages={showImages}
           />
         </div>
       ) : (

@@ -2,14 +2,16 @@ import { normalizeCodeBlockStyle, type CodeBlockStyle } from './codeBlockStyles'
 
 export type StageDisplayMode = 'standard' | 'stage';
 export type StageCutMode = 'paragraph' | 'sentence';
-export type StageDialogueShape = 'nikke' | 'glass' | 'tactical' | 'novel';
+export type StageDialogueShape = 'nikke' | 'glass' | 'tactical' | 'novel' | 'oriental' | 'victorian';
 export type StageCutsceneCategory = 'event' | 'intimate' | 'death' | 'other';
 
 export const STAGE_DIALOGUE_SHAPES = [
-  { value: 'nikke', label: '시네마 그라데이션 (니케 스타일)', desc: '하단 다크 그라데이션 + 화자 세로 컬러 바' },
+  { value: 'nikke', label: '시네마 그라데이션', desc: '하단 다크 그라데이션 + 화자 세로 컬러 바' },
   { value: 'tactical', label: '택티컬 HUD', desc: '각진 프레임 + 전술 단말기 포인트 라인' },
   { value: 'glass', label: '글래스 패널', desc: '반투명 블러 카드 + 깔끔한 모서리' },
   { value: 'novel', label: '클래식 노벨', desc: '은은한 테두리 + 독서 집중형 대사창' },
+  { value: 'oriental', label: '동양 화첩', desc: '먹빛 여백 + 전통 이중 선과 낙관 포인트' },
+  { value: 'victorian', label: '빅토리아 클래식', desc: '고풍스러운 이중 금장 테두리와 모서리 장식' },
 ] as const;
 
 export const STAGE_CUTSCENE_CATEGORIES: { value: StageCutsceneCategory; label: string }[] = [
@@ -23,6 +25,13 @@ export const STAGE_SPEAKER_PALETTE = [
   '#38bdf8', '#f472b6', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#60a5fa', '#f97316',
 ] as const;
 
+export const STAGE_FALLBACK_ASSETS = {
+  bgLandscape: '/stage/fallback-bg-landscape.jpg',
+  bgPortrait: '/stage/fallback-bg-portrait.jpg',
+  char1: '/stage/fallback-char-1.png',
+  char2: '/stage/fallback-char-2.png',
+} as const;
+
 export interface StageEmotionSlot {
   id: string;
   name: string;
@@ -32,13 +41,18 @@ export interface StageEmotionSlot {
 export interface StageCharacter {
   id: string;
   name: string;
+  /** @deprecated Legacy single full name, migrated into aliases automatically. */
   full_name: string;
+  /** Additional recognized names (full name, nickname, alias, title, etc.). */
+  aliases: string[];
   color: string;
   default_image_url: string;
   /** Standing size percentage (50~150, default 100) for natural height comparison. */
   scale: number;
   /** Vertical offset percentage (-30~30, default 0) for framing alignment. */
   offset_y: number;
+  /** Horizontally mirror this character's standing image by default. */
+  flip?: boolean;
   emotions: StageEmotionSlot[];
 }
 
@@ -88,7 +102,7 @@ export const DEFAULT_STAGE_UI: StageUiAppearance = {
   accent_color: '#38bdf8',
   panel_bg_color: '#090d16',
   text_color: '#f8fafc',
-  use_theme_colors: false,
+  use_theme_colors: true,
 };
 
 export function createDefaultStageConfig(): StageWorkConfig {
@@ -166,20 +180,28 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
       accent_color: normalizeHex(uiRaw.accent_color, DEFAULT_STAGE_UI.accent_color),
       panel_bg_color: normalizeHex(uiRaw.panel_bg_color, DEFAULT_STAGE_UI.panel_bg_color),
       text_color: normalizeHex(uiRaw.text_color, DEFAULT_STAGE_UI.text_color),
-      use_theme_colors: uiRaw.use_theme_colors === true,
+      use_theme_colors: uiRaw.use_theme_colors !== false,
     },
     characters: rawChars
       .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
       .map((item, idx) => {
         const rawEmotions = Array.isArray(item.emotions) ? item.emotions : [];
+        const legacyFull = normalizeText(item.full_name);
+        const rawAliases = Array.isArray(item.aliases)
+          ? item.aliases.filter((v): v is string => typeof v === 'string')
+          : legacyFull.trim()
+            ? [legacyFull.trim()]
+            : [];
         return {
           id: normalizeId(item.id, 'char', idx),
           name: normalizeText(item.name),
-          full_name: normalizeText(item.full_name),
+          full_name: Array.isArray(item.aliases) ? '' : legacyFull,
+          aliases: rawAliases,
           color: normalizeHex(item.color, STAGE_SPEAKER_PALETTE[idx % STAGE_SPEAKER_PALETTE.length]),
           default_image_url: normalizeText(item.default_image_url),
           scale: clampScale(item.scale),
           offset_y: clampOffsetY(item.offset_y),
+          flip: item.flip === true,
           emotions: rawEmotions
             .filter((slot): slot is Record<string, unknown> => !!slot && typeof slot === 'object')
             .map((slot, slotIdx) => ({
@@ -221,7 +243,7 @@ export function hasCustomStageConfig(config: StageWorkConfig | null | undefined)
   return JSON.stringify(normalized) !== JSON.stringify(defaults);
 }
 
-/** Validate an external image URL for safe rendering in Stage Mode. */
+/** Validate an external image URL for user input in Stage Mode editor. */
 export function isValidExternalImageUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
@@ -233,26 +255,61 @@ export function isValidExternalImageUrl(url: string): boolean {
   }
 }
 
-/** Match speaker text against character's short name or full name (case/whitespace-tolerant). */
+/** Allow external http(s) URLs or built-in /stage/ fallback assets when rendering StageView. */
+export function isValidStageImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/stage/')) return true;
+  return isValidExternalImageUrl(trimmed);
+}
+
+/** Deterministically pick one of the two built-in cowboy-shot fallback silhouettes for an unregistered character. */
+export function fallbackCharacterImageForName(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return hash % 2 === 0 ? STAGE_FALLBACK_ASSETS.char1 : STAGE_FALLBACK_ASSETS.char2;
+}
+
+/** Collect all recognized names (primary + aliases + legacy full_name) for a character. */
+export function getStageCharacterNames(character: StageCharacter): string[] {
+  const names: string[] = [];
+  if (character.name.trim()) names.push(character.name);
+  if (Array.isArray(character.aliases)) {
+    for (const alias of character.aliases) {
+      if (typeof alias === 'string' && alias.trim()) names.push(alias);
+    }
+  }
+  if ((!Array.isArray(character.aliases) || character.aliases.length === 0) && character.full_name?.trim()) {
+    names.push(character.full_name);
+  }
+  return names;
+}
+
+/** Match speaker text against character's primary name or any alias (case/whitespace-tolerant). */
 export function findStageCharacterBySpeaker(
   characters: readonly StageCharacter[],
   speaker: string,
 ): StageCharacter | null {
   const target = normalizeSpeakerKey(speaker);
   if (!target) return null;
-  // Exact match on name or full_name first.
+  // Exact match on primary name or any alias first.
   for (const ch of characters) {
-    if (normalizeSpeakerKey(ch.name) === target || normalizeSpeakerKey(ch.full_name) === target) {
-      return ch;
+    for (const candidate of getStageCharacterNames(ch)) {
+      if (normalizeSpeakerKey(candidate) === target) {
+        return ch;
+      }
     }
   }
   // Compact whitespace match (e.g. "앨리스하퍼트" vs "앨리스 하퍼트").
   const compactTarget = target.replace(/\s+/g, '');
   for (const ch of characters) {
-    const compactName = normalizeSpeakerKey(ch.name).replace(/\s+/g, '');
-    const compactFull = normalizeSpeakerKey(ch.full_name).replace(/\s+/g, '');
-    if ((compactName && compactName === compactTarget) || (compactFull && compactFull === compactTarget)) {
-      return ch;
+    for (const candidate of getStageCharacterNames(ch)) {
+      const compact = normalizeSpeakerKey(candidate).replace(/\s+/g, '');
+      if (compact && compact === compactTarget) {
+        return ch;
+      }
     }
   }
   return null;

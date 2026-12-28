@@ -8,10 +8,8 @@ import { kinds, defaultColors } from '@/lib/promptParts';
 import ChoiceDropdown from './ChoiceDropdown';
 import InterfaceIcon from './InterfaceIcon';
 
-function scopeTriggerClass(scope: PromptPartScope): string {
-  if (scope === 'stage') return compactButton + ' border border-sky-400/40 bg-sky-500/10 text-sky-300';
-  if (scope === 'standard') return compactButton + ' border border-amber-400/40 bg-amber-500/10 text-amber-300';
-  return compactButton + ' text-slate-300';
+function scopeTriggerClass(_scope: PromptPartScope): string {
+  return compactButton + ' max-w-[92px] text-slate-300';
 }
 
 const builtins = (Object.keys(kinds) as (keyof typeof kinds)[]).map(value => ({ value, label: kinds[value] }));

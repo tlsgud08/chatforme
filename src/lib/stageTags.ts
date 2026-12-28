@@ -8,7 +8,7 @@ export type StageInstantEffect = typeof STAGE_INSTANT_EFFECTS[number];
 export const STAGE_PERSISTENT_EFFECTS = ['dim', 'glitch', 'mono', 'sepia', 'danger', 'blur', 'closeup'] as const;
 export type StagePersistentEffect = typeof STAGE_PERSISTENT_EFFECTS[number];
 
-export const STAGE_CHAR_MOTIONS = ['hop', 'shiver', 'nod', 'closeup', 'silhouette'] as const;
+export const STAGE_CHAR_MOTIONS = ['hop', 'shiver', 'nod', 'closeup', 'silhouette', 'flip'] as const;
 export type StageCharMotion = typeof STAGE_CHAR_MOTIONS[number];
 
 const STAGE_DIRECTIVE_REGEX = /\{\{(bg|char|comm|cg|fx)::([^{}]*)\}\}/gi;
