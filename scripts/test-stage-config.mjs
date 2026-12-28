@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { writeFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -317,6 +317,22 @@ try {
   assert.equal(mod.stageStandingRenderScale(100), 0.93);
   assert.equal(mod.stageStandingRenderScale(150), 1.395);
   assert.equal(mod.clampScale(100), 100, 'stored scale value unchanged');
+
+  // Fallback banner layer must stay above the opaque background layer.
+  // The card layer creates its own stacking context (transform), so the
+  // z-index on individual cards cannot lift it above the background.
+  const stageViewCss = readFileSync(new URL('../src/components/stage/StageView.css', import.meta.url), 'utf8');
+  const layerZIndex = (selector) => {
+    const block = stageViewCss.match(new RegExp(`\\${selector} \\{([^}]*)\\}`));
+    assert.ok(block, `${selector} rule exists`);
+    const zIndex = block[1].match(/z-index:\s*(\d+)/);
+    assert.ok(zIndex, `${selector} declares z-index`);
+    return Number(zIndex[1]);
+  };
+  assert.ok(
+    layerZIndex('.stage-card-layer') > layerZIndex('.stage-bg-layer'),
+    'fallback banner layer renders above background layer',
+  );
 
   console.log('Stage config & prompt scoping tests passed.');
 } finally {
