@@ -3,7 +3,7 @@ import { endFriendVisit } from './friendVisit';
 
 export const FRIEND_AWAY_MS = 3 * 60_000;
 export const FRIEND_CONNECTION_TTL_MS = 2 * 60_000;
-export const FRIEND_HEARTBEAT_MS = 30_000;
+export const FRIEND_HEARTBEAT_MS = 60_000;
 export type FriendOperation = 'request' | 'accept' | 'reject' | 'cancel' | 'remove';
 export type FriendActivityType = 'play' | 'create';
 export interface FriendPlayTime { duration_ms: number; measured_at: string; running_until: string | null; }
