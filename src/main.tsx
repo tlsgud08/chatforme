@@ -7,7 +7,13 @@ import ImageCachePolicySync from './components/ImageCachePolicySync';
 import AppUpdateNotice from './components/AppUpdateNotice';
 import { AuthProvider } from './hooks/useAuth';
 import { applyTheme, loadTheme } from './lib/theme';
+import { recoverFromChunkError } from './lib/chunkRecovery';
 import './index.css';
+
+// A tab running an older build may preload chunks the new deployment removed.
+window.addEventListener('vite:preloadError', event => {
+  if (recoverFromChunkError()) event.preventDefault();
+});
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 

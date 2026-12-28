@@ -10,7 +10,7 @@
       "destination": "/api/shared-scene?token=:token"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!assets/).*)",
       "destination": "/index.html"
     }
   ],
