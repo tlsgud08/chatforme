@@ -73,7 +73,7 @@ function SpoilerBoundary({ concealed, children }: { concealed: boolean; children
 }
 
 const GENERATION_TIMEOUT_MS = 8 * 60_000;
-const DRAFT_SAVE_INTERVAL_MS = 1000;
+const DRAFT_SAVE_INTERVAL_MS = 2500;
 const MESSAGE_FETCH_BATCH_SIZE = 500;
 async function fetchAllSessionMessages(sessionId: string): Promise<Message[]> {
   const messages: Message[] = [];

@@ -1,5 +1,5 @@
 /** One write at a time. Intermediate snapshots are replaced by the newest text. */
-export function createDraftWriter(write: (text: string) => Promise<void>, interval = 1000) {
+export function createDraftWriter(write: (text: string) => Promise<void>, interval = 2500) {
   let pending: string | undefined;
   let running: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
