@@ -87,6 +87,7 @@ export interface StageSceneState {
   activeSpeakerName: string | null;
   filters: StagePersistentEffect[];
   instantEffects: StageInstantEffect[];
+  affinities: Record<string, string>;
 }
 
 export type StageBeatKind = 'narration' | 'dialogue' | 'panel' | 'user';
@@ -98,6 +99,7 @@ export interface StageBeat {
   kind: StageBeatKind;
   speaker: string | null;
   speakerColor: string | null;
+  speakerAffinity?: string | null;
   characterId: string | null;
   text: string;
   panelTitle?: string;
@@ -151,6 +153,7 @@ export function createInitialSceneState(config?: StageWorkConfig | null): StageS
     activeSpeakerName: null,
     filters: [],
     instantEffects: [],
+    affinities: {},
   };
 }
 
@@ -168,6 +171,7 @@ function cloneSceneState(state: StageSceneState): StageSceneState {
     activeSpeakerName: state.activeSpeakerName,
     filters: [...state.filters],
     instantEffects: [...state.instantEffects],
+    affinities: { ...state.affinities },
   };
 }
 
@@ -505,12 +509,38 @@ function applyDirective(
     }
     const tokens = value.split(/[,\s]+/).map(t => t.trim().toLowerCase()).filter(Boolean);
     for (const token of tokens) {
-      if ((STAGE_INSTANT_EFFECTS as readonly string[]).includes(token)) {
+      if (token === 'fadein') {
+        state.filters = state.filters.filter(f => f !== 'fadeout');
+        if (!state.instantEffects.includes('fadein')) state.instantEffects.push('fadein');
+      } else if ((STAGE_INSTANT_EFFECTS as readonly string[]).includes(token)) {
         const eff = token as StageInstantEffect;
         if (!state.instantEffects.includes(eff)) state.instantEffects.push(eff);
       } else if ((STAGE_PERSISTENT_EFFECTS as readonly string[]).includes(token)) {
         const eff = token as StagePersistentEffect;
         if (!state.filters.includes(eff)) state.filters.push(eff);
+      }
+    }
+    return false;
+  }
+
+  if (kind === 'aff') {
+    if (lower === 'clear' || lower === 'off' || lower === 'none') {
+      state.affinities = {};
+      return false;
+    }
+    const entries = value.split(',').map(s => s.trim()).filter(Boolean);
+    for (const entry of entries) {
+      const sep = entry.indexOf(':');
+      if (sep <= 0) continue;
+      const charName = entry.slice(0, sep).trim();
+      const score = entry.slice(sep + 1).trim();
+      if (!charName) continue;
+      const matched = findStageCharacterBySpeaker(config.characters, charName);
+      const key = matched ? matched.id : `name:${charName.replace(/\s+/g, '').toLowerCase()}`;
+      if (!score || score.toLowerCase() === 'off' || score.toLowerCase() === 'none') {
+        delete state.affinities[key];
+      } else {
+        state.affinities[key] = score;
       }
     }
     return false;
@@ -723,7 +753,7 @@ function splitLongParagraph(text: string, maxChars = 240): string[] {
   return grouped;
 }
 
-const DIRECTIVE_INLINE_REGEX = /\{\{(bg|char|comm|cg|fx)::([^{}]*)\}\}/gi;
+const DIRECTIVE_INLINE_REGEX = /\{\{(bg|char|comm|cg|fx|aff)::([^{}]*)\}\}/gi;
 
 function extractAndApplyDirectives(
   rawLine: string,
@@ -879,6 +909,7 @@ export function parseStageMessage(
 
     let speaker = meta?.speaker ?? null;
     let speakerColor: string | null = null;
+    let speakerAffinity: string | null = null;
     let characterId: string | null = null;
 
     if (kind === 'dialogue' && speaker) {
@@ -886,9 +917,13 @@ export function parseStageMessage(
       if (matched) {
         characterId = matched.id;
         speakerColor = matched.color;
+        speakerAffinity = state.affinities[matched.id]
+          ?? state.affinities[`name:${speaker.replace(/\s+/g, '').toLowerCase()}`]
+          ?? null;
       } else {
         characterId = `ad-hoc:${speaker.toLowerCase()}`;
         speakerColor = fallbackColorForName(speaker);
+        speakerAffinity = state.affinities[`name:${speaker.replace(/\s+/g, '').toLowerCase()}`] ?? null;
       }
       if (!explicitCharSinceLastBeat) {
         autoPlaceSpeaker(state, matched, speaker, seq, meta?.cardFallbackUrl ?? null);
@@ -907,6 +942,7 @@ export function parseStageMessage(
       kind,
       speaker,
       speakerColor,
+      ...(speakerAffinity ? { speakerAffinity } : {}),
       characterId,
       text: clean,
       ...(meta?.panelTitle ? { panelTitle: meta.panelTitle } : {}),

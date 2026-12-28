@@ -67,6 +67,8 @@ interface Props {
   onStageCutModeChange?: (mode: import('@/lib/stageConfig').StageCutMode) => void;
   stageBreathingEnabled?: boolean;
   onStageBreathingToggle?: (v: boolean) => void;
+  stageDisableMutedEmphasis?: boolean;
+  onStageDisableMutedEmphasisToggle?: (v: boolean) => void;
   mobileChatMediaWide?: boolean;
   mobileChatMediaWideBusy?: boolean;
   onMobileChatMediaWideToggle?: (v: boolean) => void;
@@ -105,6 +107,7 @@ export default function SessionMenu({
   stageModeEnabled = false, onStageModeToggle,
   stageCutMode = 'paragraph', onStageCutModeChange,
   stageBreathingEnabled = true, onStageBreathingToggle,
+  stageDisableMutedEmphasis = false, onStageDisableMutedEmphasisToggle,
   mobileChatMediaWide = false, mobileChatMediaWideBusy = false, onMobileChatMediaWideToggle,
   sessionModel, onModelChange, sessionReasoning, onReasoningChange,
   errorLog, onClearErrors, onExportConversation, exportingConversation,
@@ -509,6 +512,12 @@ export default function SessionMenu({
               <label className="inu-switch-row inu-tall">
                 <span>스탠딩 미세 호흡 효과<small>캐릭터 스탠딩이 아주 미세하게 숨 쉬듯 움직입니다</small></span>
                 <Toggle aria-label="스탠딩 미세 호흡 효과" checked={stageBreathingEnabled} onChange={onStageBreathingToggle} />
+              </label>
+            )}
+            {onStageDisableMutedEmphasisToggle && (
+              <label className="inu-switch-row inu-tall">
+                <span>*흐리게* 문법 비활성화<small>스테이지에서 *지문*을 흐리게 처리하지 않고 일반 글씨로 표시합니다</small></span>
+                <Toggle aria-label="*흐리게* 문법 비활성화" checked={stageDisableMutedEmphasis} onChange={onStageDisableMutedEmphasisToggle} />
               </label>
             )}
           </section>

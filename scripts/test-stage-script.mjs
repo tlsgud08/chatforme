@@ -337,7 +337,56 @@ NODE 04: COMPROMISED
   assert.equal(paraChildren[2].type, 'inlineCode', 'inline code is not altered');
   assert.equal(tree.children[1].type, 'code', 'fenced code block is not altered');
 
-  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight & export tests passed.');
+  // 8. Affinity tag ({{aff::...}}), state slot descriptions, buildStageDirectionRules, and fadeout/fadein pairing
+  const affConfig = mod.normalizeStageConfig({
+    ...stageConfig,
+    affinity_enabled: true,
+    affinity_icon: 'heart',
+    characters: [
+      {
+        ...stageConfig.characters[0],
+        emotions: [
+          { id: 'e1', name: '웃음', image_url: 'https://cdn.test/lucy_smile.png', description: '장난스럽게 웃을 때' },
+          { id: 'e2', name: '교복', image_url: 'https://cdn.test/lucy_uniform.png' },
+        ],
+      },
+      stageConfig.characters[1],
+    ],
+  });
+  const rulesOff = mod.buildStageDirectionRules(stageConfig);
+  const rulesOn = mod.buildStageDirectionRules(affConfig);
+  assert.ok(!rulesOff.includes('{{aff::'), 'affinity rule omitted when affinity_enabled is false');
+  assert.ok(rulesOn.includes('{{aff::'), 'affinity rule appended when affinity_enabled is true');
+  assert.ok(!rulesOff.includes('금지'), 'markdown image ban removed from Stage direction rules');
+
+  const catalogWithDesc = mod.stageAssetCatalogPrompt(affConfig);
+  assert.ok(catalogWithDesc.includes('사용 가능 상태:'), 'catalog uses state label');
+  assert.ok(catalogWithDesc.includes('웃음(장난스럽게 웃을 때)'), 'filled slot description included');
+  assert.ok(catalogWithDesc.includes('교복') && !catalogWithDesc.includes('교복('), 'blank slot description omitted');
+
+  const fadeAndAffSample = `{{aff::루시:95, 나탈리:100}}
+{{fx::fadeout}}
+*눈앞이 천천히 어두워졌다.*
+
+*잠시 후, 조용히 숨소리가 들려왔다.*
+
+{{fx::fadein}}
+**루시 하퍼트** | "일어났어?"`;
+
+  const parsedFadeAff = mod.parseStageMessage(
+    { id: 'm6', role: 'assistant', content: fadeAndAffSample, generation_status: 'complete' },
+    affConfig,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(parsedFadeAff.beats.length, 3);
+  assert.deepEqual(parsedFadeAff.beats[0].state.filters, ['fadeout'], 'fadeout stays active as persistent blackout');
+  assert.deepEqual(parsedFadeAff.beats[1].state.filters, ['fadeout'], 'fadeout persists into next beat');
+  assert.deepEqual(parsedFadeAff.beats[2].state.filters, [], 'fadein clears persistent fadeout');
+  assert.deepEqual(parsedFadeAff.beats[2].state.instantEffects, ['fadein'], 'fadein triggers brighten animation');
+  assert.equal(parsedFadeAff.beats[2].speakerAffinity, '95', 'speakerAffinity resolves via alias/character id');
+  assert.equal(mod.stripStageDirectives('{{aff::루시:95}}\n**루시** | "안녕!"'), '**루시** | "안녕!"');
+
+  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, fadeout/fadein & export tests passed.');
 } finally {
   unlinkSync(tempFile);
 }

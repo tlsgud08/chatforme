@@ -38,10 +38,21 @@ export const STAGE_FALLBACK_ASSETS = {
   char2: '/stage/fallback-char-2.png',
 } as const;
 
+export type StageAffinityIcon = 'heart' | 'star' | 'sparkle' | 'diamond';
+
+export const STAGE_AFFINITY_ICONS = [
+  { value: 'heart', label: '하트', symbol: '♥' },
+  { value: 'star', label: '별', symbol: '★' },
+  { value: 'sparkle', label: '반짝임', symbol: '✦' },
+  { value: 'diamond', label: '다이아', symbol: '♦' },
+] as const;
+
 export interface StageEmotionSlot {
   id: string;
   name: string;
   image_url: string;
+  /** Optional usage note/description passed to AI (omitted when blank). */
+  description?: string;
   /** Optional per-emotion scale override (50~150); falls back to character.scale when omitted. */
   scale?: number;
 }
@@ -108,6 +119,8 @@ export interface StageWorkConfig {
   default_mode: StageDisplayMode;
   default_cut_mode: StageCutMode;
   breathing_enabled: boolean;
+  affinity_enabled: boolean;
+  affinity_icon: StageAffinityIcon;
   ui: StageUiAppearance;
   characters: StageCharacter[];
   locations: StageLocation[];
@@ -188,6 +201,8 @@ export function createDefaultStageConfig(): StageWorkConfig {
     default_mode: 'standard',
     default_cut_mode: 'paragraph',
     breathing_enabled: true,
+    affinity_enabled: false,
+    affinity_icon: 'heart',
     ui: { ...DEFAULT_STAGE_UI },
     characters: [],
     locations: [],
@@ -235,6 +250,12 @@ export function normalizeCutsceneCategory(value: unknown): StageCutsceneCategory
     : 'event';
 }
 
+export function normalizeAffinityIcon(value: unknown): StageAffinityIcon {
+  return STAGE_AFFINITY_ICONS.some(item => item.value === value)
+    ? value as StageAffinityIcon
+    : 'heart';
+}
+
 export function normalizeStageConfig(raw: unknown): StageWorkConfig {
   const base = createDefaultStageConfig();
   if (!raw || typeof raw !== 'object') return base;
@@ -250,6 +271,8 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
     default_mode: obj.default_mode === 'stage' ? 'stage' : 'standard',
     default_cut_mode: obj.default_cut_mode === 'sentence' ? 'sentence' : 'paragraph',
     breathing_enabled: obj.breathing_enabled !== false,
+    affinity_enabled: obj.affinity_enabled === true,
+    affinity_icon: normalizeAffinityIcon(obj.affinity_icon),
     ui: {
       dialogue_shape: normalizeDialogueShape(uiRaw.dialogue_shape),
       status_style: normalizeCodeBlockStyle(uiRaw.status_style ?? DEFAULT_STAGE_UI.status_style),
@@ -285,10 +308,12 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
             .filter((slot): slot is Record<string, unknown> => !!slot && typeof slot === 'object')
             .map((slot, slotIdx) => {
               const hasCustomScale = slot.scale !== undefined && slot.scale !== null && slot.scale !== '';
+              const desc = normalizeText(slot.description);
               return {
                 id: normalizeId(slot.id, 'emo', slotIdx),
                 name: normalizeText(slot.name),
                 image_url: normalizeText(slot.image_url),
+                ...(desc.trim() ? { description: desc } : {}),
                 ...(hasCustomScale ? { scale: clampScale(slot.scale) } : {}),
               };
             }),

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import { ArrowUp, Bug, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { ArrowUp, Bug, ChevronDown, ChevronUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight, X } from 'lucide-react';
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
-import { getSingleDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
+import { getSingleDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { buildLocationBackground, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import { STAGE_INSTANT_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageInstantEffect, type StagePersistentEffect } from '@/lib/stageTags';
 import MessageContent from '../MessageContent';
@@ -19,6 +19,15 @@ interface Props {
   cutMode: StageCutMode;
   breathingEnabled: boolean;
   messages: Message[];
+  hasOlderMessages?: boolean;
+  loadingOlderMessages?: boolean;
+  jumpingToStart?: boolean;
+  jumpLoadedPages?: number;
+  onLoadOlderMessages?: () => void;
+  onJumpToStart?: () => void;
+  onAbortJumpToStart?: () => void;
+  assistantTurnNumbers?: Map<string, number>;
+  totalTurnCount?: number;
   sending: boolean;
   streamingContent: string;
   liveMessageId: string | null;
@@ -43,6 +52,7 @@ interface Props {
   onChangeCutMode: (mode: StageCutMode) => void;
   showImages?: boolean;
   debugMode?: boolean;
+  disableMutedEmphasis?: boolean;
 }
 
 interface StageDebugOverride {
@@ -55,6 +65,18 @@ interface StageDebugOverride {
   commTest: boolean;
   cutsceneId: string | null;
   locationOverride: { locationId: string; period: 'day' | 'night' } | null;
+}
+
+interface ActiveStageEntry {
+  position: StageSlotPosition;
+  align: 'left' | 'center' | 'right';
+  isSolo: boolean;
+  side: 'left' | 'right';
+  slot: StageSlotCharacter;
+}
+
+interface ExitingStageEntry extends ActiveStageEntry {
+  exitKey: string;
 }
 
 const EMPTY_DEBUG_OVERRIDE: StageDebugOverride = {
@@ -72,10 +94,12 @@ const EMPTY_DEBUG_OVERRIDE: StageDebugOverride = {
 const INSTANT_LABELS: Record<StageInstantEffect, string> = {
   shake: '흔들림 (shake)',
   flash: '섬광 (flash)',
-  fade: '페이드 (fade)',
+  fade: '암전 깜빡임 (fade)',
+  fadein: '페이드 인 (밝아짐)',
 };
 
 const FILTER_LABELS: Record<StagePersistentEffect, string> = {
+  fadeout: '페이드 아웃 (암전)',
   dim: '어둡게',
   danger: '위험',
   glitch: '글리치',
@@ -91,88 +115,98 @@ const SLOT_BREATHE_DELAYS: Record<StageSlotPosition, string> = {
   right: '-2.5s',
 };
 
-function renderStandingSlot(
-  position: StageSlotPosition,
-  slot: StageSlotCharacter | null,
+function renderStandingEntry(
+  entry: ActiveStageEntry,
   activeSpeakerId: string | null,
   breathingEnabled: boolean,
   beatId: string,
+  exitingKey?: string,
 ) {
-  if (!slot || slot.displayStyle === 'card' || !isValidStageImageUrl(slot.imageUrl)) return null;
+  const { position, side, slot } = entry;
+  if (slot.displayStyle === 'card' || !isValidStageImageUrl(slot.imageUrl)) return null;
+  const isExiting = !!exitingKey;
   const hasActiveSpeaker = !!activeSpeakerId;
-  const isSpeaking = hasActiveSpeaker && slot.characterId === activeSpeakerId;
-  const isDimmed = hasActiveSpeaker && !isSpeaking && !slot.silhouette;
-  const motionClass = slot.motion && ['hop', 'shiver', 'nod'].includes(slot.motion) ? `motion-${slot.motion}` : '';
+  const isSpeaking = !isExiting && hasActiveSpeaker && slot.characterId === activeSpeakerId;
+  const isDimmed = !isExiting && hasActiveSpeaker && !isSpeaking && !slot.silhouette;
+  const motionClass = !isExiting && slot.motion && ['hop', 'shiver', 'nod'].includes(slot.motion) ? `motion-${slot.motion}` : '';
   const flipValue = slot.flip ? -1 : 1;
+  const presenceClass = isExiting ? `exit-${side}` : `enter-${side}`;
 
   return (
     <div
-      key={position}
-      className={`stage-slot pos-${position} ${isSpeaking ? 'is-speaking' : ''}`}
+      key={exitingKey ?? slot.characterId}
+      aria-hidden={isExiting || undefined}
+      className={`stage-slot pos-${position} ${isSpeaking ? 'is-speaking' : ''} ${isExiting ? 'is-exiting' : ''}`}
     >
-      <div
-        key={`${slot.characterId}:${slot.motion ? beatId : 'still'}`}
-        className={`stage-slot-motion ${motionClass}`}
-      >
-        <img
-          src={slot.imageUrl}
-          alt={slot.name}
-          draggable={false}
-          className={[
-            'stage-slot-img',
-            breathingEnabled && !slot.closeup ? 'is-breathing' : '',
-            isDimmed ? 'is-dimmed' : '',
-            slot.closeup ? 'is-closeup' : '',
-            slot.silhouette ? 'is-silhouette' : '',
-            slot.bottomFade ? 'is-bottom-fade' : '',
-          ].filter(Boolean).join(' ')}
-          style={{
-            '--slot-scale': slot.scale / 100,
-            '--slot-offset-y': `${slot.offsetY}%`,
-            '--slot-flip': flipValue,
-            '--slot-breathe-delay': SLOT_BREATHE_DELAYS[position],
-          } as CSSProperties}
-        />
+      <div className={`stage-slot-presence ${presenceClass}`}>
+        <div
+          key={`${slot.characterId}:${!isExiting && slot.motion ? beatId : 'still'}`}
+          className={`stage-slot-motion ${motionClass}`}
+        >
+          <img
+            src={slot.imageUrl}
+            alt={isExiting ? '' : slot.name}
+            draggable={false}
+            className={[
+              'stage-slot-img',
+              !isExiting && breathingEnabled && !slot.closeup ? 'is-breathing' : '',
+              isDimmed ? 'is-dimmed' : '',
+              slot.closeup ? 'is-closeup' : '',
+              slot.silhouette ? 'is-silhouette' : '',
+              slot.bottomFade ? 'is-bottom-fade' : '',
+            ].filter(Boolean).join(' ')}
+            style={{
+              '--slot-scale': slot.scale / 100,
+              '--slot-offset-y': `${slot.offsetY}%`,
+              '--slot-flip': flipValue,
+              '--slot-breathe-delay': SLOT_BREATHE_DELAYS[position],
+            } as CSSProperties}
+          />
+        </div>
       </div>
     </div>
   );
 }
 
-function renderCardSlot(
-  position: StageSlotPosition,
-  align: 'left' | 'center' | 'right',
-  isSolo: boolean,
-  slot: StageSlotCharacter | null,
+function renderCardEntry(
+  entry: ActiveStageEntry,
   activeSpeakerId: string | null,
   beatId: string,
+  exitingKey?: string,
 ) {
-  if (!slot || slot.displayStyle !== 'card' || !isValidStageImageUrl(slot.imageUrl)) return null;
+  const { align, isSolo, side, slot } = entry;
+  if (slot.displayStyle !== 'card' || !isValidStageImageUrl(slot.imageUrl)) return null;
+  const isExiting = !!exitingKey;
   const hasActiveSpeaker = !!activeSpeakerId;
-  const isSpeaking = hasActiveSpeaker && slot.characterId === activeSpeakerId;
-  const isDimmed = hasActiveSpeaker && !isSpeaking && !slot.silhouette;
-  const motionClass = slot.motion && ['hop', 'shiver', 'nod'].includes(slot.motion) ? `motion-${slot.motion}` : '';
+  const isSpeaking = !isExiting && hasActiveSpeaker && slot.characterId === activeSpeakerId;
+  const isDimmed = !isExiting && hasActiveSpeaker && !isSpeaking && !slot.silhouette;
+  const motionClass = !isExiting && slot.motion && ['hop', 'shiver', 'nod'].includes(slot.motion) ? `motion-${slot.motion}` : '';
   const flipValue = slot.flip ? -1 : 1;
   const edgeClass = align === 'left' ? 'edge-right' : align === 'right' ? 'edge-left' : 'edge-both';
+  const presenceClass = isExiting ? `exit-${side}` : `enter-${side}`;
 
   return (
     <div
-      key={`card:${position}`}
-      className={`stage-card-item align-${align} ${isSolo ? 'is-solo' : ''} ${isSpeaking ? 'is-speaking' : ''}`}
+      key={exitingKey ?? `card:${slot.characterId}`}
+      aria-hidden={isExiting || undefined}
+      className={`stage-card-item align-${align} ${isSolo ? 'is-solo' : ''} ${isSpeaking ? 'is-speaking' : ''} ${isExiting ? 'is-exiting' : ''}`}
     >
-      <div
-        key={`${slot.characterId}:${slot.motion ? beatId : 'still'}`}
-        className={`stage-card-motion ${motionClass}`}
-      >
+      <div className={`stage-card-presence ${presenceClass}`}>
         <div
-          className={`stage-card-frame ${edgeClass} ${isDimmed ? 'is-dimmed' : ''}`}
-          style={{ '--slot-flip': flipValue } as CSSProperties}
+          key={`${slot.characterId}:${!isExiting && slot.motion ? beatId : 'still'}`}
+          className={`stage-card-motion ${motionClass}`}
         >
-          <img
-            src={slot.imageUrl}
-            alt={slot.name}
-            draggable={false}
-            className="stage-card-img"
-          />
+          <div
+            className={`stage-card-frame ${edgeClass} ${isDimmed ? 'is-dimmed' : ''}`}
+            style={{ '--slot-flip': flipValue } as CSSProperties}
+          >
+            <img
+              src={slot.imageUrl}
+              alt={isExiting ? '' : slot.name}
+              draggable={false}
+              className="stage-card-img"
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -187,6 +221,15 @@ export default function StageView({
   cutMode,
   breathingEnabled,
   messages,
+  hasOlderMessages = false,
+  loadingOlderMessages = false,
+  jumpingToStart = false,
+  jumpLoadedPages = 0,
+  onLoadOlderMessages,
+  onJumpToStart,
+  onAbortJumpToStart,
+  assistantTurnNumbers,
+  totalTurnCount = 0,
   sending,
   streamingContent,
   liveMessageId,
@@ -211,6 +254,7 @@ export default function StageView({
   onChangeCutMode,
   showImages = true,
   debugMode = false,
+  disableMutedEmphasis = false,
 }: Props) {
   const config = useMemo(() => normalizeStageConfig(stageConfig), [stageConfig]);
 
@@ -263,13 +307,20 @@ export default function StageView({
   const [logOpen, setLogOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [interruptBusy, setInterruptBusy] = useState(false);
+  const [exitingEntries, setExitingEntries] = useState<ExitingStageEntry[]>([]);
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>(() =>
     typeof window !== 'undefined' && window.innerWidth >= window.innerHeight ? 'landscape' : 'portrait',
   );
 
   const rootRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
+  const logScrollRef = useRef<HTMLDivElement>(null);
+  const logScrollMetricsRef = useRef<{ firstMsgId: string | null; scrollHeight: number }>({ firstMsgId: null, scrollHeight: 0 });
+  const logJumpToTopPendingRef = useRef(false);
   const prevLastMsgIdRef = useRef<string | null>(parsed.messages[parsed.messages.length - 1]?.messageId ?? null);
+  const activeBeatIdRef = useRef<string | null>(beats[initialIndex]?.id ?? null);
+  const prevActiveEntriesRef = useRef<ActiveStageEntry[]>([]);
+  const exitTimersRef = useRef<number[]>([]);
 
   // Close & clear debug menu when debugMode is turned off.
   useEffect(() => {
@@ -294,14 +345,23 @@ export default function StageView({
     return () => observer.disconnect();
   }, []);
 
-  // Clamp beatIndex safely when messages change (reroll, delete, cutMode toggle).
+  // Preserve current beat when older messages are prepended, and clamp safely on deletes/rerolls.
   useEffect(() => {
     if (totalBeats === 0) {
       setBeatIndex(0);
+      activeBeatIdRef.current = null;
       return;
     }
+    const targetId = activeBeatIdRef.current;
+    if (targetId) {
+      const preservedIdx = beats.findIndex(b => b.id === targetId);
+      if (preservedIdx >= 0) {
+        setBeatIndex(prev => (prev === preservedIdx ? prev : preservedIdx));
+        return;
+      }
+    }
     setBeatIndex(prev => Math.max(0, Math.min(prev, totalBeats - 1)));
-  }, [totalBeats]);
+  }, [beats, totalBeats]);
 
   // When a new assistant message starts arriving, jump smoothly to its first beat.
   useEffect(() => {
@@ -312,6 +372,7 @@ export default function StageView({
       if (lastParsed.beats.length > 0 && lastParsed.beats[0].kind !== 'user') {
         const idx = beats.findIndex(b => b.id === lastParsed.beats[0].id);
         if (idx >= 0) {
+          activeBeatIdRef.current = lastParsed.beats[0].id;
           setBeatIndex(idx);
         }
       }
@@ -319,6 +380,48 @@ export default function StageView({
   }, [parsed.messages, beats]);
 
   const currentBeat: StageBeat | null = totalBeats > 0 ? beats[Math.min(beatIndex, totalBeats - 1)] : null;
+  useEffect(() => {
+    if (currentBeat?.id) {
+      activeBeatIdRef.current = currentBeat.id;
+    }
+  }, [currentBeat?.id]);
+
+  // Scroll LOG to current turn (or bottom) on open, preserve scroll offset when older messages prepend, and handle jump-to-top.
+  useLayoutEffect(() => {
+    if (!logOpen) {
+      logScrollMetricsRef.current = { firstMsgId: null, scrollHeight: 0 };
+      logJumpToTopPendingRef.current = false;
+      return;
+    }
+    const el = logScrollRef.current;
+    if (!el) return;
+    const firstMsgId = messages[0]?.id ?? null;
+    const prev = logScrollMetricsRef.current;
+
+    if (prev.firstMsgId === null) {
+      // Freshly opened LOG: jump to current turn item or bottom.
+      const currentEl = currentBeat?.messageId
+        ? el.querySelector<HTMLElement>(`[data-stage-log-msg="${currentBeat.messageId}"]`)
+        : null;
+      if (currentEl) {
+        currentEl.scrollIntoView({ block: 'center' });
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
+    } else if (logJumpToTopPendingRef.current && !jumpingToStart && !hasOlderMessages) {
+      logJumpToTopPendingRef.current = false;
+      el.scrollTop = 0;
+    } else if (firstMsgId && firstMsgId !== prev.firstMsgId) {
+      // Older messages prepended at top: preserve reader's viewport position.
+      const delta = el.scrollHeight - prev.scrollHeight;
+      if (delta > 0) {
+        el.scrollTop += delta;
+      }
+    }
+
+    logScrollMetricsRef.current = { firstMsgId, scrollHeight: el.scrollHeight };
+  }, [logOpen, messages, jumpingToStart, hasOlderMessages, currentBeat?.messageId]);
+
   const baseState = currentBeat?.state ?? parsed.latestState;
 
   const currentState: StageSceneState = useMemo(() => {
@@ -335,7 +438,10 @@ export default function StageView({
       };
     };
 
-    const filters = [...new Set([...baseState.filters, ...debugOverride.filters])];
+    const rawFilters = [...new Set([...baseState.filters, ...debugOverride.filters])];
+    const filters = debugOverride.instant?.name === 'fadein'
+      ? rawFilters.filter(f => f !== 'fadeout')
+      : rawFilters;
     const instantEffects = debugOverride.instant
       ? [...new Set([...baseState.instantEffects, debugOverride.instant.name])]
       : baseState.instantEffects;
@@ -534,12 +640,74 @@ export default function StageView({
   const showCg = isValidStageImageUrl(cgUrl);
   const showComm = !!currentState.comm && isValidStageImageUrl(currentState.comm.imageUrl);
   const displayPersonaName = personaName?.trim() || '나';
+  const affinitySymbol = STAGE_AFFINITY_ICONS.find(i => i.value === config.affinity_icon)?.symbol ?? '♥';
   const motionKey = `${currentBeat?.id ?? '0'}:${debugOverride.charMotion?.seq ?? 0}`;
   const instantKey = `${currentBeat?.id ?? '0'}:${debugOverride.instant?.seq ?? 0}`;
+
+  const activeStageEntries = useMemo<ActiveStageEntry[]>(() => {
+    const { left, center, right } = currentState.slots;
+    const entries: ActiveStageEntry[] = [];
+    if (left && isValidStageImageUrl(left.imageUrl)) {
+      entries.push({ position: 'left', align: 'left', isSolo: !right && !center, side: 'left', slot: left });
+    }
+    if (center && isValidStageImageUrl(center.imageUrl)) {
+      const solo = !left && !right;
+      entries.push({ position: 'center', align: solo ? 'left' : 'center', isSolo: solo, side: 'left', slot: center });
+    }
+    if (right && isValidStageImageUrl(right.imageUrl)) {
+      entries.push({ position: 'right', align: 'right', isSolo: !left && !center, side: 'right', slot: right });
+    }
+    return entries;
+  }, [currentState.slots]);
+
+  // Track exiting characters so they slide cleanly off their side edge before unmounting.
+  useEffect(() => {
+    if (showCg) {
+      prevActiveEntriesRef.current = [];
+      setExitingEntries([]);
+      return;
+    }
+    const currentIds = new Set(activeStageEntries.map(e => e.slot.characterId));
+    const removed = prevActiveEntriesRef.current.filter(e => !currentIds.has(e.slot.characterId));
+    prevActiveEntriesRef.current = activeStageEntries;
+
+    if (removed.length > 0) {
+      const stamp = Date.now();
+      const added: ExitingStageEntry[] = removed.map((entry, idx) => ({
+        ...entry,
+        exitKey: `exit:${entry.slot.characterId}:${stamp}:${idx}`,
+      }));
+      const addedKeys = new Set(added.map(a => a.exitKey));
+      setExitingEntries(prev => [
+        ...prev.filter(x => !currentIds.has(x.slot.characterId) && !removed.some(r => r.slot.characterId === x.slot.characterId)),
+        ...added,
+      ]);
+      const timer = window.setTimeout(() => {
+        setExitingEntries(prev => prev.filter(x => !addedKeys.has(x.exitKey)));
+        exitTimersRef.current = exitTimersRef.current.filter(t => t !== timer);
+      }, 340);
+      exitTimersRef.current.push(timer);
+    } else {
+      setExitingEntries(prev => (prev.some(x => currentIds.has(x.slot.characterId))
+        ? prev.filter(x => !currentIds.has(x.slot.characterId))
+        : prev));
+    }
+  }, [activeStageEntries, showCg]);
+
+  useEffect(() => () => {
+    exitTimersRef.current.forEach(t => window.clearTimeout(t));
+    exitTimersRef.current = [];
+  }, []);
+
+  const activeStandingEntries = activeStageEntries.filter(e => e.slot.displayStyle !== 'card');
+  const exitingStandingEntries = exitingEntries.filter(e => e.slot.displayStyle !== 'card');
+  const activeCardEntries = activeStageEntries.filter(e => e.slot.displayStyle === 'card');
+  const exitingCardEntries = exitingEntries.filter(e => e.slot.displayStyle === 'card');
 
   function triggerDebugInstant(name: StageInstantEffect) {
     setDebugOverride(prev => ({
       ...prev,
+      filters: name === 'fadein' ? prev.filters.filter(f => f !== 'fadeout') : prev.filters,
       instant: { name, seq: (prev.instant?.seq ?? 0) + 1 },
     }));
   }
@@ -547,6 +715,7 @@ export default function StageView({
   function toggleDebugFilter(name: StagePersistentEffect) {
     setDebugOverride(prev => ({
       ...prev,
+      instant: name === 'fadeout' && prev.instant?.name === 'fadein' ? null : prev.instant,
       filters: prev.filters.includes(name)
         ? prev.filters.filter(f => f !== name)
         : [...prev.filters, name],
@@ -558,6 +727,23 @@ export default function StageView({
       ...prev,
       charMotion: { motion, seq: (prev.charMotion?.seq ?? 0) + 1 },
     }));
+  }
+
+  function handleLogJumpToStart() {
+    if (hasOlderMessages && onJumpToStart) {
+      logJumpToTopPendingRef.current = true;
+      onJumpToStart();
+    } else if (logScrollRef.current) {
+      logScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  function handleLogJumpToBottom() {
+    logJumpToTopPendingRef.current = false;
+    onAbortJumpToStart?.();
+    if (logScrollRef.current) {
+      logScrollRef.current.scrollTo({ top: logScrollRef.current.scrollHeight, behavior: 'smooth' });
+    }
   }
 
   return (
@@ -604,24 +790,21 @@ export default function StageView({
         {!showCg && (
           <>
             <div className="stage-standing-layer">
-              {renderStandingSlot('left', currentState.slots.left, currentState.activeSpeakerId, breathingEnabled, motionKey)}
-              {renderStandingSlot('center', currentState.slots.center, currentState.activeSpeakerId, breathingEnabled, motionKey)}
-              {renderStandingSlot('right', currentState.slots.right, currentState.activeSpeakerId, breathingEnabled, motionKey)}
+              {exitingStandingEntries.map(entry =>
+                renderStandingEntry(entry, currentState.activeSpeakerId, breathingEnabled, motionKey, entry.exitKey),
+              )}
+              {activeStandingEntries.map(entry =>
+                renderStandingEntry(entry, currentState.activeSpeakerId, breathingEnabled, motionKey),
+              )}
             </div>
-            {(currentState.slots.left?.displayStyle === 'card'
-              || currentState.slots.center?.displayStyle === 'card'
-              || currentState.slots.right?.displayStyle === 'card') && (
+            {(activeCardEntries.length > 0 || exitingCardEntries.length > 0) && (
               <div className="stage-card-layer">
-                {renderCardSlot('left', 'left', !currentState.slots.right && !currentState.slots.center, currentState.slots.left, currentState.activeSpeakerId, motionKey)}
-                {renderCardSlot(
-                  'center',
-                  !currentState.slots.left && !currentState.slots.right ? 'left' : 'center',
-                  !currentState.slots.left && !currentState.slots.right,
-                  currentState.slots.center,
-                  currentState.activeSpeakerId,
-                  motionKey,
+                {exitingCardEntries.map(entry =>
+                  renderCardEntry(entry, currentState.activeSpeakerId, motionKey, entry.exitKey),
                 )}
-                {renderCardSlot('right', 'right', !currentState.slots.left && !currentState.slots.center, currentState.slots.right, currentState.activeSpeakerId, motionKey)}
+                {activeCardEntries.map(entry =>
+                  renderCardEntry(entry, currentState.activeSpeakerId, motionKey),
+                )}
               </div>
             )}
           </>
@@ -644,8 +827,10 @@ export default function StageView({
         {hasFilter('dim') && <div className="stage-overlay-dim" />}
         {hasFilter('danger') && <div className="stage-overlay-danger" />}
         {hasFilter('glitch') && <div className="stage-overlay-glitch" />}
+        {hasFilter('fadeout') && <div className="stage-overlay-fadeout" />}
         {hasInstant('flash') && <div key={`flash:${instantKey}`} className="stage-overlay-flash" />}
         {hasInstant('fade') && <div key={`fade:${instantKey}`} className="stage-overlay-fade" />}
+        {hasInstant('fadein') && <div key={`fadein:${instantKey}`} className="stage-overlay-fadein" />}
       </div>
 
       {/* Top-left Comm Hologram Inset */}
@@ -988,6 +1173,15 @@ export default function StageView({
                       <span className="truncate text-sm font-bold tracking-wide text-white sm:text-base">
                         {currentBeat.speaker}
                       </span>
+                      {config.affinity_enabled && currentBeat.speakerAffinity && (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-black/40 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white/95"
+                          title={`호감도 ${currentBeat.speakerAffinity}`}
+                        >
+                          <span style={{ color: 'var(--stage-accent)' }} aria-hidden="true">{affinitySymbol}</span>
+                          <span>{currentBeat.speakerAffinity}</span>
+                        </span>
+                      )}
                     </>
                   ) : currentBeat?.kind === 'user' ? (
                     <>
@@ -1052,7 +1246,7 @@ export default function StageView({
               </div>
 
               {/* Dialogue / Narration Body */}
-              <div className={`stage-dialogue-body ${currentBeat?.kind === 'narration' ? 'is-narration' : ''}`}>
+              <div className={`stage-dialogue-body ${currentBeat?.kind === 'narration' ? 'is-narration' : ''} ${disableMutedEmphasis ? 'no-muted-emphasis' : ''}`}>
                 {sending && !currentBeat && generationProgress ? (
                   <GenerationStatus progress={generationProgress} />
                 ) : currentBeat ? (
@@ -1061,6 +1255,7 @@ export default function StageView({
                     role={currentBeat.kind === 'user' ? 'user' : 'assistant'}
                     status="complete"
                     showImages={false}
+                    disableMutedEmphasis={disableMutedEmphasis}
                   />
                 ) : (
                   <p className="text-sm text-slate-400">메시지를 입력해 이야기를 시작하세요.</p>
@@ -1169,6 +1364,11 @@ export default function StageView({
             <div className="flex items-center gap-2">
               <FileText size={16} className="text-sky-300" />
               <h2 className="text-sm font-semibold text-white">대화 로그 (LOG)</h2>
+              {totalTurnCount > 0 && (
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-300">
+                  총 {totalTurnCount}턴
+                </span>
+              )}
             </div>
             <button
               type="button"
@@ -1178,71 +1378,136 @@ export default function StageView({
               닫기
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
-            <div className="mx-auto flex max-w-[780px] flex-col gap-3">
-              {messages.length === 0 ? (
-                <p className="py-8 text-center text-sm text-slate-400">아직 대화가 없습니다.</p>
-              ) : (
-                messages.map((m, index) => {
-                  const firstBeatIdx = beats.findIndex(b => b.messageId === m.id);
-                  const isCurrentTurn = currentBeat?.messageId === m.id;
-                  return (
-                    <div key={m.id} className="flex w-full min-w-0 flex-col gap-1.5">
-                      {index > 0 && <hr className="border-white/10" />}
-                      <div className={`w-full min-w-0 break-words [overflow-wrap:anywhere] px-3.5 py-2.5 text-sm leading-relaxed ${
-                        m.role === 'user' ? 'rounded-2xl bg-brand/85 text-white' : 'text-slate-100'
-                      }`}>
-                        {m.role === 'user' && m.command_name && <p className="mb-1 font-bold text-sky-200">/{m.command_name}</p>}
-                        <MessageContent content={m.content} role={m.role} status={m.generation_status} showImages={showImages} />
-                      </div>
-                      {(firstBeatIdx >= 0 || onDeleteMessage) && (
-                        <div className="flex items-center justify-end gap-1.5 px-1">
-                          {isCurrentTurn && (
-                            <span className="text-[11px] font-medium" style={{ color: 'var(--stage-accent)' }}>
-                              현재 위치
-                            </span>
-                          )}
-                          {firstBeatIdx >= 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBeatIndex(firstBeatIdx);
-                                setLogOpen(false);
-                              }}
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                                isCurrentTurn
-                                  ? 'border-white/25 bg-white/15 text-white hover:bg-white/25'
-                                  : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white'
-                              }`}
-                            >
-                              <CornerDownRight size={12} />
-                              <span>{isCurrentTurn ? '이 턴 처음으로' : '이 턴으로 이동'}</span>
-                            </button>
-                          )}
-                          {onDeleteMessage && (
-                            <button
-                              type="button"
-                              disabled={sending || !contextReady || deletingMessageId === m.id}
-                              onClick={() => onDeleteMessage(m.id)}
-                              aria-label="메시지 삭제"
-                              title="삭제"
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-[#DA7F88] transition-colors hover:bg-red-500/20 disabled:opacity-40"
-                            >
-                              <InterfaceIcon name="delete" />
-                            </button>
-                          )}
+          <div className="relative min-h-0 flex-1">
+            <div
+              ref={logScrollRef}
+              onScroll={e => {
+                const el = e.currentTarget;
+                if (el.scrollTop <= 180 && hasOlderMessages && !loadingOlderMessages && !jumpingToStart) {
+                  onLoadOlderMessages?.();
+                }
+              }}
+              className="h-full overflow-y-auto px-3 py-4"
+            >
+              <div className="mx-auto flex max-w-[780px] flex-col gap-3 pb-12">
+                {hasOlderMessages && (
+                  <div className="py-1 text-center text-xs text-slate-300">
+                    <button
+                      type="button"
+                      onClick={() => onLoadOlderMessages?.()}
+                      disabled={loadingOlderMessages || jumpingToStart}
+                      className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5 hover:bg-white/10 disabled:opacity-55"
+                    >
+                      {loadingOlderMessages ? '이전 대화를 불러오는 중…' : '위로 스크롤하거나 눌러서 이전 대화를 불러오세요'}
+                    </button>
+                  </div>
+                )}
+                {messages.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-slate-400">아직 대화가 없습니다.</p>
+                ) : (
+                  messages.map((m, index) => {
+                    const firstBeatIdx = beats.findIndex(b => b.messageId === m.id);
+                    const isCurrentTurn = currentBeat?.messageId === m.id;
+                    const turnNum = m.role === 'assistant' ? (assistantTurnNumbers?.get(m.id) ?? null) : null;
+                    return (
+                      <div key={m.id} data-stage-log-msg={m.id} className="flex w-full min-w-0 flex-col gap-1.5">
+                        {index > 0 && <hr className="border-white/10" />}
+                        <div className={`w-full min-w-0 break-words [overflow-wrap:anywhere] px-3.5 py-2.5 text-sm leading-relaxed ${
+                          m.role === 'user' ? 'rounded-2xl bg-brand/85 text-white' : 'text-slate-100'
+                        }`}>
+                          {m.role === 'user' && m.command_name && <p className="mb-1 font-bold text-sky-200">/{m.command_name}</p>}
+                          <MessageContent
+                            content={m.content}
+                            role={m.role}
+                            status={m.generation_status}
+                            showImages={showImages}
+                            showStageTags={debugMode}
+                            disableMutedEmphasis={disableMutedEmphasis}
+                          />
                         </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
+                        {(firstBeatIdx >= 0 || onDeleteMessage || turnNum !== null) && (
+                          <div className="flex items-center justify-end gap-1.5 px-1">
+                            {turnNum !== null && (
+                              <span className="mr-auto text-[11px] font-medium tabular-nums text-slate-400">
+                                {turnNum}턴
+                              </span>
+                            )}
+                            {isCurrentTurn && (
+                              <span className="text-[11px] font-medium" style={{ color: 'var(--stage-accent)' }}>
+                                현재 위치
+                              </span>
+                            )}
+                            {firstBeatIdx >= 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  activeBeatIdRef.current = beats[firstBeatIdx]?.id ?? null;
+                                  setBeatIndex(firstBeatIdx);
+                                  setLogOpen(false);
+                                }}
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                                  isCurrentTurn
+                                    ? 'border-white/25 bg-white/15 text-white hover:bg-white/25'
+                                    : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/15 hover:text-white'
+                                }`}
+                              >
+                                <CornerDownRight size={12} />
+                                <span>{isCurrentTurn ? '이 턴 처음으로' : '이 턴으로 이동'}</span>
+                              </button>
+                            )}
+                            {onDeleteMessage && (
+                              <button
+                                type="button"
+                                disabled={sending || !contextReady || deletingMessageId === m.id}
+                                onClick={() => onDeleteMessage(m.id)}
+                                aria-label="메시지 삭제"
+                                title="삭제"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-[#DA7F88] transition-colors hover:bg-red-500/20 disabled:opacity-40"
+                              >
+                                <InterfaceIcon name="delete" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
+            {messages.length > 0 && (
+              <div className="stage-log-nav" aria-label="로그 이동">
+                {jumpingToStart && (
+                  <span className="stage-log-nav-status" role="status">
+                    처음으로 이동 중 · {jumpLoadedPages}묶음 불러옴
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-label="대화 맨 처음으로 이동"
+                  title="대화 맨 처음으로 이동"
+                  disabled={loadingOlderMessages || jumpingToStart}
+                  onClick={handleLogJumpToStart}
+                  className="stage-log-nav-btn"
+                >
+                  <ChevronUp size={18} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="대화 맨 아래로 이동"
+                  title="대화 맨 아래로 이동"
+                  onClick={handleLogJumpToBottom}
+                  className="stage-log-nav-btn"
+                >
+                  <ChevronDown size={18} />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* STATUS Popup Overlay — reuses StatusCodeBlock with work's configured style */}
+      {/* STATUS Popup Overlay — renders only StatusCodeBlock cleanly over blurred stage */}
       {statusOpen && parsed.latestStatusBlock && (
         <div
           className="stage-blur-overlay items-center justify-center p-4"
@@ -1251,27 +1516,16 @@ export default function StageView({
           aria-label="현재 상태창"
           onClick={e => {
             e.stopPropagation();
-            if (e.target === e.currentTarget) setStatusOpen(false);
+            const el = e.target as HTMLElement | null;
+            if (!el?.closest('.status-code-frame, pre')) {
+              setStatusOpen(false);
+            }
           }}
         >
-          <div className="flex max-h-[85dvh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl border border-white/15 bg-black/55 shadow-2xl">
-            <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-2.5">
-              <span className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-sky-300">
-                <Activity size={14} /> STATUS
-              </span>
-              <button
-                type="button"
-                onClick={() => setStatusOpen(false)}
-                className="rounded-lg bg-white/10 px-2.5 py-1 text-xs text-slate-200 hover:bg-white/20"
-              >
-                닫기
-              </button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <StatusCodeBlock style={config.ui.status_style}>
-                <code>{parsed.latestStatusBlock}</code>
-              </StatusCodeBlock>
-            </div>
+          <div className="max-h-[88dvh] w-full max-w-[600px] overflow-y-auto">
+            <StatusCodeBlock style={config.ui.status_style}>
+              <code>{parsed.latestStatusBlock}</code>
+            </StatusCodeBlock>
           </div>
         </div>
       )}

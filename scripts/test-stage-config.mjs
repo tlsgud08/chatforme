@@ -196,6 +196,8 @@ try {
   assert.equal(mod.resolveStageColorCss('#f472b6'), '#f472b6');
 
   const scaledChar = mod.normalizeStageConfig({
+    affinity_enabled: true,
+    affinity_icon: 'star',
     characters: [
       {
         id: 'sc1',
@@ -203,15 +205,24 @@ try {
         scale: 100,
         bottom_fade: true,
         emotions: [
-          { id: 'e1', name: '놀람', image_url: 'https://example.com/s.png', scale: 118 },
+          { id: 'e1', name: '놀람', image_url: 'https://example.com/s.png', scale: 118, description: '갑자기 놀랐을 때' },
+          { id: 'e2', name: '교복', image_url: 'https://example.com/u.png', description: '   ' },
         ],
       },
     ],
-  }).characters[0];
-  assert.equal(scaledChar.color, 'theme', 'default character color falls back to theme');
-  assert.equal(scaledChar.bottom_fade, true);
-  assert.equal(mod.resolveCharacterScale(scaledChar, '놀람'), 118);
-  assert.equal(mod.resolveCharacterScale(scaledChar, '기본'), 100);
+  });
+  assert.equal(def.affinity_enabled, false, 'affinity badge disabled by default');
+  assert.equal(def.affinity_icon, 'heart', 'default affinity icon is heart');
+  assert.equal(scaledChar.affinity_enabled, true);
+  assert.equal(scaledChar.affinity_icon, 'star');
+  assert.equal(mod.normalizeAffinityIcon('invalid'), 'heart');
+  const firstScaled = scaledChar.characters[0];
+  assert.equal(firstScaled.color, 'theme', 'default character color falls back to theme');
+  assert.equal(firstScaled.bottom_fade, true);
+  assert.equal(firstScaled.emotions[0].description, '갑자기 놀랐을 때');
+  assert.equal(firstScaled.emotions[1].description, undefined, 'blank slot description omitted');
+  assert.equal(mod.resolveCharacterScale(firstScaled, '놀람'), 118);
+  assert.equal(mod.resolveCharacterScale(firstScaled, '기본'), 100);
 
   // 6. Prompt part mode scoping
   const parts = [

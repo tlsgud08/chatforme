@@ -57,7 +57,7 @@ import CommandMenu from '@/components/CommandMenu';
 import RerollDialog from '@/components/RerollDialog';
 import { showConfirmDialog } from '@/lib/dialog';
 import { automaticThemeEnabled, availableWorkThemes, dayNightCatalogNames, dayNightModeEnabled, finalThemeDirective, normalizeThemePeriods, observeThemeDirective, resolveThemeDirectiveChoice, stripThemeDirectives, themeCatalogPrompt } from '@/lib/themeDirectives';
-import { DEFAULT_STAGE_DIRECTION_RULES, resolveActiveStageMode, resolveWorkMainPrompt, stageAssetCatalogPrompt, stripStageDirectives } from '@/lib/stageDirectives';
+import { buildStageDirectionRules, DEFAULT_STAGE_DIRECTION_RULES, resolveActiveStageMode, resolveWorkMainPrompt, stageAssetCatalogPrompt, stripStageDirectives } from '@/lib/stageDirectives';
 import { truncateContentAtBeat } from '@/lib/stageScript';
 import type { StageCutMode, StageDisplayMode } from '@/lib/stageConfig';
 import StageView from '@/components/stage/StageView';
@@ -316,6 +316,10 @@ export default function ChatPage() {
   const [showImages, setShowImages] = useState(() => localStorage.getItem('inuchat.showImages') !== '0');
   const [showOffMode, setShowOffMode] = useState(() => {
     try { return localStorage.getItem('inuchat.showOffMode') === '1'; }
+    catch { return false; }
+  });
+  const [stageDisableMutedEmphasis, setStageDisableMutedEmphasis] = useState(() => {
+    try { return localStorage.getItem('inuchat.stageDisableMutedEmphasis') === '1'; }
     catch { return false; }
   });
   const exchange = useUsdKrwRate();
@@ -1244,7 +1248,9 @@ export default function ChatPage() {
       autoThemeEnabled:automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope),
       dayNightThemeNames:liveTheme.names,themePrompt,themeCatalog:themeCatalogPrompt(liveTheme.themes,liveTheme.dayNight,liveTheme.scope),
       stageModeEnabled,
-      stagePrompt: stageModeEnabled && typeof DEFAULT_STAGE_DIRECTION_RULES === 'string' ? DEFAULT_STAGE_DIRECTION_RULES : undefined,
+      stagePrompt: stageModeEnabled
+        ? (typeof buildStageDirectionRules === 'function' ? buildStageDirectionRules(work.stage_config) : (typeof DEFAULT_STAGE_DIRECTION_RULES === 'string' ? DEFAULT_STAGE_DIRECTION_RULES : undefined))
+        : undefined,
       stageCatalog: stageModeEnabled && typeof stageAssetCatalogPrompt === 'function' ? stageAssetCatalogPrompt(work.stage_config) : undefined,
       systemPrompt, mainPrompt: effectiveMainPrompt, workCombination, userNote: session.user_note,
       summary: effectiveSummary, storyNotes: storyNotes.map((note) => note.content), persona: activePersona,
@@ -1647,6 +1653,15 @@ export default function ChatPage() {
             cutMode={effectiveStageCutMode}
             breathingEnabled={effectiveStageBreathing}
             messages={visibleMessages}
+            hasOlderMessages={hasOlderDisplayMessages}
+            loadingOlderMessages={loadingOlderMessages}
+            jumpingToStart={jumpingToStart}
+            jumpLoadedPages={jumpLoadedPages}
+            onLoadOlderMessages={() => void loadOlderMessages()}
+            onJumpToStart={() => void jumpToHistory()}
+            onAbortJumpToStart={() => jumpToStartControllerRef.current?.abort()}
+            assistantTurnNumbers={assistantTurnNumbers}
+            totalTurnCount={sessionTurnCount}
             sending={sending}
             streamingContent={streamingContent}
             liveMessageId={liveId ?? null}
@@ -1671,6 +1686,7 @@ export default function ChatPage() {
             onChangeCutMode={mode => void updateStagePrefs({ stage_cut_mode: mode })}
             showImages={showImages}
             debugMode={debugMode}
+            disableMutedEmphasis={stageDisableMutedEmphasis}
           />
         </div>
       ) : (
@@ -1748,7 +1764,7 @@ export default function ChatPage() {
                   }`}>
                     <SpoilerBoundary key={`${m.id}:${showOffMode}`} concealed={showOffMode && m.role === 'user'}>
                       {m.role === 'user' && m.command_name && <p className="mb-2 font-bold text-brand">/{m.command_name}</p>}
-                      <MessageContent content={m.content} role={m.role} status={m.generation_status} showImages={showImages} />
+                      <MessageContent content={m.content} role={m.role} status={m.generation_status} showImages={showImages} showStageTags={debugMode} />
                     </SpoilerBoundary>
                   </div>
                   {m.role === 'assistant' && m.generation_status === 'interrupted' && m.content && (
@@ -1779,7 +1795,7 @@ export default function ChatPage() {
               className="chat-stream flex w-full min-w-0 flex-col gap-1">
               {visibleMessages.length > 0 && <hr className="chat-turn-divider" aria-label="메시지 구분" />}
               <div className="w-full min-w-0 px-4 py-2.5 text-sm leading-relaxed text-slate-100">
-                <MessageContent content={streamingContent} role="assistant" status="streaming" showImages={showImages} generationProgress={generationProgress} />
+                <MessageContent content={streamingContent} role="assistant" status="streaming" showImages={showImages} showStageTags={debugMode} generationProgress={generationProgress} />
               </div>
             </div>
           )}
@@ -1892,6 +1908,11 @@ export default function ChatPage() {
           onStageCutModeChange={(mode) => void updateStagePrefs({ stage_cut_mode: mode })}
           stageBreathingEnabled={effectiveStageBreathing}
           onStageBreathingToggle={(v) => void updateStagePrefs({ stage_breathing_enabled: v })}
+          stageDisableMutedEmphasis={stageDisableMutedEmphasis}
+          onStageDisableMutedEmphasisToggle={(v) => {
+            setStageDisableMutedEmphasis(v);
+            try { localStorage.setItem('inuchat.stageDisableMutedEmphasis', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
+          }}
           mobileChatMediaWide={mobileMediaWide.enabled}
           mobileChatMediaWideBusy={mobileMediaWide.busy}
           onMobileChatMediaWideToggle={mobileMediaWide.save}

@@ -48,10 +48,11 @@
 }
 
 .stage-dialogue-preview.shape-nikke {
+  color: #f8fafc;
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--stage-panel, #090d16) 96%, transparent) 0%,
-    color-mix(in srgb, var(--stage-panel, #090d16) 82%, transparent) 62%,
+    rgba(0, 0, 0, 0.94) 0%,
+    rgba(0, 0, 0, 0.78) 62%,
     transparent 100%
   );
   padding: 28px 18px 16px;

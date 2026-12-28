@@ -33,22 +33,30 @@ export function resolveWorkMainPrompt(
 }
 
 export const DEFAULT_STAGE_DIRECTION_RULES = `현재 세션은 **스테이지 모드(비주얼 노벨 연출)**로 표시됩니다.
-장면의 배경, 등장인물, 표정, 통신창, 특수 컷신과 화면 연출을 아래 제어 태그로 지시하세요.
+장면의 배경, 등장인물, 상태(표정·복장 등), 통신창, 특수 컷신과 화면 연출을 아래 제어 태그로 지시하세요.
 
 [대화·서술 형식]
 - 서술/지문은 *기울임* 또는 일반 문단으로 작성하세요.
 - 대사는 반드시 \`**인물명** | "대사"\` 형식으로 작성하세요.
-- 외부 이미지 URL이나 마크다운 이미지(\`![](...)\`)는 직접 출력하지 마세요.
+- 작품 프롬프트에 이미지 출력 규칙이 있다면 그대로 유지해도 되지만, 정의되지 않은 임의의 이미지 URL은 지어내지 마세요.
 - 상태창 코드블록이 있다면 항상 응답 맨 아래에 배치하세요. 응답 중간의 코드블록은 해킹·단말기 화면 연출로 표시됩니다.
 
 [연출 태그 문법] (독립된 줄에 작성, 본문에서 태그 존재를 언급하지 마세요)
 - 배경 변경: \`{{bg::장소이름:낮}}\` 또는 \`{{bg::장소이름:밤}}\` (유지 시 생략 가능, 암전 해제 시 \`{{bg::off}}\`)
-- 인물 배치/표정: \`{{char::인물명:감정@위치}}\` (여러 명은 쉼표 구분, 위치: \`left\` / \`center\` / \`right\`, 퇴장: \`{{char::인물명:off}}\` 또는 \`{{char::off}}\`)
+- 인물 배치/상태: \`{{char::인물명:상태@위치}}\` (여러 명은 쉼표 구분, 위치: \`left\` / \`center\` / \`right\`, 퇴장: \`{{char::인물명:off}}\` 또는 \`{{char::off}}\`)
 - 인물 동작(선택): 위치 뒤에 \`:hop\`(통통 튐), \`:shiver\`(떨림), \`:nod\`(끄덕임), \`:closeup\`(확대), \`:silhouette\`(실루엣), \`:flip\`(좌우 반전) 추가 가능 (예: \`{{char::루시:당황@right:hop}}\`)
-- 원격 통신창: \`{{comm::인물명:감정}}\` / 닫기 \`{{comm::off}}\`
+- 원격 통신창: \`{{comm::인물명:상태}}\` / 닫기 \`{{comm::off}}\`
 - 풀스크린 컷신(CG): \`{{cg::컷신이름}}\` / 닫기 \`{{cg::off}}\`
-- 화면 효과: \`{{fx::효과}}\` (순간: \`shake\`, \`flash\`, \`fade\` / 유지: \`dim\`, \`glitch\`, \`mono\`, \`sepia\`, \`danger\`, \`blur\`, \`closeup\` / 해제: \`{{fx::clear}}\`)
-- 목록에 없는 이름이나 감정을 임의로 지어내지 마세요.`;
+- 화면 효과: \`{{fx::효과}}\` (순간: \`shake\`, \`flash\`, \`fade\`, \`fadein\`(암전에서 다시 밝아짐) / 유지: \`fadeout\`(장면 이동·기절 등 암전 유지), \`dim\`, \`glitch\`, \`mono\`, \`sepia\`, \`danger\`, \`blur\`, \`closeup\` / 해제: \`{{fx::clear}}\`)
+- 목록에 없는 이름이나 상태를 임의로 지어내지 마세요.`;
+
+/** Build Stage Mode rules prompt, adding the compact affinity tag rule only when enabled. */
+export function buildStageDirectionRules(rawConfig?: StageWorkConfig | null): string {
+  const config = normalizeStageConfig(rawConfig);
+  if (!config.affinity_enabled) return DEFAULT_STAGE_DIRECTION_RULES;
+  return `${DEFAULT_STAGE_DIRECTION_RULES}
+- 인물 호감도: \`{{aff::인물명:수치}}\` (여러 명은 쉼표 구분, 예: \`{{aff::루시:95, 나탈리:100}}\`. 상태창의 관계/호감도 수치와 동일한 값을 출력하고, 변동이 없을 때는 생략 가능)`;
+}
 
 /** Build the Stage Mode asset catalog prompt from a work's StageWorkConfig. */
 export function stageAssetCatalogPrompt(rawConfig: StageWorkConfig | null | undefined): string {
@@ -63,9 +71,17 @@ export function stageAssetCatalogPrompt(rawConfig: StageWorkConfig | null | unde
         .map(a => a.trim())
         .filter(a => a && a !== displayName);
       const aliasPart = extraNames.length > 0 ? ` (다른 이름: ${extraNames.join(', ')})` : '';
-      const emotions = ch.emotions.map(em => em.name.trim()).filter(Boolean);
-      const emoList = ['기본', ...emotions.filter(e => e !== '기본')].join(', ');
-      return `- ${displayName}${aliasPart} — 사용 가능 감정: ${emoList}`;
+      const states = ch.emotions
+        .map(em => {
+          const name = em.name.trim();
+          if (!name) return '';
+          const desc = em.description?.trim();
+          return desc ? `${name}(${desc})` : name;
+        })
+        .filter(Boolean);
+      const hasDefaultSlot = ch.emotions.some(em => em.name.trim() === '기본');
+      const stateList = (hasDefaultSlot ? states : ['기본', ...states]).join(', ');
+      return `- ${displayName}${aliasPart} — 사용 가능 상태: ${stateList}`;
     });
     sections.push(`## 등장인물 목록\n${lines.join('\n')}`);
   }

@@ -1,18 +1,18 @@
-export type StageDirectiveKind = 'bg' | 'char' | 'comm' | 'cg' | 'fx';
+export type StageDirectiveKind = 'bg' | 'char' | 'comm' | 'cg' | 'fx' | 'aff';
 
-export const STAGE_DIRECTIVE_KINDS: readonly StageDirectiveKind[] = ['bg', 'char', 'comm', 'cg', 'fx'];
+export const STAGE_DIRECTIVE_KINDS: readonly StageDirectiveKind[] = ['bg', 'char', 'comm', 'cg', 'fx', 'aff'];
 
-export const STAGE_INSTANT_EFFECTS = ['shake', 'flash', 'fade'] as const;
+export const STAGE_INSTANT_EFFECTS = ['shake', 'flash', 'fade', 'fadein'] as const;
 export type StageInstantEffect = typeof STAGE_INSTANT_EFFECTS[number];
 
-export const STAGE_PERSISTENT_EFFECTS = ['dim', 'glitch', 'mono', 'sepia', 'danger', 'blur', 'closeup'] as const;
+export const STAGE_PERSISTENT_EFFECTS = ['fadeout', 'dim', 'glitch', 'mono', 'sepia', 'danger', 'blur', 'closeup'] as const;
 export type StagePersistentEffect = typeof STAGE_PERSISTENT_EFFECTS[number];
 
 export const STAGE_CHAR_MOTIONS = ['hop', 'shiver', 'nod', 'closeup', 'silhouette', 'flip'] as const;
 export type StageCharMotion = typeof STAGE_CHAR_MOTIONS[number];
 
-const STAGE_DIRECTIVE_REGEX = /\{\{(bg|char|comm|cg|fx)::([^{}]*)\}\}/gi;
-const STAGE_PREFIXES = ['{{bg::', '{{char::', '{{comm::', '{{cg::', '{{fx::'] as const;
+const STAGE_DIRECTIVE_REGEX = /\{\{(bg|char|comm|cg|fx|aff)::([^{}]*)\}\}/gi;
+const STAGE_PREFIXES = ['{{bg::', '{{char::', '{{comm::', '{{cg::', '{{fx::', '{{aff::'] as const;
 
 export interface StageDirectiveSegment {
   type: 'text' | 'tag';
@@ -27,11 +27,11 @@ export function hasStageDirectives(content: string): boolean {
 }
 
 /**
- * Strip all Stage Mode control tags ({{bg::...}}, {{char::...}}, {{comm::...}}, {{cg::...}}, {{fx::...}}).
+ * Strip all Stage Mode control tags ({{bg::...}}, {{char::...}}, {{comm::...}}, {{cg::...}}, {{fx::...}}, {{aff::...}}).
  * When streaming=true, buffers an incomplete trailing directive prefix so raw syntax never flickers.
  */
 export function stripStageDirectives(content: string, streaming = false): string {
-  const withoutStandalone = content.replace(/^[ \t]*(?:\{\{(?:bg|char|comm|cg|fx)::[^{}]*\}\}[ \t]*)+(?:\r?\n|$)/gim, '');
+  const withoutStandalone = content.replace(/^[ \t]*(?:\{\{(?:bg|char|comm|cg|fx|aff)::[^{}]*\}\}[ \t]*)+(?:\r?\n|$)/gim, '');
   let clean = withoutStandalone.replace(STAGE_DIRECTIVE_REGEX, '');
   const removedAny = clean !== content;
 

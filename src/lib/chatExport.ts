@@ -11,7 +11,7 @@ export function formatConversationText(messages: readonly Message[]): string {
     if (message.role !== 'user' && message.role !== 'assistant') continue;
     let content = stripStageDirectives(stripThemeDirectives(message.content));
     if (message.generation_status !== 'complete') {
-      content = content.replace(/\{\{(?:theme|bg|char|comm|cg|fx)::[^{}]*$/i, '');
+      content = content.replace(/\{\{(?:theme|bg|char|comm|cg|fx|aff)::[^{}]*$/i, '');
     }
     content = content.replace(/^[\r\n]+|[\r\n]+$/g, '');
     if (message.role === 'user') {

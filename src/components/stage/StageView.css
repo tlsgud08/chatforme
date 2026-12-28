@@ -96,6 +96,34 @@
   animation: stage-fx-fade 680ms ease-out forwards;
 }
 
+@keyframes stage-fx-fadeout {
+  0% { opacity: 0; }
+  100% { opacity: 0.98; }
+}
+
+.stage-overlay-fadeout {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  pointer-events: none;
+  background: #03050a;
+  animation: stage-fx-fadeout 620ms ease-in-out forwards;
+}
+
+@keyframes stage-fx-fadein {
+  0% { opacity: 0.98; }
+  100% { opacity: 0; }
+}
+
+.stage-overlay-fadein {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  background: #03050a;
+  animation: stage-fx-fadein 680ms ease-out forwards;
+}
+
 .stage-overlay-dim {
   position: absolute;
   inset: 0;
@@ -225,7 +253,7 @@
   justify-content: center;
   height: 86%;
   width: min(68%, 460px);
-  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease;
+  transition: left 360ms cubic-bezier(0.22, 1, 0.36, 1), transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease;
 }
 
 .stage-slot.pos-center {
@@ -250,6 +278,11 @@
   z-index: 3;
 }
 
+.stage-slot.is-exiting {
+  z-index: 0;
+  pointer-events: none;
+}
+
 @media (min-width: 768px) and (orientation: landscape) {
   .stage-slot {
     height: 88%;
@@ -261,6 +294,55 @@
   .stage-slot.pos-right {
     left: 72%;
   }
+}
+
+/* Character side slide enter / exit animations */
+@keyframes stage-slide-in-left {
+  from { opacity: 0; transform: translate3d(-72px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes stage-slide-in-right {
+  from { opacity: 0; transform: translate3d(72px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes stage-slide-out-left {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(-84px, 0, 0); }
+}
+
+@keyframes stage-slide-out-right {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(84px, 0, 0); }
+}
+
+.stage-slot-presence {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.stage-slot-presence.enter-left,
+.stage-card-presence.enter-left {
+  animation: stage-slide-in-left 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stage-slot-presence.enter-right,
+.stage-card-presence.enter-right {
+  animation: stage-slide-in-right 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stage-slot-presence.exit-left,
+.stage-card-presence.exit-left {
+  animation: stage-slide-out-left 320ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.stage-slot-presence.exit-right,
+.stage-card-presence.exit-right {
+  animation: stage-slide-out-right 320ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 @keyframes stage-live-breathe {
@@ -361,7 +443,7 @@
 .stage-card-item {
   position: absolute;
   width: min(56%, 230px);
-  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
+  transition: top 340ms cubic-bezier(0.22, 1, 0.36, 1), bottom 340ms cubic-bezier(0.22, 1, 0.36, 1), left 340ms cubic-bezier(0.22, 1, 0.36, 1), right 340ms cubic-bezier(0.22, 1, 0.36, 1), transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
   z-index: 1;
 }
 
@@ -394,6 +476,16 @@
 
 .stage-card-item.is-speaking {
   z-index: 3;
+}
+
+.stage-card-item.is-exiting {
+  z-index: 0;
+  pointer-events: none;
+}
+
+.stage-card-presence {
+  width: 100%;
+  height: 100%;
 }
 
 @media (min-width: 768px) and (orientation: landscape) {
@@ -620,10 +712,11 @@
 }
 
 .stage-dialogue-box.shape-nikke {
+  color: #f8fafc;
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--stage-panel) 96%, transparent) 0%,
-    color-mix(in srgb, var(--stage-panel) 84%, transparent) 66%,
+    rgba(0, 0, 0, 0.94) 0%,
+    rgba(0, 0, 0, 0.78) 66%,
     transparent 100%
   );
   padding: 36px 18px 14px;
@@ -724,6 +817,14 @@
   color: color-mix(in srgb, var(--stage-text) 86%, #cbd5e1);
 }
 
+.stage-dialogue-box.shape-nikke .stage-dialogue-body.is-narration {
+  color: rgba(248, 250, 252, 0.86);
+}
+
+.stage-dialogue-body.no-muted-emphasis.is-narration {
+  color: inherit;
+}
+
 @keyframes stage-next-bounce {
   0%, 100% { transform: translateY(0); opacity: 0.7; }
   50% { transform: translateY(3px); opacity: 1; }
@@ -754,7 +855,7 @@
 }
 
 .stage-composer-dock {
-  background: rgba(7, 10, 18, 0.92);
+  background: rgba(0, 0, 0, 0.94);
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(12px);
 }
@@ -785,4 +886,52 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   animation: stage-comm-enter 180ms ease-out;
+}
+
+.stage-log-nav {
+  position: absolute;
+  right: 14px;
+  bottom: 18px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.stage-log-nav-status {
+  pointer-events: auto;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(9, 13, 22, 0.88);
+  padding: 4px 10px;
+  font-size: 11px;
+  color: #e2e8f0;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.stage-log-nav-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(15, 23, 42, 0.86);
+  color: #f8fafc;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.stage-log-nav-btn:hover:not(:disabled) {
+  background: rgba(30, 41, 59, 0.96);
+  transform: translateY(-1px);
+}
+
+.stage-log-nav-btn:disabled {
+  opacity: 0.45;
 }

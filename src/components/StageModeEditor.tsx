@@ -11,10 +11,12 @@ import {
   resolveLocationImageUrl,
   resolveStageColorCss,
   shouldAutoFlipForPosition,
+  STAGE_AFFINITY_ICONS,
   STAGE_CUTSCENE_CATEGORIES,
   STAGE_DIALOGUE_SHAPES,
   STAGE_FALLBACK_ASSETS,
   STAGE_THEME_COLOR,
+  type StageAffinityIcon,
   type StageCharacter,
   type StageCutscene,
   type StageDialogueShape,
@@ -331,7 +333,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
     });
   }
 
-  function patchEmotion(charId: string, emoId: string, change: { name?: string; image_url?: string; scale?: number }) {
+  function patchEmotion(charId: string, emoId: string, change: { name?: string; image_url?: string; description?: string; scale?: number }) {
     update({
       characters: stage.characters.map(ch =>
         ch.id === charId
@@ -342,6 +344,9 @@ export default function StageModeEditor({ config, onChange }: Props) {
                 const next = { ...em, ...change };
                 if ('scale' in change && change.scale === undefined) {
                   delete next.scale;
+                }
+                if ('description' in change && !change.description?.trim()) {
+                  delete next.description;
                 }
                 return next;
               }),
@@ -420,6 +425,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
   const dialogueShapeChoices = STAGE_DIALOGUE_SHAPES.map(item => ({ value: item.value as StageDialogueShape, label: item.label }));
   const currentShapeInfo = STAGE_DIALOGUE_SHAPES.find(item => item.value === stage.ui.dialogue_shape) ?? STAGE_DIALOGUE_SHAPES[0];
   const statusStyleChoices = CODE_BLOCK_STYLES.map(item => ({ value: item.value as CodeBlockStyle, label: item.label }));
+  const affinitySymbol = STAGE_AFFINITY_ICONS.find(item => item.value === stage.affinity_icon)?.symbol ?? '♥';
   const firstChar = stage.characters[0];
   const sampleSpeaker = firstChar?.name.trim() || '세라';
   const sampleSpeakerColor = firstChar ? resolveStageColorCss(firstChar.color) : 'var(--stage-accent)';
@@ -539,6 +545,45 @@ export default function StageModeEditor({ config, onChange }: Props) {
                 aria-label="스탠딩 미세 호흡 효과"
               />
             </div>
+
+            <div className="space-y-2.5 rounded-lg bg-surface2/50 p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-white">이름표 옆 호감도 표시</p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    AI가 <code className="rounded bg-surface px-1 py-0.5 text-[10px]">{'{{aff::인물:수치}}'}</code> 태그로 호감도를 전달하면 대사창 이름표 옆에 배지로 띄워요.
+                  </p>
+                </div>
+                <Toggle
+                  checked={stage.affinity_enabled}
+                  onChange={affinity_enabled => update({ affinity_enabled })}
+                  aria-label="이름표 옆 호감도 표시"
+                />
+              </div>
+              {stage.affinity_enabled && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2">
+                  <span className="text-[11px] text-slate-400">호감도 아이콘</span>
+                  <div className="flex flex-wrap gap-1">
+                    {STAGE_AFFINITY_ICONS.map(item => (
+                      <button
+                        key={item.value}
+                        type="button"
+                        aria-pressed={stage.affinity_icon === item.value}
+                        onClick={() => update({ affinity_icon: item.value as StageAffinityIcon })}
+                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs transition-colors ${
+                          stage.affinity_icon === item.value
+                            ? 'bg-brand text-white'
+                            : 'bg-surface text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <span aria-hidden="true">{item.symbol}</span>
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </section>
 
           <section className="space-y-4 rounded-xl bg-surface p-4">
@@ -593,6 +638,12 @@ export default function StageModeEditor({ config, onChange }: Props) {
                 <div className="mb-1 flex items-center gap-2">
                   <span className="h-3.5 w-[3px] rounded-full" style={{ backgroundColor: sampleSpeakerColor }} />
                   <span className="text-xs font-bold tracking-wide">{sampleSpeaker}</span>
+                  {stage.affinity_enabled && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/40 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white/95">
+                      <span style={{ color: 'var(--stage-accent)' }} aria-hidden="true">{affinitySymbol}</span>
+                      <span>95</span>
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs leading-relaxed opacity-95">
                   안개가 생각보다 빠르게 내려오고 있어요. 등불이 꺼지기 전에 안쪽으로 들어가죠.
@@ -707,7 +758,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
 
           {stage.characters.length === 0 && (
             <div className="rounded-xl border border-dashed border-surface2 p-6 text-center text-xs text-slate-500">
-              등록된 인물이 없습니다.<br />인물을 추가해 기본 스탠딩과 감정 슬롯 링크를 연결해 보세요.
+              등록된 인물이 없습니다.<br />인물을 추가해 기본 스탠딩과 상태 슬롯 링크를 연결해 보세요.
             </div>
           )}
 
@@ -841,7 +892,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs text-slate-400">기본 스탠딩 이미지 (외부 URL · 미등록 감정 폴백용)</label>
+                  <label className="mb-1 block text-xs text-slate-400">기본 스탠딩 이미지 (외부 URL · 미등록 상태 폴백용)</label>
                   <input
                     value={ch.default_image_url}
                     onChange={e => patchCharacter(ch.id, { default_image_url: e.target.value })}
@@ -905,20 +956,20 @@ export default function StageModeEditor({ config, onChange }: Props) {
                   ui={stage.ui}
                 />
 
-                {/* 감정 슬롯 */}
+                {/* 상태 슬롯 */}
                 <div className="space-y-2 rounded-xl border border-surface2 p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-slate-200">감정 슬롯 ({ch.emotions.length})</span>
+                    <span className="text-xs font-medium text-slate-200">상태 슬롯 ({ch.emotions.length})</span>
                     <button
                       type="button"
                       onClick={() => addEmotion(ch.id)}
                       className="rounded-lg bg-surface2 px-2.5 py-1 text-xs text-brand hover:bg-brand/15"
                     >
-                      + 감정 추가
+                      + 상태 추가
                     </button>
                   </div>
                   {ch.emotions.length === 0 ? (
-                    <p className="text-[11px] text-slate-500">감정 슬롯을 추가하면 기쁨·당황·화남 등 표정별 스탠딩을 전환할 수 있어요.</p>
+                    <p className="text-[11px] text-slate-500">상태 슬롯을 추가하면 표정·복장·전투 상태 등 상황별 스탠딩을 전환할 수 있어요.</p>
                   ) : (
                     <div className="space-y-2">
                       {ch.emotions.map(em => {
@@ -931,13 +982,13 @@ export default function StageModeEditor({ config, onChange }: Props) {
                               <input
                                 value={em.name}
                                 onChange={e => patchEmotion(ch.id, em.id, { name: e.target.value })}
-                                placeholder="감정 (예: 웃음)"
-                                className="w-full rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none sm:w-28"
+                                placeholder="상태 (예: 웃음, 교복)"
+                                className="w-full rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none sm:w-32"
                               />
                               <input
                                 value={em.image_url}
                                 onChange={e => patchEmotion(ch.id, em.id, { image_url: e.target.value })}
-                                placeholder="https://example.com/smile.png"
+                                placeholder="https://example.com/state.png"
                                 className="min-w-0 flex-1 rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none"
                               />
                               <div className="flex items-center justify-end gap-1.5">
@@ -953,13 +1004,20 @@ export default function StageModeEditor({ config, onChange }: Props) {
                                 <button
                                   type="button"
                                   onClick={() => removeEmotion(ch.id, em.id)}
-                                  aria-label="감정 슬롯 삭제"
+                                  aria-label="상태 슬롯 삭제"
                                   className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-surface text-red-400 hover:bg-red-500/15"
                                 >
                                   <InterfaceIcon name="close" />
                                 </button>
                               </div>
                             </div>
+                            <input
+                              value={em.description ?? ''}
+                              onChange={e => patchEmotion(ch.id, em.id, { description: e.target.value })}
+                              placeholder="설명 (선택 · 비워두면 생략, 예: 학교 교복 차림일 때)"
+                              aria-label={`${em.name || '상태'} 설명`}
+                              className="w-full rounded-lg bg-surface px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 outline-none"
+                            />
                             <div className="flex items-center gap-2 border-t border-white/5 pt-1.5 text-[11px]">
                               <span className="shrink-0 text-slate-400">개별 크기</span>
                               <input
@@ -968,7 +1026,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
                                 max={150}
                                 step={1}
                                 value={effectiveScale}
-                                aria-label={`${em.name || '감정'} 이미지 크기`}
+                                aria-label={`${em.name || '상태'} 이미지 크기`}
                                 onChange={e => patchEmotion(ch.id, em.id, { scale: clampScale(Number(e.target.value)) })}
                                 className="min-w-0 flex-1"
                               />

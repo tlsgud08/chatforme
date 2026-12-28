@@ -14,6 +14,7 @@ import MarkdownImage from './MarkdownImage';
 import StatusCodeBlock from './StatusCodeBlock';
 import { stripThemeDirectives } from '@/lib/themeDirectives';
 import { stripSyncDateTags } from '@/lib/syncDate';
+import { stripStageDirectives } from '@/lib/stageTags';
 import type { Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
 import GenerationStatus from './GenerationStatus';
@@ -70,8 +71,10 @@ class MarkdownBoundary extends Component<MarkdownBoundaryProps, { failed: boolea
 }
 
 /** Memoize only the body; actions, variants and costs remain live in ChatPage. */
-const MessageContent = memo(function MessageContent({ content, role, status, showImages, generationProgress }: {
+const MessageContent = memo(function MessageContent({ content, role, status, showImages, showStageTags = false, disableMutedEmphasis = false, generationProgress }: {
   content: string; role: Message['role']; status: Message['generation_status']; showImages: boolean;
+  showStageTags?: boolean;
+  disableMutedEmphasis?: boolean;
   generationProgress?: GenerationProgress;
 }) {
   const mutedTextClassName = role === 'user' ? 'chat-user-muted-text' : 'chat-muted-text';
@@ -91,7 +94,7 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
         },
         p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
         strong: ({ children }) => <strong className="font-bold">{children}</strong>,
-        em: ({ children }) => <em className={mutedTextClassName}>{children}</em>,
+        em: ({ children }) => disableMutedEmphasis ? <em className="not-italic">{children}</em> : <em className={mutedTextClassName}>{children}</em>,
         ul: ({ children }) => <ul className="mb-2 list-outside list-disc pl-5">{children}</ul>,
         ol: ({ children }) => <ol className="mb-2 list-outside list-decimal pl-5">{children}</ol>,
         li: ({ children }) => <li className="mb-0.5">{children}</li>,
@@ -120,13 +123,14 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
         a: ({ href, children }) => (
           <a href={href} target="_blank" rel="noopener noreferrer" className="underline text-blue-300 hover:text-blue-200">{children}</a>
         ),
-  }), [mutedTextClassName, showImages]);
-  const visibleContent = role === 'assistant' ? stripSyncDateTags(stripThemeDirectives(content, status === 'streaming'), status === 'streaming') : content;
-  const hasNoiseText = visibleContent.includes(noiseTextTagPrefix);
+  }), [disableMutedEmphasis, mutedTextClassName, showImages]);
   const streaming = status === 'streaming';
+  const baseVisible = role === 'assistant' ? stripSyncDateTags(stripThemeDirectives(content, streaming), streaming) : content;
+  const visibleContent = role === 'assistant' && !showStageTags ? stripStageDirectives(baseVisible, streaming) : baseVisible;
+  const hasNoiseText = visibleContent.includes(noiseTextTagPrefix);
   if (generationProgress && !visibleContent.trim()) return <GenerationStatus progress={generationProgress} />;
   return (<div className="chat-message-content">
-    <MarkdownBoundary text={visibleContent} streaming={status === 'streaming'}>
+    <MarkdownBoundary text={visibleContent} streaming={streaming}>
       {hasNoiseText ? <NoiseMessageMarkdown text={visibleContent} streaming={streaming} components={components} mutedTextClassName={mutedTextClassName} /> :
         <ReactMarkdown remarkPlugins={streaming ? streamingRemarkPlugins : remarkPlugins} components={components}>
           {visibleContent || (streaming ? '다른 창에서 응답을 생성하고 있습니다…' : status === 'interrupted' ? '응답이 중단되었습니다.' : '')}
