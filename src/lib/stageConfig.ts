@@ -258,12 +258,53 @@ export function normalizeAffinityIcon(value: unknown): StageAffinityIcon {
     : 'heart';
 }
 
+export function normalizeStageCharacters(raw: unknown): StageCharacter[] {
+  const rawChars = Array.isArray(raw) ? raw : [];
+  return rawChars
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+    .map((item, idx) => {
+      const rawEmotions = Array.isArray(item.emotions) ? item.emotions : [];
+      const legacyFull = normalizeText(item.full_name);
+      const rawAliases = Array.isArray(item.aliases)
+        ? item.aliases.filter((v): v is string => typeof v === 'string')
+        : legacyFull.trim()
+          ? [legacyFull.trim()]
+          : [];
+      return {
+        id: normalizeId(item.id, 'char', idx),
+        name: normalizeText(item.name),
+        full_name: Array.isArray(item.aliases) ? '' : legacyFull,
+        aliases: rawAliases,
+        color: normalizeSpeakerColor(item.color, STAGE_THEME_COLOR),
+        default_image_url: normalizeText(item.default_image_url),
+        scale: clampScale(item.scale),
+        offset_y: clampOffsetY(item.offset_y),
+        auto_flip: item.auto_flip === true,
+        facing: item.facing === 'left' ? 'left' : 'right',
+        bottom_fade: item.bottom_fade === true,
+        flip: item.flip === true,
+        emotions: rawEmotions
+          .filter((slot): slot is Record<string, unknown> => !!slot && typeof slot === 'object')
+          .map((slot, slotIdx) => {
+            const hasCustomScale = slot.scale !== undefined && slot.scale !== null && slot.scale !== '';
+            const desc = normalizeText(slot.description);
+            return {
+              id: normalizeId(slot.id, 'emo', slotIdx),
+              name: normalizeText(slot.name),
+              image_url: normalizeText(slot.image_url),
+              ...(desc.trim() ? { description: desc } : {}),
+              ...(hasCustomScale ? { scale: clampScale(slot.scale) } : {}),
+            };
+          }),
+      };
+    });
+}
+
 export function normalizeStageConfig(raw: unknown): StageWorkConfig {
   const base = createDefaultStageConfig();
   if (!raw || typeof raw !== 'object') return base;
   const obj = raw as Record<string, unknown>;
   const uiRaw = (obj.ui && typeof obj.ui === 'object' ? obj.ui : {}) as Record<string, unknown>;
-  const rawChars = Array.isArray(obj.characters) ? obj.characters : [];
   const rawLocs = Array.isArray(obj.locations) ? obj.locations : [];
   const rawCgs = Array.isArray(obj.cutscenes) ? obj.cutscenes : [];
 
@@ -283,44 +324,7 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
       text_color: normalizeHex(uiRaw.text_color, DEFAULT_STAGE_UI.text_color),
       use_theme_colors: uiRaw.use_theme_colors !== false,
     },
-    characters: rawChars
-      .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-      .map((item, idx) => {
-        const rawEmotions = Array.isArray(item.emotions) ? item.emotions : [];
-        const legacyFull = normalizeText(item.full_name);
-        const rawAliases = Array.isArray(item.aliases)
-          ? item.aliases.filter((v): v is string => typeof v === 'string')
-          : legacyFull.trim()
-            ? [legacyFull.trim()]
-            : [];
-        return {
-          id: normalizeId(item.id, 'char', idx),
-          name: normalizeText(item.name),
-          full_name: Array.isArray(item.aliases) ? '' : legacyFull,
-          aliases: rawAliases,
-          color: normalizeSpeakerColor(item.color, STAGE_THEME_COLOR),
-          default_image_url: normalizeText(item.default_image_url),
-          scale: clampScale(item.scale),
-          offset_y: clampOffsetY(item.offset_y),
-          auto_flip: item.auto_flip === true,
-          facing: item.facing === 'left' ? 'left' : 'right',
-          bottom_fade: item.bottom_fade === true,
-          flip: item.flip === true,
-          emotions: rawEmotions
-            .filter((slot): slot is Record<string, unknown> => !!slot && typeof slot === 'object')
-            .map((slot, slotIdx) => {
-              const hasCustomScale = slot.scale !== undefined && slot.scale !== null && slot.scale !== '';
-              const desc = normalizeText(slot.description);
-              return {
-                id: normalizeId(slot.id, 'emo', slotIdx),
-                name: normalizeText(slot.name),
-                image_url: normalizeText(slot.image_url),
-                ...(desc.trim() ? { description: desc } : {}),
-                ...(hasCustomScale ? { scale: clampScale(slot.scale) } : {}),
-              };
-            }),
-        };
-      }),
+    characters: normalizeStageCharacters(obj.characters),
     locations: (() => {
       let defaultAssigned = false;
       return rawLocs
@@ -360,6 +364,29 @@ export function hasCustomStageConfig(config: StageWorkConfig | null | undefined)
   const normalized = normalizeStageConfig(config);
   const defaults = createDefaultStageConfig();
   return JSON.stringify(normalized) !== JSON.stringify(defaults);
+}
+
+/** Merge extra stage characters from active plugins into a work's StageWorkConfig without duplicating IDs. */
+export function mergeStageConfigWithPlugins(
+  config: StageWorkConfig | null | undefined,
+  pluginCharacters: readonly StageCharacter[] | null | undefined,
+): StageWorkConfig {
+  const base = normalizeStageConfig(config);
+  if (!pluginCharacters || pluginCharacters.length === 0) return base;
+  const extras = normalizeStageCharacters(pluginCharacters);
+  if (extras.length === 0) return base;
+  const seenIds = new Set(base.characters.map(ch => ch.id));
+  const appended: StageCharacter[] = [];
+  for (const ch of extras) {
+    if (seenIds.has(ch.id)) continue;
+    seenIds.add(ch.id);
+    appended.push(ch);
+  }
+  if (appended.length === 0) return base;
+  return {
+    ...base,
+    characters: [...base.characters, ...appended],
+  };
 }
 
 /** Validate an external image URL for user input in Stage Mode editor. */

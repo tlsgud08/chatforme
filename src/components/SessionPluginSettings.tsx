@@ -59,7 +59,16 @@ export default function SessionPluginSettings({ session, userId, busy, onUpdate,
   function activate(plugin: Plugin) {
     if (plugin.work_id && plugin.work_id !== session.work_id) return;
     if (plugins.some((item) => item.id === plugin.id)) return;
-    void save([...plugins, { id: plugin.id, name: plugin.name, description: plugin.description, prompt: plugin.prompt }]);
+    const stageChars = Array.isArray(plugin.stage_characters) && plugin.stage_characters.length > 0
+      ? plugin.stage_characters
+      : undefined;
+    void save([...plugins, {
+      id: plugin.id,
+      name: plugin.name,
+      description: plugin.description,
+      prompt: plugin.prompt,
+      ...(stageChars ? { stage_characters: stageChars } : {}),
+    }]);
   }
 
   if (compact) return <section className="inu-section" aria-labelledby="session-plugin-title">

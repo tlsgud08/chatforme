@@ -265,6 +265,29 @@ try {
   assert.equal(mod.joinPartsForMode(parts, 'stage'), '공통 세계관\n\n스테이지 태그 규칙');
   assert.equal(mod.hasScopedParts([{ id: '1', name: 'A', type: 'system', body: 'only common' }]), false);
 
+  // 7. Plugin stage characters normalization & merging
+  const pluginChars = mod.normalizeStageCharacters([
+    {
+      id: 'p-char-1',
+      name: '에린',
+      aliases: ['에린 린'],
+      default_image_url: 'https://example.com/erin.png',
+      scale: 110,
+      emotions: [{ id: 'pe1', name: '미소', image_url: 'https://example.com/erin_smile.png' }],
+    },
+    {
+      id: 'c1', // duplicate of existing work character ID should be skipped on merge
+      name: '루시 중복',
+      default_image_url: 'https://example.com/dup.png',
+    },
+  ]);
+  assert.equal(pluginChars.length, 2);
+  const mergedWithPlugin = mod.mergeStageConfigWithPlugins(normalized, pluginChars);
+  assert.equal(mergedWithPlugin.characters.length, 3, 'appends unique plugin characters without duplicating work character IDs');
+  assert.equal(mergedWithPlugin.characters[2].id, 'p-char-1');
+  assert.equal(mod.findStageCharacterBySpeaker(mergedWithPlugin.characters, '에린 린')?.id, 'p-char-1');
+  assert.equal(mod.resolveCharacterImageUrl(mergedWithPlugin.characters[2], '미소'), 'https://example.com/erin_smile.png');
+
   console.log('Stage config & prompt scoping tests passed.');
 } finally {
   unlinkSync(tempFile);

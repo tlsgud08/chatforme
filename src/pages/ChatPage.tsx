@@ -7,7 +7,7 @@ import { sceneStyle, chatGradientStyle } from '@/lib/sceneStyles';
 import { summaryCompletionWarning, summaryResultMetadata } from '@/lib/summaryCompletion';
 import { prepareKnowledge, queueKnowledge, cancelKnowledge } from '@/lib/knowledge/runtime';
 import { applyKnowledge } from '@/lib/knowledge/core';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import MessageContent from '@/components/MessageContent';
@@ -35,7 +35,7 @@ import { loadDefaultReasoning, modelsFor, normalizeReasoning, toOpenRouterModel 
 import { assemblePrompt } from '@/lib/prompt/assemble';
 import { applyPersonaArchives, applyPersonaDeaths, type PersonaArchiveContext, type PersonaDeathContext } from '@/lib/personaDeathPrompt';
 import { loadWorkCombination } from '@/lib/workCombinationData';
-import { loadActivePlugins } from '@/lib/activePlugins';
+import { loadActivePlugins, loadActivePluginStageCharacters } from '@/lib/activePlugins';
 import { workThemeScopeKey } from '@/lib/workCombination';
 import { loadWorkThemeCatalog } from '@/lib/workThemeData';
 import { resolvePromptCache } from '@/lib/llm/promptCache';
@@ -59,7 +59,7 @@ import { showConfirmDialog } from '@/lib/dialog';
 import { automaticThemeEnabled, availableWorkThemes, dayNightCatalogNames, dayNightModeEnabled, finalThemeDirective, normalizeThemePeriods, observeThemeDirective, resolveThemeDirectiveChoice, stripThemeDirectives, themeCatalogPrompt } from '@/lib/themeDirectives';
 import { buildStageDirectionRules, DEFAULT_STAGE_DIRECTION_RULES, resolveActiveStageMode, resolveWorkMainPrompt, stageAssetCatalogPrompt, stripStageDirectives } from '@/lib/stageDirectives';
 import { truncateContentAtBeat } from '@/lib/stageScript';
-import type { StageCutMode, StageDisplayMode } from '@/lib/stageConfig';
+import { mergeStageConfigWithPlugins, normalizeStageCharacters, type StageCharacter, type StageCutMode, type StageDisplayMode } from '@/lib/stageConfig';
 import StageView from '@/components/stage/StageView';
 import { paletteFor, preferredThemeVariant, requestThemeRefresh } from '@/lib/theme';
 import InterfaceIcon from '@/components/InterfaceIcon';
@@ -271,6 +271,26 @@ export default function ChatPage() {
   const contextRetryRef = useRef<AbortController | null>(null);
   const settingsSnapshotRef = useRef('');
   const [work, setWork] = useState<Work | null>(null);
+  const [pluginStageCharacters, setPluginStageCharacters] = useState<StageCharacter[]>([]);
+  useEffect(() => {
+    const active = session?.active_plugins;
+    const activeWorkId = session?.work_id ?? work?.id;
+    if (!active?.length || !activeWorkId) {
+      setPluginStageCharacters([]);
+      return;
+    }
+    const snapshot = active.flatMap(p => normalizeStageCharacters(p.stage_characters));
+    setPluginStageCharacters(snapshot);
+    const controller = new AbortController();
+    void loadActivePluginStageCharacters(active, activeWorkId, controller.signal)
+      .then(chars => { if (!controller.signal.aborted) setPluginStageCharacters(chars); })
+      .catch(() => { /* Keep snapshot characters if live refresh fails. */ });
+    return () => controller.abort();
+  }, [session?.active_plugins, session?.work_id, work?.id]);
+  const effectiveStageConfig = useMemo(
+    () => mergeStageConfigWithPlugins(work?.stage_config, pluginStageCharacters),
+    [work?.stage_config, pluginStageCharacters],
+  );
   const [profile, setProfile] = useState<Profile | null>(null);
   const [persona, setPersona] = useState<Persona | null>(null);
   const personaSessionIdRef = useRef(sessionId);
@@ -1252,14 +1272,17 @@ export default function ChatPage() {
     const activeStageMode = typeof resolveActiveStageMode === 'function' ? resolveActiveStageMode(session, work) : 'standard';
     const stageModeEnabled = activeStageMode === 'stage';
     const effectiveMainPrompt = typeof resolveWorkMainPrompt === 'function' ? resolveWorkMainPrompt(work, activeStageMode) : work.main_prompt;
+    const requestStageConfig = stageModeEnabled
+      ? mergeStageConfigWithPlugins(work.stage_config, plugins.flatMap(p => p.stage_characters ?? []))
+      : work.stage_config;
     let assembled = applySemiContext(assemblePrompt({
       autoThemeEnabled:automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope),
       dayNightThemeNames:liveTheme.names,themePrompt,themeCatalog:themeCatalogPrompt(liveTheme.themes,liveTheme.dayNight,liveTheme.scope),
       stageModeEnabled,
       stagePrompt: stageModeEnabled
-        ? (typeof buildStageDirectionRules === 'function' ? buildStageDirectionRules(work.stage_config) : (typeof DEFAULT_STAGE_DIRECTION_RULES === 'string' ? DEFAULT_STAGE_DIRECTION_RULES : undefined))
+        ? (typeof buildStageDirectionRules === 'function' ? buildStageDirectionRules(requestStageConfig) : (typeof DEFAULT_STAGE_DIRECTION_RULES === 'string' ? DEFAULT_STAGE_DIRECTION_RULES : undefined))
         : undefined,
-      stageCatalog: stageModeEnabled && typeof stageAssetCatalogPrompt === 'function' ? stageAssetCatalogPrompt(work.stage_config) : undefined,
+      stageCatalog: stageModeEnabled && typeof stageAssetCatalogPrompt === 'function' ? stageAssetCatalogPrompt(requestStageConfig) : undefined,
       systemPrompt, mainPrompt: effectiveMainPrompt, workCombination, userNote: session.user_note,
       summary: effectiveSummary, storyNotes: storyNotes.map((note) => note.content), persona: activePersona,
       plugins,
@@ -1657,7 +1680,7 @@ export default function ChatPage() {
             title={currentSession.title || work.title}
             personaName={persona?.name ?? null}
             personaStageImage={persona?.stage_image ?? null}
-            stageConfig={work.stage_config}
+            stageConfig={effectiveStageConfig}
             cutMode={effectiveStageCutMode}
             breathingEnabled={effectiveStageBreathing}
             messages={visibleMessages}

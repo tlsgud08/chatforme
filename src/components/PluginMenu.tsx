@@ -2,8 +2,11 @@ import CatalogLabel from './CatalogLabel';
 import { useV2 } from '@/components/InterfaceV2';
 import InterfaceIcon from './InterfaceIcon';
 import { SessionMenuPage } from './SessionMenuFrame';
+import StageCharactersEditor from './StageCharactersEditor';
+import Toggle from './Toggle';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { normalizeStageCharacters, type StageCharacter } from '@/lib/stageConfig';
 import type { Plugin } from '@/types/db';
 import { showToast } from '@/lib/toast';
 import { showConfirmDialog } from '@/lib/dialog';
@@ -22,8 +25,11 @@ interface Props {
 }
 
 type Tab = 'all' | 'work' | 'mine' | 'hub' | 'favorites';
-type Draft = Pick<Plugin, 'name' | 'description' | 'prompt'>;
-const emptyDraft: Draft = { name: '', description: '', prompt: '' };
+type Draft = Pick<Plugin, 'name' | 'description' | 'prompt'> & {
+  stage_characters_enabled: boolean;
+  stage_characters: StageCharacter[];
+};
+const emptyDraft: Draft = { name: '', description: '', prompt: '', stage_characters_enabled: false, stage_characters: [] };
 const tabLabels: Record<Tab, string> = { all: '전체', work: '작품', mine: '내 플러그인', hub: '플러그인 허브', favorites: '즐겨찾기' };
 
 export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], selecting = false, embedded = false, drawer = false, workId, allowWorkCreate = false }: Props) {
@@ -177,8 +183,17 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
       if (!full) return;
       plugin = full;
     }
+    const stageChars = plugin ? normalizeStageCharacters(plugin.stage_characters) : [];
     setEditing(plugin ?? 'new');
-    setDraft(plugin ? { name: plugin.name, description: plugin.description, prompt: plugin.prompt } : emptyDraft);
+    setDraft(plugin
+      ? {
+          name: plugin.name,
+          description: plugin.description,
+          prompt: plugin.prompt,
+          stage_characters_enabled: stageChars.length > 0,
+          stage_characters: stageChars,
+        }
+      : emptyDraft);
     setOpenMenu(null);
   }
 
@@ -186,7 +201,15 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
     const name = draft.name.trim();
     if (!name || !draft.prompt.trim()) { showToast('플러그인 이름과 프롬프트 본문을 입력해 주세요.'); return; }
     setBusy(true);
-    const payload = { name, description: draft.description.trim(), prompt: draft.prompt.trim() };
+    const stageCharacters = draft.stage_characters_enabled
+      ? normalizeStageCharacters(draft.stage_characters)
+      : [];
+    const payload = {
+      name,
+      description: draft.description.trim(),
+      prompt: draft.prompt.trim(),
+      stage_characters: stageCharacters.length > 0 ? stageCharacters : null,
+    };
     const result = editing === 'new'
       ? await supabase.from('plugins').insert({ ...payload, owner_id: userId, work_id: targetWorkId ?? null }).select('*').single()
       : await supabase.from('plugins').update(payload).eq('id', editing!.id).select('*').single();
@@ -214,12 +237,14 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
       if (!full || full.work_id) return;
       const names = new Set(plugins.filter((item) => targetWork
         ? item.work_id === targetWork : !item.work_id && item.owner_id === userId).map((item) => item.name));
+      const copiedStageChars = normalizeStageCharacters(full.stage_characters);
       const { error } = await supabase.from('plugins').insert({
         owner_id: userId,
         work_id: targetWork ?? null,
         name: catalogCopyName(full.name, names),
         description: full.description,
         prompt: full.prompt,
+        stage_characters: copiedStageChars.length > 0 ? copiedStageChars : null,
         copied_from_id: full.id,
         is_published: false,
       });
@@ -241,7 +266,7 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
   if (editing) return (
     <SessionMenuPage enabled={drawer} title={editing === 'new' ? '플러그인 제작' : '플러그인 편집'} onBack={() => setEditing(null)}>
     <div className={drawer ? "inu-editor" : embedded ? "flex w-full justify-center" : "fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center"} onMouseDown={(event) => event.target === event.currentTarget && setEditing(null)}>
-      <section className={drawer ? "flex w-full flex-col" : embedded ? "flex w-full flex-col bg-bg p-4" : "flex max-h-[92dvh] w-full max-w-lg flex-col overflow-y-auto rounded-t-3xl bg-bg p-5 shadow-2xl sm:rounded-3xl"}>
+      <section className={drawer ? "flex w-full flex-col" : embedded ? "flex w-full flex-col bg-bg p-4" : `flex max-h-[92dvh] w-full ${draft.stage_characters_enabled ? 'max-w-2xl' : 'max-w-lg'} flex-col overflow-y-auto rounded-t-3xl bg-bg p-5 shadow-2xl sm:rounded-3xl`}>
         <header className="mb-5 flex items-center justify-between"><button onClick={() => setEditing(null)} aria-label="목록으로 돌아가기" className="text-xl text-slate-400"><InterfaceIcon name="back" /></button><h2 className="font-bold text-white">플러그인 편집</h2><span className="w-5" /></header>
         <label className="mb-4 text-sm font-semibold text-slate-200">플러그인 이름 <span className="text-red-400">*</span><span className="float-right text-xs font-normal text-slate-500">{draft.name.length.toLocaleString('ko-KR')}자</span>
           <div className="mt-2 flex rounded-xl bg-surface px-3"><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="min-w-0 flex-1 bg-transparent py-3 outline-none" placeholder="플러그인" /></div>
@@ -252,6 +277,29 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
         <label className="text-sm font-semibold text-slate-200">프롬프트 본문 <span className="text-red-400">*</span><span className="float-right text-xs font-normal text-slate-500">{draft.prompt.length.toLocaleString('ko-KR')}자</span>
           <textarea rows={drawer?8:10} value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} className="mt-2 w-full resize-none rounded-xl bg-surface px-3 py-3 text-sm outline-none" placeholder="활성화 중 매 요청에 AI에게 전달할 프롬프트" />
         </label>
+        <div className="mt-4 rounded-xl border border-surface2 bg-surface/50 p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-slate-200">스테이지 모드 인물 이미지 등록</p>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                인물을 추가하는 플러그인이라면 켜서 스테이지 모드용 스탠딩·표정 이미지를 함께 등록할 수 있어요.
+              </p>
+            </div>
+            <Toggle
+              checked={draft.stage_characters_enabled}
+              onChange={(stage_characters_enabled) => setDraft((prev) => ({ ...prev, stage_characters_enabled }))}
+              aria-label="스테이지 모드 인물 이미지 등록"
+            />
+          </div>
+          {draft.stage_characters_enabled && (
+            <div className="mt-3 border-t border-surface2 pt-3">
+              <StageCharactersEditor
+                characters={draft.stage_characters}
+                onChange={(stage_characters) => setDraft((prev) => ({ ...prev, stage_characters }))}
+              />
+            </div>
+          )}
+        </div>
         <button disabled={busy || !draft.name.trim() || !draft.prompt.trim()} onClick={() => void save()} className="mt-5 rounded-xl bg-brand py-3 font-semibold text-white disabled:opacity-40">{drawer?'플러그인 저장':'저장'}</button>
       </section>
     </div>

@@ -141,9 +141,12 @@ export interface ActivePlugin {
   name: string;
   description: string;
   prompt: string;
+  stage_characters?: import('@/lib/stageConfig').StageCharacter[] | null;
 }
 
-export type Plugin = Command;
+export interface Plugin extends Command {
+  stage_characters?: import('@/lib/stageConfig').StageCharacter[] | null;
+}
 
 export interface Session {
   stage_mode?: import('@/lib/stageConfig').StageDisplayMode | null;
