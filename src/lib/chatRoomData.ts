@@ -1,3 +1,4 @@
+import { normalizeStageConfig } from './stageConfig';
 import { supabase } from './supabase';
 import { fetchMessagePage, type MessagePage } from './sessionData';
 import type { KeywordBook, Persona, Profile, Session, StartConfig, StoryNote, Work } from '@/types/db';
@@ -49,12 +50,20 @@ export async function loadChatRoom(sessionId: string, userId: string, signal: Ab
     signal.throwIfAborted();
     const session = data as Session;
     const display = async () => {
-      const [work, page] = await Promise.all([
+      const [work, stageRes, page] = await Promise.all([
         supabase.from('works').select('*').eq('id', session.work_id).abortSignal(signal).single(),
+        supabase.from('work_stage_configs').select('config, stage_main_prompt').eq('work_id', session.work_id).abortSignal(signal),
         fetchMessagePage(session.id, undefined, signal),
       ]);
       if (work.error || !work.data) throw work.error ?? new Error('작품을 불러오지 못했습니다.');
-      if (!signal.aborted) callbacks.display(session, work.data as Work, page);
+      const rawStage = !stageRes.error ? (Array.isArray(stageRes.data) ? stageRes.data[0] : stageRes.data) : null;
+      const stageRow = rawStage && typeof rawStage === 'object' ? rawStage as { config?: unknown; stage_main_prompt?: string | null } : null;
+      const hydratedWork: Work = {
+        ...(work.data as Work),
+        stage_config: stageRow?.config ? normalizeStageConfig(stageRow.config) : null,
+        stage_main_prompt: stageRow?.stage_main_prompt ?? null,
+      };
+      if (!signal.aborted) callbacks.display(session, hydratedWork, page);
     };
     await Promise.all([
       display().catch(error => { if (!signal.aborted) callbacks.displayError(error); }),

@@ -57,6 +57,7 @@ import CommandMenu from '@/components/CommandMenu';
 import RerollDialog from '@/components/RerollDialog';
 import { showConfirmDialog } from '@/lib/dialog';
 import { automaticThemeEnabled, availableWorkThemes, dayNightCatalogNames, dayNightModeEnabled, finalThemeDirective, normalizeThemePeriods, observeThemeDirective, resolveThemeDirectiveChoice, stripThemeDirectives, themeCatalogPrompt } from '@/lib/themeDirectives';
+import { DEFAULT_STAGE_DIRECTION_RULES, resolveActiveStageMode, resolveWorkMainPrompt, stageAssetCatalogPrompt, stripStageDirectives } from '@/lib/stageDirectives';
 import { paletteFor, preferredThemeVariant, requestThemeRefresh } from '@/lib/theme';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import { SameWorkFriends } from '@/components/Friends';
@@ -931,9 +932,9 @@ export default function ChatPage() {
         : messagesAfterSummary(activeSourceMessages, previousTurn);
       if (candidates.length === 0 && archivesToMerge.length === 0) throw new Error('새로 요약할 대화가 없습니다.');
       const autoThemeEnabled=automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope);
-      const dialogue = candidates.map((message) => `[${message.is_hidden ? 'Hidden Start Settings' : message.role === 'user' ? 'User' : 'AI'}]\n${autoThemeEnabled?normalizeThemePeriods(message.content,liveTheme.names):stripThemeDirectives(message.content)}`).join('\n\n');
+      const dialogue = candidates.map((message) => `[${message.is_hidden ? 'Hidden Start Settings' : message.role === 'user' ? 'User' : 'AI'}]\n${stripStageDirectives(autoThemeEnabled?normalizeThemePeriods(message.content,liveTheme.names):stripThemeDirectives(message.content))}`).join('\n\n');
       const summaryInput = `${previous ? `=== Previous Summary Notes${archivesToMerge.length > 1 ? ' (merge the selected notes into one)' : ''} ===\n${previous}\n\n` : ''}${dialogue ? `=== Dialogue to Summarize ===\n${dialogue}` : '=== Request ===\nMerge the selected summary notes into one up-to-date summary without omissions or discontinuities.'}`;
-      const input=autoThemeEnabled?normalizeThemePeriods(summaryInput,liveTheme.names):stripThemeDirectives(summaryInput);
+      const input=stripStageDirectives(autoThemeEnabled?normalizeThemePeriods(summaryInput,liveTheme.names):stripThemeDirectives(summaryInput));
       const summaryCore = shareTarget ? await loadSemiSyncSummaryPrompt(summaryController.signal)
         : summaryPromptWithParameters(await loadGlobalSummaryPrompt(summaryController.signal), profile, sourceSession);
       if (summaryController.signal.aborted) throw new Error('요약 생성을 중단했습니다.');
@@ -1232,9 +1233,16 @@ export default function ChatPage() {
       session.prompt_cache_message_id ?? null, historyMsgs, session.prompt_cache_auto_latest ?? false);
     if (promptCache.unavailable) showToast('선택한 캐시 기준 답변이 이번 문맥에 없어 명시적 캐시 없이 전송합니다.');
     try {
+    const activeStageMode = resolveActiveStageMode(session, work);
+    const stageModeEnabled = activeStageMode === 'stage';
+    const effectiveMainPrompt = resolveWorkMainPrompt(work, activeStageMode);
     let assembled = applySemiContext(assemblePrompt({
-      autoThemeEnabled:automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope),dayNightThemeNames:liveTheme.names,themePrompt,themeCatalog:themeCatalogPrompt(liveTheme.themes,liveTheme.dayNight,liveTheme.scope),
-      systemPrompt, mainPrompt: work.main_prompt, workCombination, userNote: session.user_note,
+      autoThemeEnabled:automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope),
+      dayNightThemeNames:liveTheme.names,themePrompt,themeCatalog:themeCatalogPrompt(liveTheme.themes,liveTheme.dayNight,liveTheme.scope),
+      stageModeEnabled,
+      stagePrompt: stageModeEnabled ? DEFAULT_STAGE_DIRECTION_RULES : undefined,
+      stageCatalog: stageModeEnabled ? stageAssetCatalogPrompt(work.stage_config) : undefined,
+      systemPrompt, mainPrompt: effectiveMainPrompt, workCombination, userNote: session.user_note,
       summary: effectiveSummary, storyNotes: storyNotes.map((note) => note.content), persona: activePersona,
       plugins,
       keywordBookContents: getActiveKeywordContents(baseMessages.filter(message => message.id !== sourceUserMessage?.id), promptText),
