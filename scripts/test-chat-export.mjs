@@ -9,8 +9,11 @@ const compile = source => ts.transpileModule(source, {
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const themeUri = uri(compile(read('src/lib/theme.ts')));
 const directivesUri = uri(compile(read('src/lib/themeDirectives.ts')).replace("'./theme'", JSON.stringify(themeUri)));
+const stageTagsUri = uri(compile(read('src/lib/stageTags.ts')));
 const { formatConversationText, conversationFilename, downloadConversationText } = await import(uri(
-  compile(read('src/lib/chatExport.ts')).replace("'./themeDirectives'", JSON.stringify(directivesUri)),
+  compile(read('src/lib/chatExport.ts'))
+    .replace("'./themeDirectives'", JSON.stringify(directivesUri))
+    .replace("'./stageTags'", JSON.stringify(stageTagsUri)),
 ));
 
 // Execute the actual paginated reader and page handler without a production account.

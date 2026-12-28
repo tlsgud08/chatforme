@@ -2,6 +2,7 @@ import { registerAccountTask } from '../accountTasks';
 import { supabase } from '../supabase';
 import { stripThemeDirectives } from '../themeDirectives';
 import { stripSyncDateTags } from '../syncDate';
+import { stripStageDirectives } from '../stageDirectives';
 import { emptyState, applyPatch } from './core';
 import { structured, needsKnowledgeUpdate } from './model';
 import { readableSetup, pcSetup, pcProfileFacts, pcStatusFacts, encounteredActors } from './evidence';
@@ -81,7 +82,7 @@ const extractionSchema = object({
   groups: array(object({ refs: array(textSchema), text: textSchema, reasons: array(object({ actor: textSchema, reason: textSchema, quote: textSchema })) })),
 });
 export const cleanNarrative = (s: string) =>
-  stripSyncDateTags(stripThemeDirectives(s));
+  stripStageDirectives(stripSyncDateTags(stripThemeDirectives(s)));
 const bounded = (s: unknown, max: number): s is string =>
   typeof s === "string" && s.trim().length > 0 && s.length <= max;
 const strings = (s: unknown, max = 100): s is string[] =>

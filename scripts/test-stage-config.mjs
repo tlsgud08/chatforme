@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { writeFileSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const bundle = await build({
+  stdin: {
+    loader: 'ts',
+    resolveDir: process.cwd(),
+    contents: `
+      export * from './src/lib/stageConfig';
+      export * from './src/lib/promptParts';
+    `,
+  },
+  bundle: true,
+  format: 'esm',
+  write: false,
+});
+
+const tempFile = join(tmpdir(), `inuchat-stage-config-${Date.now()}.mjs`);
+writeFileSync(tempFile, bundle.outputFiles[0].text, 'utf8');
+
+try {
+  const mod = await import(pathToFileURL(tempFile).href);
+
+  // 1. Default & normalization
+  const def = mod.createDefaultStageConfig();
+  assert.equal(def.enabled, false);
+  assert.equal(def.default_mode, 'standard');
+  assert.equal(def.default_cut_mode, 'paragraph');
+  assert.equal(def.breathing_enabled, true);
+  assert.equal(def.ui.dialogue_shape, 'nikke');
+  assert.equal(def.ui.use_theme_colors, true, 'defaults to standard chat theme colors');
+  assert.equal(mod.normalizeDialogueShape('oriental'), 'oriental');
+  assert.equal(mod.normalizeDialogueShape('victorian'), 'victorian');
+  assert.equal(mod.hasCustomStageConfig(def), false);
+
+  const normalized = mod.normalizeStageConfig({
+    enabled: true,
+    default_mode: 'stage',
+    default_cut_mode: 'sentence',
+    breathing_enabled: false,
+    ui: {
+      dialogue_shape: 'tactical',
+      status_style: 'noir',
+      accent_color: '#FF00AA',
+      panel_bg_color: 'invalid',
+      text_color: '#ffffff',
+      use_theme_colors: true,
+    },
+    characters: [
+      {
+        id: 'c1',
+        name: '루시',
+        full_name: '루시 하퍼트',
+        color: '#f472b6',
+        default_image_url: 'https://example.com/lucy_base.png',
+        scale: 300,
+        offset_y: -99,
+        flip: true,
+        emotions: [
+          { id: 'e1', name: '웃음', image_url: 'https://example.com/lucy_smile.png' },
+        ],
+      },
+      {
+        id: 'c2',
+        name: '세라',
+        aliases: ['세라 린', '코드명 S', '은빛 여우'],
+        color: '#38bdf8',
+        default_image_url: 'https://example.com/sera_base.png',
+        scale: 100,
+        offset_y: 0,
+        emotions: [],
+      },
+    ],
+    locations: [
+      {
+        id: 'l1',
+        name: '연구 기지',
+        description: '본부',
+        day_image_url: 'https://example.com/base_day.jpg',
+        night_image_url: '',
+      },
+    ],
+    cutscenes: [
+      {
+        id: 'cg1',
+        name: '고별',
+        category: 'death',
+        description: '엔딩',
+        image_url: 'https://example.com/cg.jpg',
+      },
+    ],
+  });
+
+  assert.equal(mod.hasCustomStageConfig(normalized), true);
+  assert.equal(normalized.characters[0].scale, 150, 'scale clamped to max 150');
+  assert.equal(normalized.characters[0].offset_y, -30, 'offset_y clamped to min -30');
+  assert.equal(normalized.characters[0].flip, true, 'flip preserved');
+  assert.deepEqual(normalized.characters[0].aliases, ['루시 하퍼트'], 'legacy full_name migrated to aliases');
+  assert.deepEqual(normalized.characters[1].aliases, ['세라 린', '코드명 S', '은빛 여우']);
+  assert.equal(normalized.ui.accent_color, '#ff00aa');
+  assert.equal(normalized.ui.panel_bg_color, mod.DEFAULT_STAGE_UI.panel_bg_color, 'invalid hex falls back');
+  assert.equal(normalized.ui.status_style, 'noir');
+
+  // 2. Speaker matching (short name, migrated full name, multiple aliases, compact spacing)
+  const chars = normalized.characters;
+  assert.equal(mod.findStageCharacterBySpeaker(chars, '루시')?.id, 'c1');
+  assert.equal(mod.findStageCharacterBySpeaker(chars, '루시 하퍼트')?.id, 'c1');
+  assert.equal(mod.findStageCharacterBySpeaker(chars, '루시하퍼트')?.id, 'c1');
+  assert.equal(mod.findStageCharacterBySpeaker(chars, '코드명 S')?.id, 'c2');
+  assert.equal(mod.findStageCharacterBySpeaker(chars, '은빛여우')?.id, 'c2');
+  assert.equal(mod.findStageCharacterBySpeaker(chars, '없는인물'), null);
+
+  // 3. Emotion lookup & automatic fallback to default_image_url
+  assert.equal(mod.resolveCharacterImageUrl(chars[0], '웃음'), 'https://example.com/lucy_smile.png');
+  assert.equal(mod.resolveCharacterImageUrl(chars[0], '분노'), 'https://example.com/lucy_base.png', 'unlisted emotion falls back to default image');
+  assert.equal(mod.resolveCharacterImageUrl(chars[0], '기본'), 'https://example.com/lucy_base.png');
+
+  // 4. Location day/night and orientation fallback
+  assert.equal(mod.resolveLocationImageUrl(normalized.locations[0], 'day'), 'https://example.com/base_day.jpg');
+  assert.equal(mod.resolveLocationImageUrl(normalized.locations[0], 'night'), 'https://example.com/base_day.jpg', 'missing night falls back to day');
+  assert.deepEqual(
+    mod.resolveLocationBackground(normalized.locations[0], 'day', 'landscape'),
+    { imageUrl: 'https://example.com/base_day.jpg', matchedOrientation: true },
+  );
+  assert.deepEqual(
+    mod.resolveLocationBackground(normalized.locations[0], 'day', 'portrait'),
+    { imageUrl: 'https://example.com/base_day.jpg', matchedOrientation: false },
+    'missing portrait triggers blurred margin fallback with landscape image',
+  );
+  const dualLoc = {
+    ...normalized.locations[0],
+    day_portrait_url: 'https://example.com/base_day_tall.jpg',
+    night_portrait_url: 'https://example.com/base_night_tall.jpg',
+  };
+  assert.deepEqual(
+    mod.resolveLocationBackground(dualLoc, 'night', 'portrait'),
+    { imageUrl: 'https://example.com/base_night_tall.jpg', matchedOrientation: true },
+  );
+
+  // 5. External & built-in Stage URL validation + fallback silhouette + auto-flip + single-period + persona image
+  assert.equal(mod.isValidExternalImageUrl('https://igx.kr/u/crc/j/c'), true);
+  assert.equal(mod.isValidExternalImageUrl('http://example.com/a.png'), true);
+  assert.equal(mod.isValidExternalImageUrl('javascript:alert(1)'), false);
+  assert.equal(mod.isValidExternalImageUrl('not-a-url'), false);
+  assert.equal(mod.isValidStageImageUrl('/stage/fallback-char-1.png'), true);
+  assert.equal(mod.isValidStageImageUrl('javascript:alert(1)'), false);
+  assert.ok(
+    [mod.STAGE_FALLBACK_ASSETS.char1, mod.STAGE_FALLBACK_ASSETS.char2].includes(mod.fallbackCharacterImageForName('미등록인물')),
+    'fallback silhouette returns one of built-in cowboy-shot assets',
+  );
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: false, facing: 'right' }, 'right'), false);
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: true, facing: 'right' }, 'right'), true);
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: true, facing: 'right' }, 'left'), false);
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: true, facing: 'left' }, 'left'), true);
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: true, facing: 'left' }, 'right'), false);
+  assert.equal(mod.shouldAutoFlipForPosition({ auto_flip: true, facing: 'left' }, 'center'), false);
+
+  const singlePeriodLoc = {
+    ...normalized.locations[0],
+    single_period: true,
+    night_image_url: 'https://example.com/ignored_night.jpg',
+  };
+  assert.deepEqual(
+    mod.resolveLocationBackground(singlePeriodLoc, 'night', 'landscape'),
+    { imageUrl: 'https://example.com/base_day.jpg', matchedOrientation: true },
+    'single_period ignores night variant and always uses unified background',
+  );
+  assert.equal(mod.getSingleDefaultLocation([singlePeriodLoc])?.id, 'l1');
+  assert.equal(mod.getSingleDefaultLocation([singlePeriodLoc, { ...singlePeriodLoc, id: 'l2' }]), null);
+
+  const personaImg = mod.normalizePersonaStageImage({
+    enabled: true,
+    image_url: 'https://example.com/pc.png',
+    color: 'theme',
+    scale: 180,
+    offset_y: -45,
+    auto_flip: true,
+    facing: 'left',
+    bottom_fade: true,
+  });
+  assert.deepEqual(personaImg, {
+    enabled: true,
+    image_url: 'https://example.com/pc.png',
+    color: 'theme',
+    scale: 150,
+    offset_y: -30,
+    auto_flip: true,
+    facing: 'left',
+    bottom_fade: true,
+  });
+  assert.equal(mod.resolveStageColorCss('theme'), 'var(--stage-accent, rgb(var(--color-brand)))');
+  assert.equal(mod.resolveStageColorCss('#f472b6'), '#f472b6');
+
+  const scaledChar = mod.normalizeStageConfig({
+    affinity_enabled: true,
+    affinity_icon: 'star',
+    characters: [
+      {
+        id: 'sc1',
+        name: '테스트',
+        scale: 100,
+        bottom_fade: true,
+        emotions: [
+          { id: 'e1', name: '놀람', image_url: 'https://example.com/s.png', scale: 118, description: '갑자기 놀랐을 때' },
+          { id: 'e2', name: '교복', image_url: 'https://example.com/u.png', description: '   ' },
+        ],
+      },
+    ],
+  });
+  assert.equal(def.affinity_enabled, false, 'affinity badge disabled by default');
+  assert.equal(def.affinity_icon, 'heart', 'default affinity icon is heart');
+  assert.equal(scaledChar.affinity_enabled, true);
+  assert.equal(scaledChar.affinity_icon, 'star');
+  assert.equal(mod.normalizeAffinityIcon('invalid'), 'heart');
+  const firstScaled = scaledChar.characters[0];
+  assert.equal(firstScaled.color, 'theme', 'default character color falls back to theme');
+  assert.equal(firstScaled.bottom_fade, true);
+  assert.equal(firstScaled.emotions[0].description, '갑자기 놀랐을 때');
+  assert.equal(firstScaled.emotions[1].description, undefined, 'blank slot description omitted');
+  assert.equal(mod.resolveCharacterScale(firstScaled, '놀람'), 118);
+  assert.equal(mod.resolveCharacterScale(firstScaled, '기본'), 100);
+
+  // 6. Prompt part mode scoping
+  const parts = [
+    { id: '1', name: '세계관', type: 'world', body: '공통 세계관' },
+    { id: '2', name: '일반 출력', type: 'system', scope: 'standard', body: '일반 모드 규칙' },
+    { id: '3', name: '스테이지 출력', type: 'system', scope: 'stage', body: '스테이지 태그 규칙' },
+  ];
+  assert.equal(mod.hasScopedParts(parts), true);
+  assert.equal(mod.joinParts(parts), '공통 세계관\n\n일반 모드 규칙');
+  assert.equal(mod.joinPartsForMode(parts, 'standard'), '공통 세계관\n\n일반 모드 규칙');
+  assert.equal(mod.joinPartsForMode(parts, 'stage'), '공통 세계관\n\n스테이지 태그 규칙');
+  assert.equal(mod.hasScopedParts([{ id: '1', name: 'A', type: 'system', body: 'only common' }]), false);
+
+  console.log('Stage config & prompt scoping tests passed.');
+} finally {
+  unlinkSync(tempFile);
+}

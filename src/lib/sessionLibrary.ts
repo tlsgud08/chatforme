@@ -3,7 +3,12 @@ export type LibrarySession = {
   title: string;
   work_id: string;
   is_archived: boolean; // Existing archive flags now represent bookmarks.
-  works: { title: string; thumbnail_url: string | null } | null;
+  stage_mode?: 'standard' | 'stage' | null;
+  works: {
+    title: string;
+    thumbnail_url: string | null;
+    stage_config?: { enabled?: boolean; default_mode?: 'standard' | 'stage' } | null;
+  } | null;
   personas: { name: string } | null;
   session_branch_members: { group_id: string; is_main: boolean; position: number } | null;
 };

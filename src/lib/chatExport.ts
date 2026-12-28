@@ -1,4 +1,5 @@
 import type { Message } from '@/types/db';
+import { stripStageDirectives } from './stageTags';
 import { stripThemeDirectives } from './themeDirectives';
 
 /** Receives the complete history in logical turn order, including the opening scene. */
@@ -8,8 +9,10 @@ export function formatConversationText(messages: readonly Message[]): string {
   for (const message of messages) {
     if (message.is_hidden || message.is_active_variant === false) continue;
     if (message.role !== 'user' && message.role !== 'assistant') continue;
-    let content = stripThemeDirectives(message.content);
-    if (message.generation_status !== 'complete') content = content.replace(/\{\{theme::[^{}]*$/, '');
+    let content = stripStageDirectives(stripThemeDirectives(message.content));
+    if (message.generation_status !== 'complete') {
+      content = content.replace(/\{\{(?:theme|bg|char|comm|cg|fx|aff|emote)::[^{}]*$/i, '');
+    }
     content = content.replace(/^[\r\n]+|[\r\n]+$/g, '');
     if (message.role === 'user') {
       turn += 1;

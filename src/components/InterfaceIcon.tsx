@@ -1,6 +1,6 @@
 import {
   HardDriveDownload, Folder, Bookmark, NotebookPen, NotebookText, Puzzle, Cpu, Database, Eye, Download, History, GitMerge, Sparkles, CircleAlert,
-  ArrowLeft, ArrowUp, ArrowUpRight, BookOpen, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
+  ArrowLeft, ArrowUp, ArrowUpRight, BookOpen, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clapperboard,
   CircleDollarSign, Crown, TriangleAlert, FileText, GitBranch, Heart, KeyRound, Maximize2, Menu, MessageCircle, MessagesSquare, MoreHorizontal,
   Palette, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RotateCcw, Save, Search, Settings,
   Shield, SlidersHorizontal, Square, Star, Sun, Moon, SunMoon, Trash2, UserRound, Users, X,
@@ -13,7 +13,7 @@ const icons = {
   check: Check, down: ChevronDown, prev: ChevronLeft, next: ChevronRight, up: ChevronUp, cost: CircleDollarSign, summary: FileText,
   branch: GitBranch, heart: Heart, key: KeyRound, maximize: Maximize2, menu: Menu, chat: MessageCircle, sessions: MessagesSquare,
   more: MoreHorizontal, palette: Palette, collapse: PanelLeftClose, expand: PanelLeftOpen,
-  edit: Pencil, plus: Plus, reroll: RotateCcw, save: Save, search: Search, settings: Settings,
+  edit: Pencil, plus: Plus, reroll: RotateCcw, save: Save, search: Search, settings: Settings, stage: Clapperboard,
   host: Crown, warning: TriangleAlert, sun: Sun, moon: Moon, admin: Shield, output: SlidersHorizontal, stop: Square, star: Star, theme: SunMoon,
   delete: Trash2, my: UserRound, users: Users, close: X,
 };

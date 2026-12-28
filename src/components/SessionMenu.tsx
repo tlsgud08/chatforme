@@ -61,6 +61,18 @@ interface Props {
   onShowImagesToggle: (v: boolean) => void;
   showOffMode: boolean;
   onShowOffModeToggle: (v: boolean) => void;
+  stageModeEnabled?: boolean;
+  onStageModeToggle?: (v: boolean) => void;
+  stageCutMode?: import('@/lib/stageConfig').StageCutMode;
+  onStageCutModeChange?: (mode: import('@/lib/stageConfig').StageCutMode) => void;
+  stageBreathingEnabled?: boolean;
+  onStageBreathingToggle?: (v: boolean) => void;
+  stageDisableMutedEmphasis?: boolean;
+  onStageDisableMutedEmphasisToggle?: (v: boolean) => void;
+  stageEmotesEnabled?: boolean;
+  onStageEmotesToggle?: (v: boolean) => void;
+  stageTypewriterEnabled?: boolean;
+  onStageTypewriterToggle?: (v: boolean) => void;
   mobileChatMediaWide?: boolean;
   mobileChatMediaWideBusy?: boolean;
   onMobileChatMediaWideToggle?: (v: boolean) => void;
@@ -96,6 +108,12 @@ export default function SessionMenu({
   showCacheTokens, onShowCacheTokensToggle, exchange,
   showImages, onShowImagesToggle,
   showOffMode, onShowOffModeToggle,
+  stageModeEnabled = false, onStageModeToggle,
+  stageCutMode = 'paragraph', onStageCutModeChange,
+  stageBreathingEnabled = true, onStageBreathingToggle,
+  stageDisableMutedEmphasis = false, onStageDisableMutedEmphasisToggle,
+  stageEmotesEnabled = true, onStageEmotesToggle,
+  stageTypewriterEnabled = false, onStageTypewriterToggle,
   mobileChatMediaWide = false, mobileChatMediaWideBusy = false, onMobileChatMediaWideToggle,
   sessionModel, onModelChange, sessionReasoning, onReasoningChange,
   errorLog, onClearErrors, onExportConversation, exportingConversation,
@@ -470,6 +488,58 @@ export default function SessionMenu({
       </div>
 
       <div className="inu-content" id="session-panel-display" role="tabpanel" aria-labelledby="session-tab-display" hidden={activeTab !== 'display'}>
+        {onStageModeToggle && (
+          <section className="inu-section">
+            <h3><InterfaceIcon name="stage" />스테이지 모드</h3>
+            <label className="inu-switch-row inu-tall">
+              <span>스테이지 모드 사용<small>비주얼 노벨 무대로 감상 · 일반 모드와 언제든 전환 가능</small></span>
+              <Toggle aria-label="스테이지 모드 사용" checked={stageModeEnabled} onChange={onStageModeToggle} />
+            </label>
+            {onStageCutModeChange && (
+              <div className="inu-row">
+                <span className="inu-field-label">대사 끊기 방식</span>
+                <div className="inu-two-buttons">
+                  <button
+                    type="button"
+                    aria-pressed={stageCutMode === 'paragraph'}
+                    className={`inu-button ${stageCutMode === 'paragraph' ? 'inu-primary' : ''}`}
+                    onClick={() => onStageCutModeChange('paragraph')}
+                  >문단 단위</button>
+                  <button
+                    type="button"
+                    aria-pressed={stageCutMode === 'sentence'}
+                    className={`inu-button ${stageCutMode === 'sentence' ? 'inu-primary' : ''}`}
+                    onClick={() => onStageCutModeChange('sentence')}
+                  >문장 단위</button>
+                </div>
+              </div>
+            )}
+            {onStageBreathingToggle && (
+              <label className="inu-switch-row inu-tall">
+                <span>스탠딩 미세 호흡 효과<small>캐릭터 스탠딩이 아주 미세하게 숨 쉬듯 움직입니다</small></span>
+                <Toggle aria-label="스탠딩 미세 호흡 효과" checked={stageBreathingEnabled} onChange={onStageBreathingToggle} />
+              </label>
+            )}
+            {onStageDisableMutedEmphasisToggle && (
+              <label className="inu-switch-row inu-tall">
+                <span>*흐리게* 문법 비활성화<small>스테이지에서 *지문*을 흐리게 처리하지 않고 일반 글씨로 표시합니다</small></span>
+                <Toggle aria-label="*흐리게* 문법 비활성화" checked={stageDisableMutedEmphasis} onChange={onStageDisableMutedEmphasisToggle} />
+              </label>
+            )}
+            {onStageEmotesToggle && (
+              <label className="inu-switch-row inu-tall">
+                <span>감정 아이콘(이모트) 표시<small>인물 머리 옆 ! ? ♥ 💧 💢 … 팝업 표시 여부 (화면 표시만 제어)</small></span>
+                <Toggle aria-label="감정 아이콘 표시" checked={stageEmotesEnabled} onChange={onStageEmotesToggle} />
+              </label>
+            )}
+            {onStageTypewriterToggle && (
+              <label className="inu-switch-row inu-tall">
+                <span>타자기 텍스트 효과<small>대사와 지문이 한 글자씩 출력됩니다 (탭하면 즉시 전체 표시)</small></span>
+                <Toggle aria-label="타자기 텍스트 효과" checked={stageTypewriterEnabled} onChange={onStageTypewriterToggle} />
+              </label>
+            )}
+          </section>
+        )}
         <section className="inu-section"><h3><InterfaceIcon name="visibility" />채팅 표시</h3>
           <label className="inu-switch-row inu-tall"><span>응답별 크레딧 사용량<small>실제 비용과 전체 출력 토큰</small></span><Toggle aria-label="응답별 크레딧 사용량 보기" checked={showCost} onChange={onShowCostToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>소비 비용 원화로 표시<small>모든 채팅방에 적용 · 환율 {exchange.rate.toLocaleString('ko-KR')}원</small></span><Toggle aria-label="소비 비용 원화로 표시" checked={showCostKrw} onChange={onShowCostKrwToggle} /></label>
@@ -478,7 +548,7 @@ export default function SessionMenu({
           <label className="inu-switch-row inu-tall"><span>모바일 넓은 글 · 꽉 찬 이미지<small>모바일에서 글 폭을 넓히고 이미지를 화면 끝까지 표시 · 모든 채팅방 적용</small></span><Toggle aria-label="모바일 넓은 글 · 꽉 찬 이미지" checked={mobileChatMediaWide} disabled={mobileChatMediaWideBusy} onChange={v => onMobileChatMediaWideToggle?.(v)} /></label>
           <label className="inu-switch-row inu-tall"><span>이미지 보기<small>끄면 이미지를 흐린 링크로 표시</small></span><Toggle aria-label="마크다운 이미지 보기" checked={showImages} onChange={onShowImagesToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>자랑모드<small>유저 말풍선의 내용을 스포일러로 가립니다. 누르면 볼 수 있어요</small></span><Toggle aria-label="자랑모드" checked={showOffMode} onChange={onShowOffModeToggle} /></label>
-          <label className="inu-switch-row inu-tall"><span>디버그 모드<small>숨겨진 메시지를 채팅창에 표시</small></span><Toggle aria-label="디버그 모드" checked={debugMode} onChange={onDebugToggle} /></label>
+          <label className="inu-switch-row inu-tall"><span>디버그 모드<small>숨겨진 메시지 및 스테이지 디버그 메뉴 표시</small></span><Toggle aria-label="디버그 모드" tone="amber" checked={debugMode} onChange={onDebugToggle} /></label>
         </section>
         <section className="inu-section"><h3><InterfaceIcon name="download" />대화 내보내기</h3><button type="button" className="inu-button inu-full" onClick={() => void onExportConversation()} disabled={sending || exportingConversation} aria-busy={exportingConversation}><InterfaceIcon name="download" />{exportingConversation ? '대화 추출 중…' : '대화 전체 추출'}</button><p className="inu-help">전체 대화를 TXT로 다운로드 · 테마 태그 제외</p>
           {canShareScene && <button type="button" className="inu-button inu-full" onClick={() => setSceneShareOpen(true)}>장면 공유</button>}

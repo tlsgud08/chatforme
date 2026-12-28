@@ -2,6 +2,7 @@ import {useV2} from "@/components/InterfaceV2";
 
 import { usePromptColors } from '@/lib/promptColors';
 import PromptPartsEditor from '@/components/PromptPartsEditor';
+import CachedImage from '@/components/CachedImage';
 import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import ModernPageHeading from '@/components/ModernPageHeading';
@@ -18,9 +19,11 @@ import { registerNavigationGuard } from '@/lib/navigationGuard';
 import WorkThemeSettings from '@/components/WorkThemeSettings';
 import CommandMenu from '@/components/CommandMenu';
 import PluginMenu from '@/components/PluginMenu';
-import { saveWorkEditor, type WorkEditorState } from '@/lib/workSave';
+import StageModeEditor from '@/components/StageModeEditor';
+import { normalizeStageConfig } from '@/lib/stageConfig';
+import { saveWorkEditor, serializedStageConfig, type WorkEditorState } from '@/lib/workSave';
 
-type Tab = 'basic' | 'prompt' | 'start' | 'keywords' | 'extensions';
+type Tab = 'basic' | 'prompt' | 'stage' | 'start' | 'keywords' | 'extensions';
 type EditorProfile = { user_id: string; display_name: string; avatar_url: string | null; created_at: string };
 type UserCandidate = { id: string; display_name: string; avatar_url: string | null };
 const MAX_THUMB_BYTES = 5 * 1024 * 1024;
@@ -112,19 +115,31 @@ export default function WorkEditorPage() {
       supabase.from('keyword_books').select('*').eq('work_id', workId).order('sort_order'),
       supabase.from('start_configs').select('*').eq('work_id', workId).order('sort_order'),
       supabase.from('work_editors').select('work_id').eq('work_id', workId).eq('user_id', user.id).maybeSingle(),
-    ]).then(async ([workResult, keywordResult, configResult, editorResult]) => {
+      supabase.from('work_stage_configs').select('config, stage_main_prompt').eq('work_id', workId).maybeSingle(),
+    ]).then(async ([workResult, keywordResult, configResult, editorResult, stageResult]) => {
       if (cancelled) return;
       if (workResult.error || keywordResult.error || configResult.error || !workResult.data) {
         setLoadError('작품을 수정할 권한이 없거나 데이터를 불러오지 못했습니다.');
         return;
       }
       const { work_prompt_parts, ...row } = workResult.data;
-      const serverWork: Work = { ...row, prompt_parts: work_prompt_parts?.document ?? null };
+      const stageRow = !stageResult.error && stageResult.data ? stageResult.data as { config?: unknown; stage_main_prompt?: string | null } : null;
+      const serverWork: Work = {
+        ...row,
+        prompt_parts: work_prompt_parts?.document ?? null,
+        stage_config: stageRow?.config ? normalizeStageConfig(stageRow.config) : null,
+        stage_main_prompt: stageRow?.stage_main_prompt ?? null,
+      };
       const visibilityAllowed = isAdmin || serverWork.creator_id === user.id || !!editorResult.data;
       setCanChangeVisibility(visibilityAllowed);
       const serverKeywords = (keywordResult.data as KeywordBook[]) ?? [];
       const configs = (configResult.data as StartConfig[]) ?? [];
-      serverBaselineRef.current = { work: serverWork, starts: configs.map(value => ({ ...value })), keywords: serverKeywords };
+      serverBaselineRef.current = {
+        work: serverWork,
+        starts: configs.map(value => ({ ...value })),
+        keywords: serverKeywords,
+        rawStageConfig: stageRow ? (stageRow.config ?? null) : null,
+      };
       if (configs.length > 0 && !configs.some((c) => c.is_default)) {
         configs[0] = { ...configs[0], is_default: true };
       }
@@ -145,7 +160,14 @@ export default function WorkEditorPage() {
           );
           if (cancelled) return;
           if (restore) {
-            setWork({ ...draft.work, detailed_description: draft.work.detailed_description ?? serverWork.detailed_description, prompt_parts: draft.work.prompt_parts ?? serverWork.prompt_parts, visibility: visibilityAllowed ? draft.work.visibility : serverWork.visibility });
+            setWork({
+              ...draft.work,
+              detailed_description: draft.work.detailed_description ?? serverWork.detailed_description,
+              prompt_parts: draft.work.prompt_parts ?? serverWork.prompt_parts,
+              stage_config: draft.work.stage_config !== undefined ? draft.work.stage_config : serverWork.stage_config,
+              stage_main_prompt: draft.work.stage_main_prompt !== undefined ? draft.work.stage_main_prompt : serverWork.stage_main_prompt,
+              visibility: visibilityAllowed ? draft.work.visibility : serverWork.visibility,
+            });
             setStartConfigs(draft.startConfigs);
             setKeywordBooks(draft.keywordBooks);
             setKwInputs(draft.kwInputs ?? {});
@@ -304,7 +326,8 @@ export default function WorkEditorPage() {
     try {
       await saveWorkEditor(previous, submitted);
       if (editorRouteRef.current !== submitted.work.id) return;
-      serverBaselineRef.current = submitted;
+      const savedRawStageConfig = serializedStageConfig(submitted.work) ?? (submitted.work.stage_main_prompt ? {} : null);
+      serverBaselineRef.current = { ...submitted, rawStageConfig: savedRawStageConfig };
       baselineRef.current = submittedSnapshot;
       const current = latestEditRef.current;
       const changed = !current.work || snapshot(current.work, current.startConfigs, current.keywordBooks) !== submittedSnapshot || Object.values(current.kwInputs).some(Boolean);
@@ -458,6 +481,7 @@ export default function WorkEditorPage() {
         {([
           ['basic', '기본정보'],
           ['prompt', '메인 프롬프트'],
+          ['stage', '스테이지 모드'],
           ['start', '시작 설정'],
           ['keywords', '키워드북'],
           ['extensions', '플러그인'],
@@ -468,7 +492,7 @@ export default function WorkEditorPage() {
             onClick={() => setTab(k)}
             className={`flex-1 whitespace-nowrap px-2 py-2.5 text-xs ${tab === k ? 'border-b-2 border-brand text-white' : 'text-slate-400'}`}
           >
-            <InterfaceIcon name={({ basic: 'settings', prompt: 'summary', start: 'chat', keywords: 'works', extensions: 'plugin' } as Record<Tab, InterfaceIconName>)[k]} />{label}
+            <InterfaceIcon name={({ basic: 'settings', prompt: 'summary', stage: 'stage', start: 'chat', keywords: 'works', extensions: 'plugin' } as Record<Tab, InterfaceIconName>)[k]} />{label}
           </button>
         ))}
       </div>
@@ -560,7 +584,7 @@ export default function WorkEditorPage() {
                         <p className="p-3 text-xs text-slate-500">추가할 수 있는 유저가 없습니다.</p> : candidates.map((candidate) => (
                           <button key={candidate.id} type="button" onClick={() => void grantEditor(candidate)} className="flex w-full items-center gap-3 border-b border-surface2 p-3 text-left last:border-0 hover:bg-surface2">
                             <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-surface2 text-xs text-slate-300">
-                              {candidate.avatar_url ? <img src={candidate.avatar_url} alt="" className="h-full w-full object-cover" /> : (candidate.display_name || '?').slice(0, 1)}
+                              {candidate.avatar_url ? <CachedImage src={candidate.avatar_url} alt="" className="h-full w-full object-cover" /> : (candidate.display_name || '?').slice(0, 1)}
                             </span>
                             <span className="text-sm text-white">{candidate.display_name || '이름 없는 유저'}</span>
                             <span className="ml-auto text-xs text-brand">추가</span>
@@ -574,7 +598,7 @@ export default function WorkEditorPage() {
                   {editors.length === 0 ? <div className="rounded-lg border border-dashed border-surface2 p-6 text-center text-sm text-slate-500">아직 공동 편집자가 없습니다.</div> :
                     <ul className="divide-y divide-surface2 rounded-lg bg-surface px-3">
                       {editors.map((editor) => <li key={editor.user_id} className="flex items-center gap-3 py-3">
-                        <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-surface2 text-xs text-slate-300">{editor.avatar_url ? <img src={editor.avatar_url} alt="" className="h-full w-full object-cover" /> : (editor.display_name || '?').slice(0, 1)}</span>
+                        <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-surface2 text-xs text-slate-300">{editor.avatar_url ? <CachedImage src={editor.avatar_url} alt="" className="h-full w-full object-cover" /> : (editor.display_name || '?').slice(0, 1)}</span>
                         <span className="min-w-0 flex-1 truncate text-sm text-white">{editor.display_name || '이름 없는 유저'}</span>
                         <button type="button" onClick={() => void revokeEditor(editor)} className="text-xs text-red-400">권한 회수</button>
                       </li>)}
@@ -597,6 +621,14 @@ export default function WorkEditorPage() {
             onSave={() => void save()}
             saving={saving}
             dirty={dirty}
+          />
+        )}
+
+        {/* 스테이지 모드 탭 */}
+        {tab === 'stage' && (
+          <StageModeEditor
+            config={work.stage_config}
+            onChange={stage_config => patch({ stage_config })}
           />
         )}
 

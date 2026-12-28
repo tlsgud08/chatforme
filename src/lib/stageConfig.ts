@@ -1,0 +1,511 @@
+import { normalizeCodeBlockStyle, type CodeBlockStyle } from './codeBlockStyles';
+
+export type StageDisplayMode = 'standard' | 'stage';
+export type StageCutMode = 'paragraph' | 'sentence';
+export type StageDialogueShape = 'nikke' | 'glass' | 'tactical' | 'novel' | 'oriental' | 'victorian';
+export type StageCutsceneCategory = 'event' | 'intimate' | 'death' | 'other';
+
+export const STAGE_DIALOGUE_SHAPES = [
+  { value: 'nikke', label: '시네마 그라데이션', desc: '하단 다크 그라데이션 + 화자 세로 컬러 바' },
+  { value: 'tactical', label: '택티컬 HUD', desc: '각진 프레임 + 전술 단말기 포인트 라인' },
+  { value: 'glass', label: '글래스 패널', desc: '반투명 블러 카드 + 깔끔한 모서리' },
+  { value: 'novel', label: '클래식 노벨', desc: '은은한 테두리 + 독서 집중형 대사창' },
+  { value: 'oriental', label: '동양 화첩', desc: '먹빛 여백 + 전통 이중 선과 낙관 포인트' },
+  { value: 'victorian', label: '빅토리아 클래식', desc: '고풍스러운 이중 금장 테두리와 모서리 장식' },
+] as const;
+
+export const STAGE_CUTSCENE_CATEGORIES: { value: StageCutsceneCategory; label: string }[] = [
+  { value: 'event', label: '이벤트 / 일반' },
+  { value: 'intimate', label: 'H씬 / 친밀' },
+  { value: 'death', label: '사망 / 배드엔딩' },
+  { value: 'other', label: '기타 특수' },
+];
+
+export const STAGE_THEME_COLOR = 'theme' as const;
+
+export const STAGE_NAME_COLOR_PRESETS = [
+  '#f472b6', '#a78bfa', '#34d399', '#fbbf24',
+] as const;
+
+export const STAGE_SPEAKER_PALETTE = [
+  '#38bdf8', '#f472b6', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#60a5fa', '#f97316',
+] as const;
+
+export const STAGE_FALLBACK_ASSETS = {
+  bgLandscape: '/stage/fallback-bg-landscape.jpg',
+  bgPortrait: '/stage/fallback-bg-portrait.jpg',
+  char1: '/stage/fallback-char-1.png',
+  char2: '/stage/fallback-char-2.png',
+} as const;
+
+export type StageAffinityIcon = 'heart' | 'star' | 'sparkle' | 'diamond';
+
+export const STAGE_AFFINITY_ICONS = [
+  { value: 'heart', label: '하트', symbol: '♥' },
+  { value: 'star', label: '별', symbol: '★' },
+  { value: 'sparkle', label: '반짝임', symbol: '✦' },
+  { value: 'diamond', label: '다이아', symbol: '♦' },
+] as const;
+
+export interface StageEmotionSlot {
+  id: string;
+  name: string;
+  image_url: string;
+  /** Optional usage note/description passed to AI (omitted when blank). */
+  description?: string;
+  /** Optional per-emotion scale override (50~150); falls back to character.scale when omitted. */
+  scale?: number;
+}
+
+export type StageCharacterFacing = 'right' | 'left';
+
+export interface StageCharacter {
+  id: string;
+  name: string;
+  /** @deprecated Legacy single full name, migrated into aliases automatically. */
+  full_name: string;
+  /** Additional recognized names (full name, nickname, alias, title, etc.). */
+  aliases: string[];
+  /** Speaker nameplate color: 'theme' (active theme accent) or '#rrggbb'. */
+  color: string;
+  default_image_url: string;
+  /** Standing size percentage (50~150, default 100) for natural height comparison. */
+  scale: number;
+  /** Vertical offset percentage (-30~30, default 0) for framing alignment. */
+  offset_y: number;
+  /** Automatically flip horizontally based on left/right slot placement (default false). */
+  auto_flip?: boolean;
+  /** Default facing direction of the source artwork (default 'right'). */
+  facing?: StageCharacterFacing;
+  /** Softly fade out the lower edge of cowboy-shot standing artwork (default false). */
+  bottom_fade?: boolean;
+  /** @deprecated Legacy static flip flag kept for backward compatibility. */
+  flip?: boolean;
+  emotions: StageEmotionSlot[];
+}
+
+export interface StageLocation {
+  id: string;
+  name: string;
+  description: string;
+  /** Use a single unified background without day/night split. */
+  single_period?: boolean;
+  day_image_url: string;
+  night_image_url: string;
+  day_portrait_url: string;
+  night_portrait_url: string;
+}
+
+export interface StageCutscene {
+  id: string;
+  name: string;
+  category: StageCutsceneCategory;
+  description: string;
+  image_url: string;
+}
+
+export interface StageUiAppearance {
+  dialogue_shape: StageDialogueShape;
+  status_style: CodeBlockStyle;
+  accent_color: string;
+  panel_bg_color: string;
+  text_color: string;
+  use_theme_colors: boolean;
+}
+
+export interface StageWorkConfig {
+  version: 1;
+  enabled: boolean;
+  default_mode: StageDisplayMode;
+  default_cut_mode: StageCutMode;
+  breathing_enabled: boolean;
+  affinity_enabled: boolean;
+  affinity_icon: StageAffinityIcon;
+  ui: StageUiAppearance;
+  characters: StageCharacter[];
+  locations: StageLocation[];
+  cutscenes: StageCutscene[];
+  stage_prompt_note: string;
+}
+
+export const DEFAULT_STAGE_UI: StageUiAppearance = {
+  dialogue_shape: 'nikke',
+  status_style: 'neon',
+  accent_color: '#38bdf8',
+  panel_bg_color: '#090d16',
+  text_color: '#f8fafc',
+  use_theme_colors: true,
+};
+
+export interface PersonaStageImageConfig {
+  enabled: boolean;
+  image_url: string;
+  color?: string;
+  scale: number;
+  offset_y: number;
+  auto_flip?: boolean;
+  facing?: StageCharacterFacing;
+  bottom_fade?: boolean;
+}
+
+export function createDefaultPersonaStageImage(): PersonaStageImageConfig {
+  return {
+    enabled: false,
+    image_url: '',
+    color: STAGE_THEME_COLOR,
+    scale: 100,
+    offset_y: 0,
+    auto_flip: false,
+    facing: 'right',
+    bottom_fade: false,
+  };
+}
+
+export function normalizeSpeakerColor(value: unknown, fallback: string = STAGE_THEME_COLOR): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim().toLowerCase();
+    if (trimmed === STAGE_THEME_COLOR) return STAGE_THEME_COLOR;
+    if (/^#[0-9a-f]{6}$/.test(trimmed)) return trimmed;
+  }
+  return fallback;
+}
+
+/** Convert stored speaker color ('theme' or hex) into a usable CSS color expression. */
+export function resolveStageColorCss(color?: string | null): string {
+  if (!color || color === STAGE_THEME_COLOR) {
+    return 'var(--stage-accent, rgb(var(--color-brand)))';
+  }
+  return color;
+}
+
+export function normalizePersonaStageImage(raw: unknown): PersonaStageImageConfig {
+  const base = createDefaultPersonaStageImage();
+  if (!raw || typeof raw !== 'object') return base;
+  const obj = raw as Record<string, unknown>;
+  return {
+    enabled: obj.enabled === true,
+    image_url: typeof obj.image_url === 'string' ? obj.image_url : '',
+    color: normalizeSpeakerColor(obj.color, STAGE_THEME_COLOR),
+    scale: clampScale(obj.scale),
+    offset_y: clampOffsetY(obj.offset_y),
+    auto_flip: obj.auto_flip === true,
+    facing: obj.facing === 'left' ? 'left' : 'right',
+    bottom_fade: obj.bottom_fade === true,
+  };
+}
+
+export function createDefaultStageConfig(): StageWorkConfig {
+  return {
+    version: 1,
+    enabled: false,
+    default_mode: 'standard',
+    default_cut_mode: 'paragraph',
+    breathing_enabled: true,
+    affinity_enabled: false,
+    affinity_icon: 'heart',
+    ui: { ...DEFAULT_STAGE_UI },
+    characters: [],
+    locations: [],
+    cutscenes: [],
+    stage_prompt_note: '',
+  };
+}
+
+export function clampScale(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return 100;
+  return Math.max(50, Math.min(150, Math.round(num)));
+}
+
+export function clampOffsetY(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(-30, Math.min(30, Math.round(num)));
+}
+
+function normalizeHex(value: unknown, fallback: string): string {
+  if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.trim())) {
+    return value.trim().toLowerCase();
+  }
+  return fallback;
+}
+
+function normalizeText(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function normalizeId(value: unknown, fallbackPrefix: string, index: number): string {
+  return typeof value === 'string' && value.trim() ? value.trim() : `${fallbackPrefix}-${index + 1}`;
+}
+
+export function normalizeDialogueShape(value: unknown): StageDialogueShape {
+  return STAGE_DIALOGUE_SHAPES.some(item => item.value === value)
+    ? value as StageDialogueShape
+    : 'nikke';
+}
+
+export function normalizeCutsceneCategory(value: unknown): StageCutsceneCategory {
+  return STAGE_CUTSCENE_CATEGORIES.some(item => item.value === value)
+    ? value as StageCutsceneCategory
+    : 'event';
+}
+
+export function normalizeAffinityIcon(value: unknown): StageAffinityIcon {
+  return STAGE_AFFINITY_ICONS.some(item => item.value === value)
+    ? value as StageAffinityIcon
+    : 'heart';
+}
+
+export function normalizeStageConfig(raw: unknown): StageWorkConfig {
+  const base = createDefaultStageConfig();
+  if (!raw || typeof raw !== 'object') return base;
+  const obj = raw as Record<string, unknown>;
+  const uiRaw = (obj.ui && typeof obj.ui === 'object' ? obj.ui : {}) as Record<string, unknown>;
+  const rawChars = Array.isArray(obj.characters) ? obj.characters : [];
+  const rawLocs = Array.isArray(obj.locations) ? obj.locations : [];
+  const rawCgs = Array.isArray(obj.cutscenes) ? obj.cutscenes : [];
+
+  return {
+    version: 1,
+    enabled: obj.enabled === true,
+    default_mode: obj.default_mode === 'stage' ? 'stage' : 'standard',
+    default_cut_mode: obj.default_cut_mode === 'sentence' ? 'sentence' : 'paragraph',
+    breathing_enabled: obj.breathing_enabled !== false,
+    affinity_enabled: obj.affinity_enabled === true,
+    affinity_icon: normalizeAffinityIcon(obj.affinity_icon),
+    ui: {
+      dialogue_shape: normalizeDialogueShape(uiRaw.dialogue_shape),
+      status_style: normalizeCodeBlockStyle(uiRaw.status_style ?? DEFAULT_STAGE_UI.status_style),
+      accent_color: normalizeHex(uiRaw.accent_color, DEFAULT_STAGE_UI.accent_color),
+      panel_bg_color: normalizeHex(uiRaw.panel_bg_color, DEFAULT_STAGE_UI.panel_bg_color),
+      text_color: normalizeHex(uiRaw.text_color, DEFAULT_STAGE_UI.text_color),
+      use_theme_colors: uiRaw.use_theme_colors !== false,
+    },
+    characters: rawChars
+      .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+      .map((item, idx) => {
+        const rawEmotions = Array.isArray(item.emotions) ? item.emotions : [];
+        const legacyFull = normalizeText(item.full_name);
+        const rawAliases = Array.isArray(item.aliases)
+          ? item.aliases.filter((v): v is string => typeof v === 'string')
+          : legacyFull.trim()
+            ? [legacyFull.trim()]
+            : [];
+        return {
+          id: normalizeId(item.id, 'char', idx),
+          name: normalizeText(item.name),
+          full_name: Array.isArray(item.aliases) ? '' : legacyFull,
+          aliases: rawAliases,
+          color: normalizeSpeakerColor(item.color, STAGE_THEME_COLOR),
+          default_image_url: normalizeText(item.default_image_url),
+          scale: clampScale(item.scale),
+          offset_y: clampOffsetY(item.offset_y),
+          auto_flip: item.auto_flip === true,
+          facing: item.facing === 'left' ? 'left' : 'right',
+          bottom_fade: item.bottom_fade === true,
+          flip: item.flip === true,
+          emotions: rawEmotions
+            .filter((slot): slot is Record<string, unknown> => !!slot && typeof slot === 'object')
+            .map((slot, slotIdx) => {
+              const hasCustomScale = slot.scale !== undefined && slot.scale !== null && slot.scale !== '';
+              const desc = normalizeText(slot.description);
+              return {
+                id: normalizeId(slot.id, 'emo', slotIdx),
+                name: normalizeText(slot.name),
+                image_url: normalizeText(slot.image_url),
+                ...(desc.trim() ? { description: desc } : {}),
+                ...(hasCustomScale ? { scale: clampScale(slot.scale) } : {}),
+              };
+            }),
+        };
+      }),
+    locations: rawLocs
+      .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+      .map((item, idx) => ({
+        id: normalizeId(item.id, 'loc', idx),
+        name: normalizeText(item.name),
+        description: normalizeText(item.description),
+        single_period: item.single_period === true,
+        day_image_url: normalizeText(item.day_image_url),
+        night_image_url: normalizeText(item.night_image_url),
+        day_portrait_url: normalizeText(item.day_portrait_url),
+        night_portrait_url: normalizeText(item.night_portrait_url),
+      })),
+    cutscenes: rawCgs
+      .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+      .map((item, idx) => ({
+        id: normalizeId(item.id, 'cg', idx),
+        name: normalizeText(item.name),
+        category: normalizeCutsceneCategory(item.category),
+        description: normalizeText(item.description),
+        image_url: normalizeText(item.image_url),
+      })),
+    stage_prompt_note: normalizeText(obj.stage_prompt_note),
+  };
+}
+
+/** Check if a stage config contains any non-default configuration worth storing. */
+export function hasCustomStageConfig(config: StageWorkConfig | null | undefined): boolean {
+  if (!config) return false;
+  const normalized = normalizeStageConfig(config);
+  const defaults = createDefaultStageConfig();
+  return JSON.stringify(normalized) !== JSON.stringify(defaults);
+}
+
+/** Validate an external image URL for user input in Stage Mode editor. */
+export function isValidExternalImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+/** Allow external http(s) URLs or built-in /stage/ fallback assets when rendering StageView. */
+export function isValidStageImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/stage/')) return true;
+  return isValidExternalImageUrl(trimmed);
+}
+
+/** Deterministically pick one of the two built-in cowboy-shot fallback silhouettes for an unregistered character. */
+export function fallbackCharacterImageForName(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return hash % 2 === 0 ? STAGE_FALLBACK_ASSETS.char1 : STAGE_FALLBACK_ASSETS.char2;
+}
+
+/** Decide whether a character should be horizontally mirrored at a given slot position. */
+export function shouldAutoFlipForPosition(
+  character: Pick<StageCharacter, 'auto_flip' | 'facing'> | null | undefined,
+  position: 'left' | 'center' | 'right',
+): boolean {
+  if (!character?.auto_flip) return false;
+  const facing: StageCharacterFacing = character.facing === 'left' ? 'left' : 'right';
+  // Left slot faces right toward center; right slot faces left toward center.
+  if (position === 'left') return facing === 'left';
+  if (position === 'right') return facing === 'right';
+  return false;
+}
+
+/** Collect all recognized names (primary + aliases + legacy full_name) for a character. */
+export function getStageCharacterNames(character: StageCharacter): string[] {
+  const names: string[] = [];
+  if (character.name.trim()) names.push(character.name);
+  if (Array.isArray(character.aliases)) {
+    for (const alias of character.aliases) {
+      if (typeof alias === 'string' && alias.trim()) names.push(alias);
+    }
+  }
+  if ((!Array.isArray(character.aliases) || character.aliases.length === 0) && character.full_name?.trim()) {
+    names.push(character.full_name);
+  }
+  return names;
+}
+
+/** Match speaker text against character's primary name or any alias (case/whitespace-tolerant). */
+export function findStageCharacterBySpeaker(
+  characters: readonly StageCharacter[],
+  speaker: string,
+): StageCharacter | null {
+  const target = normalizeSpeakerKey(speaker);
+  if (!target) return null;
+  // Exact match on primary name or any alias first.
+  for (const ch of characters) {
+    for (const candidate of getStageCharacterNames(ch)) {
+      if (normalizeSpeakerKey(candidate) === target) {
+        return ch;
+      }
+    }
+  }
+  // Compact whitespace match (e.g. "앨리스하퍼트" vs "앨리스 하퍼트").
+  const compactTarget = target.replace(/\s+/g, '');
+  for (const ch of characters) {
+    for (const candidate of getStageCharacterNames(ch)) {
+      const compact = normalizeSpeakerKey(candidate).replace(/\s+/g, '');
+      if (compact && compact === compactTarget) {
+        return ch;
+      }
+    }
+  }
+  return null;
+}
+
+/** Resolve emotion image URL for a character, automatically falling back to default_image_url. */
+export function resolveCharacterImageUrl(character: StageCharacter, emotion?: string | null): string {
+  const key = normalizeSpeakerKey(emotion ?? '');
+  if (key && key !== '기본' && key !== 'default') {
+    const found = character.emotions.find(slot => normalizeSpeakerKey(slot.name) === key && slot.image_url.trim());
+    if (found) return found.image_url.trim();
+  }
+  return character.default_image_url.trim();
+}
+
+/** Resolve standing scale for a character emotion, falling back to the character's default scale. */
+export function resolveCharacterScale(character: StageCharacter, emotion?: string | null): number {
+  const key = normalizeSpeakerKey(emotion ?? '');
+  if (key && key !== '기본' && key !== 'default') {
+    const found = character.emotions.find(slot => normalizeSpeakerKey(slot.name) === key);
+    if (found && typeof found.scale === 'number' && Number.isFinite(found.scale)) {
+      return clampScale(found.scale);
+    }
+  }
+  return clampScale(character.scale);
+}
+
+/** Resolve location background URL for day/night, falling back to whichever variant is filled. */
+export function resolveLocationImageUrl(location: StageLocation, period?: 'day' | 'night' | null): string {
+  return resolveLocationBackground(location, period, 'landscape').imageUrl;
+}
+
+/** Return the sole usable background location when a work registers only one location with an image. */
+export function getSingleDefaultLocation(locations: readonly StageLocation[]): StageLocation | null {
+  const usable = locations.filter(loc =>
+    isValidExternalImageUrl(loc.day_image_url)
+    || isValidExternalImageUrl(loc.night_image_url)
+    || isValidExternalImageUrl(loc.day_portrait_url)
+    || isValidExternalImageUrl(loc.night_portrait_url),
+  );
+  return usable.length === 1 ? usable[0] : null;
+}
+
+/** Resolve orientation-matched background URL; matchedOrientation=false triggers blurred ambient margins. */
+export function resolveLocationBackground(
+  location: StageLocation,
+  period: 'day' | 'night' | null | undefined,
+  orientation: 'landscape' | 'portrait',
+): { imageUrl: string; matchedOrientation: boolean } {
+  const landDay = location.day_image_url.trim();
+  const landNight = location.night_image_url.trim();
+  const portDay = (location.day_portrait_url ?? '').trim();
+  const portNight = (location.night_portrait_url ?? '').trim();
+
+  const pickPeriod = (day: string, night: string) =>
+    location.single_period
+      ? (day || night)
+      : period === 'night'
+        ? (night || day)
+        : (day || night);
+
+  const landscape = pickPeriod(landDay, landNight);
+  const portrait = pickPeriod(portDay, portNight);
+
+  if (orientation === 'portrait') {
+    if (portrait) return { imageUrl: portrait, matchedOrientation: true };
+    if (landscape) return { imageUrl: landscape, matchedOrientation: false };
+    return { imageUrl: '', matchedOrientation: true };
+  }
+  if (landscape) return { imageUrl: landscape, matchedOrientation: true };
+  if (portrait) return { imageUrl: portrait, matchedOrientation: false };
+  return { imageUrl: '', matchedOrientation: true };
+}
+
+function normalizeSpeakerKey(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}

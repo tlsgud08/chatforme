@@ -1,4 +1,5 @@
 import { normalizeThemePeriods, stripThemeDirectives } from '../themeDirectives';
+import { stripStageDirectives } from '../stageTags';
 import type { ChatMessage, SystemParts } from '@/lib/llm/types';
 import type { ActivePlugin, Message, Persona } from '@/types/db';
 import { workCombinationPrompt, type WorkCombinationPrompt } from '../workCombination';
@@ -11,6 +12,9 @@ export interface AssembleInput {
   dayNightThemeNames?: string[];
   themePrompt?: string;
   themeCatalog?: string;
+  stageModeEnabled?: boolean;
+  stagePrompt?: string;
+  stageCatalog?: string;
   keywordBookContents?: string[];
   summary?: string;
   storyNotes?: string[];
@@ -42,7 +46,17 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
     if (input.themePrompt?.trim()) coreParts.push(section('Theme Change Rules', input.themePrompt));
     if (input.themeCatalog?.trim()) coreParts.push(section('Available Work Themes', input.themeCatalog));
   }
-  const outgoing = (text: string) => input.autoThemeEnabled ? normalizeThemePeriods(text,input.dayNightThemeNames) : stripThemeDirectives(text);
+  if (input.stageModeEnabled) {
+    if (input.stagePrompt?.trim()) coreParts.push(section('Stage Mode Rules', input.stagePrompt));
+    if (input.stageCatalog?.trim()) coreParts.push(section('Stage Mode Assets', input.stageCatalog));
+  }
+
+  const outgoing = (text: string) => {
+    const themeHandled = input.autoThemeEnabled
+      ? normalizeThemePeriods(text, input.dayNightThemeNames)
+      : stripThemeDirectives(text);
+    return input.stageModeEnabled ? themeHandled : stripStageDirectives(themeHandled);
+  };
 
   // L2: persona — 희소 변경
   let persona = '';

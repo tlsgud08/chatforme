@@ -68,6 +68,8 @@ export interface Work {
   main_prompt: string;
   start_with_parts?: boolean;
   prompt_parts?: import("@/lib/promptParts").PromptDocument | null;
+  stage_config?: import("@/lib/stageConfig").StageWorkConfig | null;
+  stage_main_prompt?: string | null;
   multichat_prompt: string;
   is_published: boolean;
   visibility: 'public' | 'unlisted' | 'private';
@@ -130,6 +132,7 @@ export interface Persona {
   name: string;
   description: string;
   is_default: boolean;
+  stage_image?: import('@/lib/stageConfig').PersonaStageImageConfig | null;
   created_at: string;
 }
 
@@ -143,6 +146,9 @@ export interface ActivePlugin {
 export type Plugin = Command;
 
 export interface Session {
+  stage_mode?: import('@/lib/stageConfig').StageDisplayMode | null;
+  stage_cut_mode?: import('@/lib/stageConfig').StageCutMode | null;
+  stage_breathing_enabled?: boolean | null;
   use_theme_code_block?: boolean;
   code_block_style?: import('@/lib/codeBlockStyles').CodeBlockStyle | null;
   knowledge_enabled?: boolean;

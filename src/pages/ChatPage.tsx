@@ -57,6 +57,10 @@ import CommandMenu from '@/components/CommandMenu';
 import RerollDialog from '@/components/RerollDialog';
 import { showConfirmDialog } from '@/lib/dialog';
 import { automaticThemeEnabled, availableWorkThemes, dayNightCatalogNames, dayNightModeEnabled, finalThemeDirective, normalizeThemePeriods, observeThemeDirective, resolveThemeDirectiveChoice, stripThemeDirectives, themeCatalogPrompt } from '@/lib/themeDirectives';
+import { buildStageDirectionRules, DEFAULT_STAGE_DIRECTION_RULES, resolveActiveStageMode, resolveWorkMainPrompt, stageAssetCatalogPrompt, stripStageDirectives } from '@/lib/stageDirectives';
+import { truncateContentAtBeat } from '@/lib/stageScript';
+import type { StageCutMode, StageDisplayMode } from '@/lib/stageConfig';
+import StageView from '@/components/stage/StageView';
 import { paletteFor, preferredThemeVariant, requestThemeRefresh } from '@/lib/theme';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import { SameWorkFriends } from '@/components/Friends';
@@ -312,6 +316,18 @@ export default function ChatPage() {
   const [showImages, setShowImages] = useState(() => localStorage.getItem('inuchat.showImages') !== '0');
   const [showOffMode, setShowOffMode] = useState(() => {
     try { return localStorage.getItem('inuchat.showOffMode') === '1'; }
+    catch { return false; }
+  });
+  const [stageDisableMutedEmphasis, setStageDisableMutedEmphasis] = useState(() => {
+    try { return localStorage.getItem('inuchat.stageDisableMutedEmphasis') === '1'; }
+    catch { return false; }
+  });
+  const [stageEmotesEnabled, setStageEmotesEnabled] = useState(() => {
+    try { return localStorage.getItem('inuchat.stageEmotesEnabled') !== '0'; }
+    catch { return true; }
+  });
+  const [stageTypewriterEnabled, setStageTypewriterEnabled] = useState(() => {
+    try { return localStorage.getItem('inuchat.stageTypewriterEnabled') === '1'; }
     catch { return false; }
   });
   const exchange = useUsdKrwRate();
@@ -931,9 +947,10 @@ export default function ChatPage() {
         : messagesAfterSummary(activeSourceMessages, previousTurn);
       if (candidates.length === 0 && archivesToMerge.length === 0) throw new Error('새로 요약할 대화가 없습니다.');
       const autoThemeEnabled=automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope);
-      const dialogue = candidates.map((message) => `[${message.is_hidden ? 'Hidden Start Settings' : message.role === 'user' ? 'User' : 'AI'}]\n${autoThemeEnabled?normalizeThemePeriods(message.content,liveTheme.names):stripThemeDirectives(message.content)}`).join('\n\n');
+      const cleanStage = (text: string) => typeof stripStageDirectives === 'function' ? stripStageDirectives(text) : text;
+      const dialogue = candidates.map((message) => `[${message.is_hidden ? 'Hidden Start Settings' : message.role === 'user' ? 'User' : 'AI'}]\n${cleanStage(autoThemeEnabled?normalizeThemePeriods(message.content,liveTheme.names):stripThemeDirectives(message.content))}`).join('\n\n');
       const summaryInput = `${previous ? `=== Previous Summary Notes${archivesToMerge.length > 1 ? ' (merge the selected notes into one)' : ''} ===\n${previous}\n\n` : ''}${dialogue ? `=== Dialogue to Summarize ===\n${dialogue}` : '=== Request ===\nMerge the selected summary notes into one up-to-date summary without omissions or discontinuities.'}`;
-      const input=autoThemeEnabled?normalizeThemePeriods(summaryInput,liveTheme.names):stripThemeDirectives(summaryInput);
+      const input=cleanStage(autoThemeEnabled?normalizeThemePeriods(summaryInput,liveTheme.names):stripThemeDirectives(summaryInput));
       const summaryCore = shareTarget ? await loadSemiSyncSummaryPrompt(summaryController.signal)
         : summaryPromptWithParameters(await loadGlobalSummaryPrompt(summaryController.signal), profile, sourceSession);
       if (summaryController.signal.aborted) throw new Error('요약 생성을 중단했습니다.');
@@ -1232,9 +1249,18 @@ export default function ChatPage() {
       session.prompt_cache_message_id ?? null, historyMsgs, session.prompt_cache_auto_latest ?? false);
     if (promptCache.unavailable) showToast('선택한 캐시 기준 답변이 이번 문맥에 없어 명시적 캐시 없이 전송합니다.');
     try {
+    const activeStageMode = typeof resolveActiveStageMode === 'function' ? resolveActiveStageMode(session, work) : 'standard';
+    const stageModeEnabled = activeStageMode === 'stage';
+    const effectiveMainPrompt = typeof resolveWorkMainPrompt === 'function' ? resolveWorkMainPrompt(work, activeStageMode) : work.main_prompt;
     let assembled = applySemiContext(assemblePrompt({
-      autoThemeEnabled:automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope),dayNightThemeNames:liveTheme.names,themePrompt,themeCatalog:themeCatalogPrompt(liveTheme.themes,liveTheme.dayNight,liveTheme.scope),
-      systemPrompt, mainPrompt: work.main_prompt, workCombination, userNote: session.user_note,
+      autoThemeEnabled:automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope),
+      dayNightThemeNames:liveTheme.names,themePrompt,themeCatalog:themeCatalogPrompt(liveTheme.themes,liveTheme.dayNight,liveTheme.scope),
+      stageModeEnabled,
+      stagePrompt: stageModeEnabled
+        ? (typeof buildStageDirectionRules === 'function' ? buildStageDirectionRules(work.stage_config) : (typeof DEFAULT_STAGE_DIRECTION_RULES === 'string' ? DEFAULT_STAGE_DIRECTION_RULES : undefined))
+        : undefined,
+      stageCatalog: stageModeEnabled && typeof stageAssetCatalogPrompt === 'function' ? stageAssetCatalogPrompt(work.stage_config) : undefined,
+      systemPrompt, mainPrompt: effectiveMainPrompt, workCombination, userNote: session.user_note,
       summary: effectiveSummary, storyNotes: storyNotes.map((note) => note.content), persona: activePersona,
       plugins,
       keywordBookContents: getActiveKeywordContents(baseMessages.filter(message => message.id !== sourceUserMessage?.id), promptText),
@@ -1421,6 +1447,45 @@ export default function ChatPage() {
     }
   }
 
+  async function updateStagePrefs(patch: Partial<Pick<Session, 'stage_mode' | 'stage_cut_mode' | 'stage_breathing_enabled'>>) {
+    if (!currentSession) return;
+    setSession(current => current?.id === currentSession.id ? { ...current, ...patch } : current);
+    try {
+      await supabase.from('sessions').update(patch).eq('id', currentSession.id);
+    } catch {
+      // Keep local session mode usable even if the optional stage migration is not yet applied.
+    }
+  }
+
+  async function interruptAndSend(messageId: string, rawEndOffset: number) {
+    if (!contextReady || sendInFlightRef.current || editInFlightRef.current || deleteInFlightRef.current || branchInFlightRef.current || summaryGenerating || workCombinationSavingRef.current) return;
+    const original = messages.find(message => message.id === messageId);
+    if (!original) { addError('끼어들기 실패: 대상 메시지를 찾지 못했습니다.'); return; }
+    const truncated = truncateContentAtBeat(original.content, rawEndOffset);
+    if (!truncated.trim()) { addError('끼어들기 실패: 현재 컷까지의 내용을 확인할 수 없습니다.'); return; }
+    editInFlightRef.current = true;
+    setEditingSavingId(messageId);
+    try {
+      messageReadControllerRef.current.abort();
+      messageReadControllerRef.current = new AbortController();
+      appliedReadSequenceRef.current = ++latestReadSequenceRef.current;
+      const result = await mutateMessage(original, {
+        content: truncated,
+        command_id: original.command_id,
+        command_name: original.command_name,
+      });
+      setMessages(current => current.map(message => message.id === messageId ? { ...message, ...result.message! } : message));
+      setSession(current => current?.id === result.session.id ? { ...current, ...result.session } : current);
+    } catch (error) {
+      addError(`끼어들기 저장 실패: ${describeUnknownError(error)}`);
+      return;
+    } finally {
+      editInFlightRef.current = false;
+      setEditingSavingId(null);
+    }
+    await send();
+  }
+
   function canBranch() {
     return contextReady && !!session && !!user && !sendInFlightRef.current && !editInFlightRef.current
       && !deleteInFlightRef.current && !branchInFlightRef.current && !summaryGenerating && !workCombinationSavingRef.current;
@@ -1535,15 +1600,37 @@ export default function ChatPage() {
     return <div className="flex h-full items-center justify-center text-slate-400">불러오는 중…</div>;
   }
 
+  const activeStageMode: StageDisplayMode = resolveActiveStageMode(currentSession, work);
+  const stageActive = activeStageMode === 'stage';
+  const effectiveStageCutMode: StageCutMode = currentSession.stage_cut_mode ?? work.stage_config?.default_cut_mode ?? 'paragraph';
+  const effectiveStageBreathing = currentSession.stage_breathing_enabled ?? work.stage_config?.breathing_enabled ?? true;
+  const stageDisabledSend = workCombinationSaving || !contextReady || !!editingSavingId || !!deletingMessageId || !!selectingVariantId || summaryGenerating;
+
   return (
-    <div style={chatGradientStyle(sceneEdges.top, sceneEdges.bottom)} className="chat-page mx-auto flex h-full min-h-0 max-w-app flex-col bg-bg">
+    <div
+      style={stageActive ? undefined : chatGradientStyle(sceneEdges.top, sceneEdges.bottom)}
+      data-stage-active={stageActive || undefined}
+      className={`chat-page mx-auto flex h-full min-h-0 flex-col bg-bg ${stageActive ? 'w-full max-w-none' : 'max-w-app'}`}
+    >
+      {!stageActive && (
       <header data-scene-surface={sceneEdges.top ? true : undefined} style={sceneStyle(sceneEdges.top)} className="chat-header flex items-center gap-2 border-b border-surface2 px-3 py-2.5">
         <button onClick={() => navigate(sessionListPath)} aria-label="채팅방 목록으로" className="text-slate-400"><InterfaceIcon name="back" /></button>
         <div className="flex min-w-0 flex-1 items-center gap-2"><button onClick={() => navigate(`/works/${work.id}`)} className="min-w-0 text-left">
           <p className="truncate text-sm font-semibold text-white">{currentSession.title || work.title}</p>
         </button><SameWorkFriends workId={work.id} /></div>
+        <button
+          type="button"
+          onClick={() => void updateStagePrefs({ stage_mode: 'stage' })}
+          aria-label="스테이지 모드로 전환"
+          title="스테이지 모드로 보기"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface2/80 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-surface2 hover:text-white"
+        >
+          <InterfaceIcon name="stage" />
+          <span className="hidden sm:inline">스테이지</span>
+        </button>
         <button disabled={!contextReady} onClick={() => setMenuOpen(true)} aria-label="세션 메뉴 열기" className="px-2 text-xl text-slate-300"><InterfaceIcon name="menu" /></button>
       </header>
+      )}
 
       {!contextReady && <div role="status" aria-label="대화 설정 상태" className="shrink-0 border-b border-surface2 px-3 py-2 text-xs text-slate-400">
         {contextError ? <><p>대화는 읽을 수 있어요. 전송에 필요한 설정을 불러오지 못했습니다: {contextError}</p><button type="button" onClick={() => void retryChatContext()} className="mt-1 underline">설정 다시 불러오기</button><button type="button" disabled={exportingConversation || sending} onClick={() => void exportConversation()} className="ml-3 underline disabled:opacity-50">대화 TXT 추출</button></> : '대화 설정을 불러오는 중이에요. 완료되면 전송할 수 있어요.'}
@@ -1564,6 +1651,56 @@ export default function ChatPage() {
           </div>
         </div>
       )}
+      {stageActive ? (
+        <div className="min-h-0 flex-1">
+          <StageView
+            title={currentSession.title || work.title}
+            personaName={persona?.name ?? null}
+            personaStageImage={persona?.stage_image ?? null}
+            stageConfig={work.stage_config}
+            cutMode={effectiveStageCutMode}
+            breathingEnabled={effectiveStageBreathing}
+            messages={visibleMessages}
+            hasOlderMessages={hasOlderDisplayMessages}
+            loadingOlderMessages={loadingOlderMessages}
+            jumpingToStart={jumpingToStart}
+            jumpLoadedPages={jumpLoadedPages}
+            onLoadOlderMessages={() => void loadOlderMessages()}
+            onJumpToStart={() => void jumpToHistory()}
+            onAbortJumpToStart={() => jumpToStartControllerRef.current?.abort()}
+            assistantTurnNumbers={assistantTurnNumbers}
+            totalTurnCount={sessionTurnCount}
+            sending={sending}
+            streamingContent={streamingContent}
+            liveMessageId={liveId ?? null}
+            generationProgress={generationProgress}
+            contextReady={contextReady}
+            disabledSend={stageDisabledSend}
+            input={input}
+            onInputChange={setInput}
+            selectedCommand={selectedCommand}
+            onClearCommand={() => setSelectedCommand(null)}
+            onOpenCommandMenu={() => setCommandMenuOpen(true)}
+            onSend={() => void send()}
+            onInterruptSend={interruptAndSend}
+            onStop={() => (sessionId ? activeGenerations.get(sessionId)?.controller : abortControllerRef.current)?.abort('사용자가 응답 생성을 중단했습니다.')}
+            onReroll={() => setRerollSessionId(sessionId ?? null)}
+            onDeleteMessage={(id) => void deleteMsg(id)}
+            deletingMessageId={deletingMessageId}
+            onBack={() => navigate(sessionListPath)}
+            onTitleClick={() => navigate(`/works/${work.id}`)}
+            onOpenMenu={() => setMenuOpen(true)}
+            onExitStage={() => void updateStagePrefs({ stage_mode: 'standard' })}
+            onChangeCutMode={mode => void updateStagePrefs({ stage_cut_mode: mode })}
+            showImages={showImages}
+            debugMode={debugMode}
+            disableMutedEmphasis={stageDisableMutedEmphasis}
+            emotesEnabled={stageEmotesEnabled}
+            typewriterEnabled={stageTypewriterEnabled}
+          />
+        </div>
+      ) : (
+      <>
       <div className="chat-scroll-container relative min-h-0 flex-1">
       <div ref={scrollRef} data-scene-history={sceneHistory.size ? true : undefined} onScroll={(event) => {
         const element = event.currentTarget;
@@ -1637,7 +1774,7 @@ export default function ChatPage() {
                   }`}>
                     <SpoilerBoundary key={`${m.id}:${showOffMode}`} concealed={showOffMode && m.role === 'user'}>
                       {m.role === 'user' && m.command_name && <p className="mb-2 font-bold text-brand">/{m.command_name}</p>}
-                      <MessageContent content={m.content} role={m.role} status={m.generation_status} showImages={showImages} />
+                      <MessageContent content={m.content} role={m.role} status={m.generation_status} showImages={showImages} showStageTags={debugMode} />
                     </SpoilerBoundary>
                   </div>
                   {m.role === 'assistant' && m.generation_status === 'interrupted' && m.content && (
@@ -1668,7 +1805,7 @@ export default function ChatPage() {
               className="chat-stream flex w-full min-w-0 flex-col gap-1">
               {visibleMessages.length > 0 && <hr className="chat-turn-divider" aria-label="메시지 구분" />}
               <div className="w-full min-w-0 px-4 py-2.5 text-sm leading-relaxed text-slate-100">
-                <MessageContent content={streamingContent} role="assistant" status="streaming" showImages={showImages} generationProgress={generationProgress} />
+                <MessageContent content={streamingContent} role="assistant" status="streaming" showImages={showImages} showStageTags={debugMode} generationProgress={generationProgress} />
               </div>
             </div>
           )}
@@ -1723,6 +1860,8 @@ export default function ChatPage() {
           </button>
         )}
       </div>
+      </>
+      )}
 
       {commandMenuOpen && user && <CommandMenu userId={user.id} workId={work?.id} onClose={() => setCommandMenuOpen(false)} onSelect={setSelectedCommand} />}
 
@@ -1772,6 +1911,27 @@ export default function ChatPage() {
           onShowOffModeToggle={(v) => {
             setShowOffMode(v);
             try { localStorage.setItem('inuchat.showOffMode', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
+          }}
+          stageModeEnabled={stageActive}
+          onStageModeToggle={(v) => void updateStagePrefs({ stage_mode: v ? 'stage' : 'standard' })}
+          stageCutMode={effectiveStageCutMode}
+          onStageCutModeChange={(mode) => void updateStagePrefs({ stage_cut_mode: mode })}
+          stageBreathingEnabled={effectiveStageBreathing}
+          onStageBreathingToggle={(v) => void updateStagePrefs({ stage_breathing_enabled: v })}
+          stageDisableMutedEmphasis={stageDisableMutedEmphasis}
+          onStageDisableMutedEmphasisToggle={(v) => {
+            setStageDisableMutedEmphasis(v);
+            try { localStorage.setItem('inuchat.stageDisableMutedEmphasis', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
+          }}
+          stageEmotesEnabled={stageEmotesEnabled}
+          onStageEmotesToggle={(v) => {
+            setStageEmotesEnabled(v);
+            try { localStorage.setItem('inuchat.stageEmotesEnabled', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
+          }}
+          stageTypewriterEnabled={stageTypewriterEnabled}
+          onStageTypewriterToggle={(v) => {
+            setStageTypewriterEnabled(v);
+            try { localStorage.setItem('inuchat.stageTypewriterEnabled', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
           }}
           mobileChatMediaWide={mobileMediaWide.enabled}
           mobileChatMediaWideBusy={mobileMediaWide.busy}

@@ -1,0 +1,454 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { writeFileSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const bundle = await build({
+  stdin: {
+    loader: 'ts',
+    resolveDir: process.cwd(),
+    contents: `
+      export * from './src/lib/stageConfig';
+      export * from './src/lib/stageDirectives';
+      export * from './src/lib/stageScript';
+      export * from './src/lib/stageTypewriter';
+      export * from './src/lib/prompt/assemble';
+      export * from './src/lib/chatExport';
+      export { default as remarkStageTag } from './src/lib/remarkStageTag';
+      export { fromMarkdown } from 'mdast-util-from-markdown';
+    `,
+  },
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  write: false,
+});
+
+const tempFile = join(tmpdir(), `inuchat-stage-script-${Date.now()}.mjs`);
+writeFileSync(tempFile, bundle.outputFiles[0].text, 'utf8');
+
+try {
+  const mod = await import(pathToFileURL(tempFile).href);
+
+  const stageConfig = mod.normalizeStageConfig({
+    enabled: true,
+    default_mode: 'stage',
+    default_cut_mode: 'paragraph',
+    characters: [
+      {
+        id: 'lucy',
+        name: '루시',
+        full_name: '루시 하퍼트',
+        color: '#f472b6',
+        default_image_url: 'https://cdn.test/lucy_base.png',
+        scale: 92,
+        offset_y: 0,
+        emotions: [
+          { id: 'e1', name: '웃음', image_url: 'https://cdn.test/lucy_smile.png' },
+        ],
+      },
+      {
+        id: 'natalie',
+        name: '나탈리',
+        full_name: '나탈리 린',
+        color: '#a78bfa',
+        default_image_url: 'https://cdn.test/natalie_base.png',
+        scale: 105,
+        offset_y: 0,
+        emotions: [],
+      },
+      {
+        id: 'shifty',
+        name: '시프티',
+        full_name: '시프티',
+        color: '#38bdf8',
+        default_image_url: 'https://cdn.test/shifty_base.png',
+        scale: 100,
+        offset_y: 0,
+        emotions: [
+          { id: 's1', name: '당황', image_url: 'https://cdn.test/shifty_panic.png' },
+        ],
+      },
+    ],
+    locations: [
+      {
+        id: 'loc1',
+        name: '연구 기지',
+        description: '지휘 본부',
+        day_image_url: 'https://cdn.test/base_day.jpg',
+        night_image_url: 'https://cdn.test/base_night.jpg',
+      },
+    ],
+    cutscenes: [
+      {
+        id: 'cg1',
+        name: '고별',
+        category: 'event',
+        description: '마지막 장면',
+        image_url: 'https://cdn.test/cg_farewell.jpg',
+      },
+    ],
+  });
+
+  // 1. Real-world inuchat sample (legacy message without any Stage tags)
+  const realSample = `*루시는 앨리스의 외박 선언을 듣자마자 입꼬리를 끌어올렸다.*
+
+![](https://igx.kr/u/crc/j/c)
+**루시** │ "에에~? 자고 온다고? 당연히 괜찮고말고!"
+
+*루시는 앨리스의 귓가에 속삭였다.*
+
+![](https://igx.kr/u/4tc/d/c)
+**나탈리** │ "어머나, 우리 처제님이 눈치가 정말 귀신같이 빠르네."
+
+![](https://igx.kr/u/crc/j/c)
+**루시 하퍼트** | "꺄하하! 역시 화끈하시네!"
+
+\`\`\`
+👤 **앨리스 하퍼트 | 23세 | CCA 행정부 행정관**
+🗺️ **미드타운 인근 주거지 자택 앞 공터｜🌙 밤**
+\`\`\``;
+
+  const parsedLegacy = mod.parseStageMessage(
+    { id: 'm1', role: 'assistant', content: realSample, generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'paragraph' },
+  );
+
+  // Trailing status block separated cleanly
+  assert.ok(parsedLegacy.statusBlock?.includes('앨리스 하퍼트'), 'trailing code block extracted as statusBlock');
+  assert.equal(parsedLegacy.beats.length, 5, '5 story beats (no image beats, no trailing status beat)');
+  assert.equal(parsedLegacy.beats[0].kind, 'narration');
+  assert.equal(parsedLegacy.beats[1].kind, 'dialogue');
+  assert.equal(parsedLegacy.beats[1].speaker, '루시');
+  assert.equal(parsedLegacy.beats[1].text, '에에~? 자고 온다고? 당연히 괜찮고말고!', 'outer quotes stripped cleanly');
+  assert.equal(parsedLegacy.beats[1].state.slots.center?.characterId, 'lucy', 'first speaker auto-staged at center');
+  assert.ok(!parsedLegacy.beats.some(b => b.text.includes('igx.kr')), 'markdown ![](...) images ignored in Stage Mode');
+
+  // When 나탈리 speaks, 루시 shifts left and 나탈리 enters right
+  assert.equal(parsedLegacy.beats[3].speaker, '나탈리');
+  assert.equal(parsedLegacy.beats[3].state.slots.left?.characterId, 'lucy');
+  assert.equal(parsedLegacy.beats[3].state.slots.right?.characterId, 'natalie');
+  assert.equal(parsedLegacy.beats[3].state.activeSpeakerId, 'natalie');
+
+  // Full name **루시 하퍼트** matches existing lucy slot without duplicating!
+  assert.equal(parsedLegacy.beats[4].characterId, 'lucy');
+  assert.equal(parsedLegacy.beats[4].state.slots.left?.characterId, 'lucy');
+  assert.equal(parsedLegacy.beats[4].state.slots.right?.characterId, 'natalie');
+  assert.equal(parsedLegacy.beats[4].state.activeSpeakerId, 'lucy');
+
+  // 2. Mid-turn interruption truncation
+  const cutAtSecondBeat = mod.truncateContentAtBeat(realSample, parsedLegacy.beats[1].rawEndOffset);
+  assert.ok(cutAtSecondBeat.includes('당연히 괜찮고말고!'));
+  assert.ok(!cutAtSecondBeat.includes('나탈리'), 'unread beats removed cleanly');
+  assert.ok(!cutAtSecondBeat.includes('CCA 행정부'), 'trailing status of cut turn removed');
+
+  // 3. Explicit Stage directives, mid-response panel, special markdown, effects & transient reset
+  const directedSample = `{{bg::연구 기지:밤}}
+{{char::루시:웃음@left:hop, 나탈리:미등록감정@right}}
+{{comm::시프티:당황}}
+{{fx::shake, danger}}
+
+**시프티** | "||기밀 좌표||가 {noise:4} 해킹되고 있어요!"
+
+\`\`\`terminal
+[ALERT] FIREWALL BREACH DETECTED
+NODE 04: COMPROMISED
+\`\`\`
+
+{{cg::고별}}
+{{fx::clear}}
+*모든 화면이 천천히 암전되었다.*
+
+\`\`\`
+상태: 경보 발령
+\`\`\``;
+
+  const parsedDirected = mod.parseStageMessage(
+    { id: 'm2', role: 'assistant', content: directedSample, generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'paragraph' },
+  );
+
+  assert.equal(parsedDirected.beats.length, 3, 'dialogue + mid panel + narration');
+  const b0 = parsedDirected.beats[0];
+  assert.equal(b0.state.background?.imageUrl, 'https://cdn.test/base_night.jpg');
+  assert.equal(b0.state.slots.left?.imageUrl, 'https://cdn.test/lucy_smile.png');
+  assert.equal(b0.state.slots.left?.motion, 'hop');
+  assert.equal(b0.state.slots.right?.imageUrl, 'https://cdn.test/natalie_base.png', 'unknown emotion falls back to default image');
+  assert.equal(b0.state.comm?.imageUrl, 'https://cdn.test/shifty_panic.png');
+  assert.deepEqual(b0.state.instantEffects, ['shake']);
+  assert.deepEqual(b0.state.filters, ['danger']);
+  assert.ok(b0.text.includes('||기밀 좌표||') && b0.text.includes('{noise:4}'), 'special markdown syntax preserved');
+
+  const b1 = parsedDirected.beats[1];
+  assert.equal(b1.kind, 'panel', 'mid-response code block becomes interactive panel beat');
+  assert.equal(b1.panelTitle, 'terminal');
+  assert.deepEqual(b1.state.instantEffects, [], 'one-shot shake cleared on next beat');
+  assert.equal(b1.state.slots.left?.motion, null, 'one-shot hop cleared on next beat');
+  assert.deepEqual(b1.state.filters, ['danger'], 'persistent filter remains until cleared');
+
+  const b2 = parsedDirected.beats[2];
+  assert.equal(b2.state.cutscene?.imageUrl, 'https://cdn.test/cg_farewell.jpg');
+  assert.deepEqual(b2.state.filters, [], 'fx::clear removes persistent filters');
+  assert.equal(parsedDirected.statusBlock, '상태: 경보 발령');
+
+  // 4. Cut Mode B (sentence) with balanced italic splitting
+  const italicMulti = '*첫 번째 문장이 끝났다. 두 번째 문장이 이어진다! 마지막은?*';
+  const sentenceParsed = mod.parseStageMessage(
+    { id: 'm3', role: 'assistant', content: italicMulti, generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'sentence' },
+  );
+  assert.deepEqual(
+    sentenceParsed.beats.map(b => b.text),
+    ['*첫 번째 문장이 끝났다.*', '*두 번째 문장이 이어진다!*', '*마지막은?*'],
+  );
+
+  // 5. Streaming safety: partial trailing directive & unclosed fence never flash
+  assert.equal(mod.stripStageDirectives('안녕 {{bg::연구', true), '안녕');
+  assert.equal(mod.stripStageDirectives('안녕 {{ch', true), '안녕');
+  const streamingParsed = mod.parseStageMessage(
+    { id: 'm4', role: 'assistant', content: '테스트 문장\n```status\n진행 중...', generation_status: 'streaming' },
+    stageConfig,
+    { streaming: true },
+  );
+  assert.equal(streamingParsed.beats.length, 1);
+  assert.equal(streamingParsed.beats[0].text, '테스트 문장');
+
+  // 6. Mutual tag exclusion in assemblePrompt & chatExport
+  const history = [
+    { role: 'assistant', content: '{{theme::밤의거리}}\n{{bg::연구 기지:밤}}\n**루시** | "안녕!"' },
+  ];
+  const standardAssembled = mod.assemblePrompt({
+    systemPrompt: 'sys',
+    mainPrompt: 'std main',
+    autoThemeEnabled: true,
+    themePrompt: 'theme rules',
+    themeCatalog: '- 밤의거리',
+    stageModeEnabled: false,
+    history,
+    latestUserMessage: '다음',
+  });
+  assert.ok(standardAssembled.messages[0].content.includes('{{theme::밤의거리}}'), 'standard mode keeps theme tag');
+  assert.ok(!standardAssembled.messages[0].content.includes('{{bg::'), 'standard mode strips stage tags before sending to AI');
+
+  const stageAssembled = mod.assemblePrompt({
+    systemPrompt: 'sys',
+    mainPrompt: 'stage main',
+    autoThemeEnabled: true,
+    themePrompt: 'theme rules',
+    themeCatalog: '- 밤의거리',
+    stageModeEnabled: true,
+    stagePrompt: mod.DEFAULT_STAGE_DIRECTION_RULES,
+    stageCatalog: mod.stageAssetCatalogPrompt(stageConfig),
+    history,
+    latestUserMessage: '다음',
+  });
+  assert.ok(stageAssembled.messages[0].content.includes('{{theme::밤의거리}}'), 'stage mode keeps theme tags when autoThemeEnabled');
+  assert.ok(stageAssembled.messages[0].content.includes('{{bg::연구 기지:밤}}'), 'stage mode keeps stage tags for continuity');
+  assert.ok(stageAssembled.systemParts.core.includes('# Theme Change Rules'), 'theme rules remain active in Stage Mode');
+  assert.ok(stageAssembled.systemParts.core.includes('# Stage Mode Rules'));
+  assert.ok(stageAssembled.systemParts.core.includes('루시 (다른 이름: 루시 하퍼트)'));
+
+  const exported = mod.formatConversationText([
+    { id: '1', role: 'assistant', content: '{{bg::연구 기지:밤}}\n**루시** | "안녕!"', is_hidden: false, is_active_variant: true, generation_status: 'complete' },
+  ]);
+  assert.equal(exported, '**루시** | "안녕!"');
+
+  // 6b. Unregistered speaker with preceding ![](url) renders as card; without image uses fallback silhouette; :flip & auto_flip & sole default location & persona image work
+  const fallbackSample = `![](https://igx.kr/u/npc/1)
+**엘리시아** | "어서 오세요, 방문증 확인해 드릴게요."
+
+**경비원** | "신분증을 보여 주십시오."
+
+{{char::루시:기본@right:flip}}
+**루시** | "반대로 돌아섰어!"`;
+
+  const parsedFallback = mod.parseStageMessage(
+    { id: 'm5', role: 'assistant', content: fallbackSample, generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(parsedFallback.beats.length, 3);
+  assert.equal(parsedFallback.beats[0].state.background?.imageUrl, 'https://cdn.test/base_day.jpg', 'sole location auto-seeds as default background');
+  const npcCardSlot = parsedFallback.beats[0].state.slots.center;
+  assert.equal(npcCardSlot?.displayStyle, 'card', 'unregistered speaker with preceding markdown image displays as card');
+  assert.equal(npcCardSlot?.imageUrl, 'https://igx.kr/u/npc/1');
+
+  const guardSlot = parsedFallback.beats[1].state.slots.right;
+  assert.equal(guardSlot?.displayStyle, 'standing', 'unregistered speaker without image uses standing fallback silhouette');
+  assert.ok(
+    [mod.STAGE_FALLBACK_ASSETS.char1, mod.STAGE_FALLBACK_ASSETS.char2].includes(guardSlot?.imageUrl),
+    'unregistered speaker without image gets built-in cowboy-shot silhouette',
+  );
+
+  const flippedLucy = parsedFallback.beats[2].state.slots.right;
+  assert.equal(flippedLucy?.characterId, 'lucy');
+  assert.equal(flippedLucy?.displayStyle, 'standing');
+  assert.equal(flippedLucy?.flip, true, ':flip directive mirrors standing character');
+
+  // 6c. Auto-flip by position & Persona Stage standing image
+  const autoFlipConfig = mod.normalizeStageConfig({
+    enabled: true,
+    characters: [
+      {
+        id: 'lucy',
+        name: '루시',
+        default_image_url: 'https://cdn.test/lucy_base.png',
+        auto_flip: true,
+        facing: 'right',
+      },
+    ],
+  });
+  const convoWithPersona = mod.parseStageConversation(
+    [
+      { id: 'u1', role: 'user', content: '안녕 루시!', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'a1', role: 'assistant', content: '**루시** | "반가워!"', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+    ],
+    autoFlipConfig,
+    'paragraph',
+    {
+      name: '앨리스',
+      stageImage: {
+        enabled: true,
+        image_url: 'https://cdn.test/alice_pc.png',
+        scale: 95,
+        offset_y: 4,
+        auto_flip: true,
+        facing: 'left',
+      },
+    },
+  );
+  assert.equal(convoWithPersona.allBeats[0].state.slots.center?.characterId, '__persona__', 'persona standing image enters on user turn');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.left?.characterId, '__persona__', 'persona shifts left when NPC enters');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.left?.flip, true, 'left-facing persona auto-flips on left slot to face center');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.right?.characterId, 'lucy');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.right?.flip, true, 'right-facing NPC auto-flips on right slot to face center');
+
+  // 7. Standard chat mode amber tag highlighting (remarkStageTag)
+  const tree = mod.fromMarkdown('{{bg::연구 기지:밤}} 대사 `{{char::코드안}}`\n\n```\n{{fx::shake}}\n```');
+  mod.remarkStageTag()(tree);
+  const paraChildren = tree.children[0].children;
+  assert.equal(paraChildren[0].type, 'stageTag');
+  assert.equal(paraChildren[0].data.hProperties['data-stage-tag'], 'bg');
+  assert.equal(paraChildren[0].children[0].value, '{{bg::연구 기지:밤}}');
+  assert.equal(paraChildren[2].type, 'inlineCode', 'inline code is not altered');
+  assert.equal(tree.children[1].type, 'code', 'fenced code block is not altered');
+
+  // 8. Affinity tag ({{aff::...}}), state slot descriptions, buildStageDirectionRules, and fadeout/fadein pairing
+  const affConfig = mod.normalizeStageConfig({
+    ...stageConfig,
+    affinity_enabled: true,
+    affinity_icon: 'heart',
+    characters: [
+      {
+        ...stageConfig.characters[0],
+        emotions: [
+          { id: 'e1', name: '웃음', image_url: 'https://cdn.test/lucy_smile.png', description: '장난스럽게 웃을 때' },
+          { id: 'e2', name: '교복', image_url: 'https://cdn.test/lucy_uniform.png' },
+        ],
+      },
+      stageConfig.characters[1],
+    ],
+  });
+  const rulesOff = mod.buildStageDirectionRules(stageConfig);
+  const rulesOn = mod.buildStageDirectionRules(affConfig);
+  assert.ok(!rulesOff.includes('{{aff::'), 'affinity rule omitted when affinity_enabled is false');
+  assert.ok(rulesOn.includes('{{aff::'), 'affinity rule appended when affinity_enabled is true');
+  assert.ok(!rulesOff.includes('금지'), 'markdown image ban removed from Stage direction rules');
+
+  const catalogWithDesc = mod.stageAssetCatalogPrompt(affConfig);
+  assert.ok(catalogWithDesc.includes('사용 가능 상태:'), 'catalog uses state label');
+  assert.ok(catalogWithDesc.includes('웃음(장난스럽게 웃을 때)'), 'filled slot description included');
+  assert.ok(catalogWithDesc.includes('교복') && !catalogWithDesc.includes('교복('), 'blank slot description omitted');
+
+  const fadeAndAffSample = `{{aff::루시:95, 나탈리:100}}
+{{fx::fadeout}}
+*눈앞이 천천히 어두워졌다.*
+
+*잠시 후, 조용히 숨소리가 들려왔다.*
+
+{{fx::fadein}}
+**루시 하퍼트** | "일어났어?"`;
+
+  const parsedFadeAff = mod.parseStageMessage(
+    { id: 'm6', role: 'assistant', content: fadeAndAffSample, generation_status: 'complete' },
+    affConfig,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(parsedFadeAff.beats.length, 3);
+  assert.deepEqual(parsedFadeAff.beats[0].state.filters, ['fadeout'], 'fadeout stays active as persistent blackout');
+  assert.deepEqual(parsedFadeAff.beats[1].state.filters, ['fadeout'], 'fadeout persists into next beat');
+  assert.deepEqual(parsedFadeAff.beats[2].state.filters, [], 'fadein clears persistent fadeout');
+  assert.deepEqual(parsedFadeAff.beats[2].state.instantEffects, ['fadein'], 'fadein triggers brighten animation');
+  assert.equal(parsedFadeAff.beats[2].speakerAffinity, '95', 'speakerAffinity resolves via alias/character id');
+  assert.equal(mod.stripStageDirectives('{{aff::루시:95}}\n**루시** | "안녕!"'), '**루시** | "안녕!"');
+
+  // 9. Emote popups ({{emote::...}}) & atmospheric particles ({{fx::rain/snow/petals/fog/embers/sparkle}})
+  assert.ok(mod.DEFAULT_STAGE_DIRECTION_RULES.includes('연출 절제 원칙'), 'AI rules include anti-abuse restraint guidance');
+  assert.equal(mod.normalizeStageEmote('놀람'), 'bang');
+  assert.equal(mod.normalizeStageEmote('하트'), 'heart');
+  assert.equal(mod.normalizeStageEmote('당황'), 'sweat');
+  assert.equal(mod.normalizeStageEmote('화남'), 'anger');
+  assert.equal(mod.normalizeStageEmote('침묵'), 'dots');
+  assert.equal(mod.normalizeStageEmote('?'), 'question');
+  assert.equal(mod.normalizeStageEmote('music'), null, 'excluded emotes 7 & 8 are not accepted');
+
+  const emoteAndParticleSample = `{{fx::rain, fog}}
+{{emote::루시:설렘}}
+**루시** | "같이 우산 쓰고 갈까?"
+
+{{fx::snow}}
+**루시** | "어, 눈으로 바뀌었네!"
+
+{{fx::clear}}
+*실내로 들어왔다.*`;
+
+  const parsedEp = mod.parseStageMessage(
+    { id: 'm7', role: 'assistant', content: emoteAndParticleSample, generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(parsedEp.beats.length, 3);
+  assert.deepEqual(parsedEp.beats[0].state.filters, ['rain', 'fog']);
+  assert.equal(parsedEp.beats[0].state.slots.center?.emote, 'heart', 'pending emote attaches when speaker auto-stages');
+  assert.deepEqual(parsedEp.beats[1].state.filters, ['fog', 'snow'], 'snow cleanly replaces conflicting rain while keeping fog');
+  assert.equal(parsedEp.beats[1].state.slots.center?.emote, null, 'emote clears automatically on next beat');
+  assert.deepEqual(parsedEp.beats[2].state.filters, [], 'fx::clear clears atmospheric particles');
+  assert.equal(mod.stripStageDirectives('{{emote::루시:heart}}\n**루시** | "안녕!"'), '**루시** | "안녕!"');
+
+  // Typewriter markdown-aware slicing tests
+  const twItalic = mod.sliceMarkdownForTypewriter('*그녀가 미소 지었다.*', 4);
+  assert.equal(twItalic.text, '*그녀가* ', 'places closing italic marker before trailing space so CommonMark emphasis never flickers');
+  assert.equal(twItalic.totalChars, 11);
+
+  // Every non-empty prefix of *그녀가 미소 지었다.* must parse as emphasis with no stray '*'
+  for (let k = 1; k <= 11; k += 1) {
+    const step = mod.sliceMarkdownForTypewriter('*그녀가 미소 지었다.*', k);
+    const tree = mod.fromMarkdown(step.text);
+    const para = tree.children[0];
+    assert.equal(para?.type, 'paragraph');
+    const hasEmphasis = para.children.some(c => c.type === 'emphasis');
+    const hasStrayStar = para.children.some(c => c.type === 'text' && c.value.includes('*'));
+    assert.equal(hasEmphasis, true, `step ${k} ("${step.text}") must stay emphasis`);
+    assert.equal(hasStrayStar, false, `step ${k} ("${step.text}") must not leak raw '*'`);
+  }
+
+  const twBoldEmoji = mod.sliceMarkdownForTypewriter('**안녕** 😀!', 4);
+  assert.equal(twBoldEmoji.text, '**안녕** 😀', 'handles bold and surrogate-pair emoji cleanly');
+  assert.equal(twBoldEmoji.totalChars, 5);
+
+  const twZero = mod.sliceMarkdownForTypewriter('*지문*', 0);
+  assert.equal(twZero.text, '');
+  assert.equal(twZero.totalChars, 2);
+
+  const twFull = mod.sliceMarkdownForTypewriter('*지문* "대사"', 99);
+  assert.equal(twFull.text, '*지문* "대사"');
+
+  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, emotes, particles, typewriter & export tests passed.');
+} finally {
+  unlinkSync(tempFile);
+}
