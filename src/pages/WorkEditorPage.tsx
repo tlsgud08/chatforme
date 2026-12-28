@@ -2,6 +2,7 @@ import {useV2} from "@/components/InterfaceV2";
 
 import { usePromptColors } from '@/lib/promptColors';
 import PromptPartsEditor from '@/components/PromptPartsEditor';
+import CachedImage from '@/components/CachedImage';
 import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import ModernPageHeading from '@/components/ModernPageHeading';
@@ -583,7 +584,7 @@ export default function WorkEditorPage() {
                         <p className="p-3 text-xs text-slate-500">추가할 수 있는 유저가 없습니다.</p> : candidates.map((candidate) => (
                           <button key={candidate.id} type="button" onClick={() => void grantEditor(candidate)} className="flex w-full items-center gap-3 border-b border-surface2 p-3 text-left last:border-0 hover:bg-surface2">
                             <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-surface2 text-xs text-slate-300">
-                              {candidate.avatar_url ? <img src={candidate.avatar_url} alt="" className="h-full w-full object-cover" /> : (candidate.display_name || '?').slice(0, 1)}
+                              {candidate.avatar_url ? <CachedImage src={candidate.avatar_url} alt="" className="h-full w-full object-cover" /> : (candidate.display_name || '?').slice(0, 1)}
                             </span>
                             <span className="text-sm text-white">{candidate.display_name || '이름 없는 유저'}</span>
                             <span className="ml-auto text-xs text-brand">추가</span>
@@ -597,7 +598,7 @@ export default function WorkEditorPage() {
                   {editors.length === 0 ? <div className="rounded-lg border border-dashed border-surface2 p-6 text-center text-sm text-slate-500">아직 공동 편집자가 없습니다.</div> :
                     <ul className="divide-y divide-surface2 rounded-lg bg-surface px-3">
                       {editors.map((editor) => <li key={editor.user_id} className="flex items-center gap-3 py-3">
-                        <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-surface2 text-xs text-slate-300">{editor.avatar_url ? <img src={editor.avatar_url} alt="" className="h-full w-full object-cover" /> : (editor.display_name || '?').slice(0, 1)}</span>
+                        <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-surface2 text-xs text-slate-300">{editor.avatar_url ? <CachedImage src={editor.avatar_url} alt="" className="h-full w-full object-cover" /> : (editor.display_name || '?').slice(0, 1)}</span>
                         <span className="min-w-0 flex-1 truncate text-sm text-white">{editor.display_name || '이름 없는 유저'}</span>
                         <button type="button" onClick={() => void revokeEditor(editor)} className="text-xs text-red-400">권한 회수</button>
                       </li>)}

@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import CachedImage, { useCachedImageUrl } from './CachedImage';
 import { CODE_BLOCK_STYLES, type CodeBlockStyle } from '@/lib/codeBlockStyles';
 import {
   clampOffsetY,
@@ -73,7 +74,7 @@ function ImagePreviewBox({
           이미지를 불러오지 못했어요. 외부 링크가 공개되어 있는지 확인해 주세요.
         </div>
       ) : (
-        <img
+        <CachedImage
           src={trimmed}
           alt={alt}
           onError={() => setFailed(true)}
@@ -106,8 +107,9 @@ function CharacterScaleComparison({
   const comparePeer = peers.find(c => c.id === compareId) ?? null;
   const activeUrl = resolveCharacterImageUrl(character, previewEmotion);
   const peerUrl = comparePeer ? resolveCharacterImageUrl(comparePeer, '') : '';
-  const sampleBg = locations.map(l => resolveLocationImageUrl(l, 'day')).find(Boolean)
+  const rawSampleBg = locations.map(l => resolveLocationImageUrl(l, 'day')).find(Boolean)
     || (ratio === 'portrait' ? STAGE_FALLBACK_ASSETS.bgPortrait : STAGE_FALLBACK_ASSETS.bgLandscape);
+  const sampleBg = useCachedImageUrl(rawSampleBg);
 
   const compareChoices = [
     { value: '__guide__', label: '기본 실루엣 (100% 기준)' },
@@ -194,7 +196,7 @@ function CharacterScaleComparison({
         <div className="relative flex h-full w-full items-end justify-center gap-2 px-3 pt-4">
           {comparePeer ? (
             <div className="relative flex h-[86%] w-[44%] items-end justify-center">
-              <img
+              <CachedImage
                 src={isValidExternalImageUrl(peerUrl) ? peerUrl : STAGE_FALLBACK_ASSETS.char2}
                 alt={comparePeer.name || '비교 인물'}
                 className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-75 brightness-75 ${comparePeer.bottom_fade ? 'is-bottom-fade' : ''} ${breathingEnabled ? 'is-breathing' : ''}`}
@@ -208,7 +210,7 @@ function CharacterScaleComparison({
             </div>
           ) : (
             <div className="relative flex h-[86%] w-[40%] items-end justify-center">
-              <img
+              <CachedImage
                 src={STAGE_FALLBACK_ASSETS.char1}
                 alt="기준 실루엣"
                 className="stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-65"
@@ -218,7 +220,7 @@ function CharacterScaleComparison({
           )}
 
           <div className="relative flex h-[86%] w-[48%] items-end justify-center">
-            <img
+            <CachedImage
               src={isValidExternalImageUrl(activeUrl) ? activeUrl : STAGE_FALLBACK_ASSETS.char2}
               alt={character.name || '현재 인물'}
               className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${character.bottom_fade ? 'is-bottom-fade' : ''} ${breathingEnabled ? 'is-breathing' : ''}`}
@@ -432,8 +434,9 @@ export default function StageModeEditor({ config, onChange }: Props) {
   const sampleCharImg = (firstChar && isValidExternalImageUrl(resolveCharacterImageUrl(firstChar, '')))
     ? resolveCharacterImageUrl(firstChar, '')
     : STAGE_FALLBACK_ASSETS.char2;
-  const sampleBgImg = stage.locations.map(l => resolveLocationImageUrl(l, 'day')).find(Boolean)
+  const rawSampleBgImg = stage.locations.map(l => resolveLocationImageUrl(l, 'day')).find(Boolean)
     || STAGE_FALLBACK_ASSETS.bgLandscape;
+  const sampleBgImg = useCachedImageUrl(rawSampleBgImg);
 
   return (
     <div className="stage-mode-editor flex flex-col gap-4">
@@ -627,7 +630,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
                 </div>
               </div>
 
-              <img
+              <CachedImage
                 src={sampleCharImg}
                 alt={sampleSpeaker}
                 className={`stage-standing-figure pointer-events-none absolute bottom-0 left-1/2 h-[82%] -translate-x-1/2 object-contain object-bottom ${firstChar?.bottom_fade ? 'is-bottom-fade' : ''} ${stage.breathing_enabled ? 'is-breathing' : ''}`}

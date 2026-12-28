@@ -71,6 +71,8 @@ interface Props {
   onStageDisableMutedEmphasisToggle?: (v: boolean) => void;
   stageEmotesEnabled?: boolean;
   onStageEmotesToggle?: (v: boolean) => void;
+  stageTypewriterEnabled?: boolean;
+  onStageTypewriterToggle?: (v: boolean) => void;
   mobileChatMediaWide?: boolean;
   mobileChatMediaWideBusy?: boolean;
   onMobileChatMediaWideToggle?: (v: boolean) => void;
@@ -111,6 +113,7 @@ export default function SessionMenu({
   stageBreathingEnabled = true, onStageBreathingToggle,
   stageDisableMutedEmphasis = false, onStageDisableMutedEmphasisToggle,
   stageEmotesEnabled = true, onStageEmotesToggle,
+  stageTypewriterEnabled = false, onStageTypewriterToggle,
   mobileChatMediaWide = false, mobileChatMediaWideBusy = false, onMobileChatMediaWideToggle,
   sessionModel, onModelChange, sessionReasoning, onReasoningChange,
   errorLog, onClearErrors, onExportConversation, exportingConversation,
@@ -527,6 +530,12 @@ export default function SessionMenu({
               <label className="inu-switch-row inu-tall">
                 <span>감정 아이콘(이모트) 표시<small>인물 머리 옆 ! ? ♥ 💧 💢 … 팝업 표시 여부 (화면 표시만 제어)</small></span>
                 <Toggle aria-label="감정 아이콘 표시" checked={stageEmotesEnabled} onChange={onStageEmotesToggle} />
+              </label>
+            )}
+            {onStageTypewriterToggle && (
+              <label className="inu-switch-row inu-tall">
+                <span>타자기 텍스트 효과<small>대사와 지문이 한 글자씩 출력됩니다 (탭하면 즉시 전체 표시)</small></span>
+                <Toggle aria-label="타자기 텍스트 효과" checked={stageTypewriterEnabled} onChange={onStageTypewriterToggle} />
               </label>
             )}
           </section>

@@ -9,6 +9,7 @@ import {
   STAGE_FALLBACK_ASSETS,
   type PersonaStageImageConfig,
 } from '@/lib/stageConfig';
+import CachedImage from './CachedImage';
 import StageNameColorPicker from './StageNameColorPicker';
 import Toggle from './Toggle';
 import './StageModeEditor.css';
@@ -176,7 +177,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
               <div className="stage-preview-grid" />
               <div className="relative flex h-full w-full items-end justify-center gap-2 px-3 pt-3">
                 <div className="relative flex h-[86%] w-[40%] items-end justify-center">
-                  <img
+                  <CachedImage
                     src={STAGE_FALLBACK_ASSETS.char1}
                     alt="기준 실루엣"
                     className="stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-60"
@@ -184,7 +185,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                   />
                 </div>
                 <div className="relative flex h-[86%] w-[48%] items-end justify-center">
-                  <img
+                  <CachedImage
                     src={validUrl || STAGE_FALLBACK_ASSETS.char2}
                     alt={displayName}
                     className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${cfg.bottom_fade ? 'is-bottom-fade' : ''}`}

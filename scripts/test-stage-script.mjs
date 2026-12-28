@@ -13,6 +13,7 @@ const bundle = await build({
       export * from './src/lib/stageConfig';
       export * from './src/lib/stageDirectives';
       export * from './src/lib/stageScript';
+      export * from './src/lib/stageTypewriter';
       export * from './src/lib/prompt/assemble';
       export * from './src/lib/chatExport';
       export { default as remarkStageTag } from './src/lib/remarkStageTag';
@@ -419,7 +420,23 @@ NODE 04: COMPROMISED
   assert.deepEqual(parsedEp.beats[2].state.filters, [], 'fx::clear clears atmospheric particles');
   assert.equal(mod.stripStageDirectives('{{emote::루시:heart}}\n**루시** | "안녕!"'), '**루시** | "안녕!"');
 
-  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, emotes, particles & export tests passed.');
+  // Typewriter markdown-aware slicing tests
+  const twItalic = mod.sliceMarkdownForTypewriter('*그녀가 미소 지었다.*', 4);
+  assert.equal(twItalic.text, '*그녀가 *', 'closes open italic marker mid-typing');
+  assert.equal(twItalic.totalChars, 11);
+
+  const twBoldEmoji = mod.sliceMarkdownForTypewriter('**안녕** 😀!', 4);
+  assert.equal(twBoldEmoji.text, '**안녕** 😀', 'handles bold and surrogate-pair emoji cleanly');
+  assert.equal(twBoldEmoji.totalChars, 5);
+
+  const twZero = mod.sliceMarkdownForTypewriter('*지문*', 0);
+  assert.equal(twZero.text, '');
+  assert.equal(twZero.totalChars, 2);
+
+  const twFull = mod.sliceMarkdownForTypewriter('*지문* "대사"', 99);
+  assert.equal(twFull.text, '*지문* "대사"');
+
+  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, emotes, particles, typewriter & export tests passed.');
 } finally {
   unlinkSync(tempFile);
 }

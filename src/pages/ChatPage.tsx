@@ -326,6 +326,10 @@ export default function ChatPage() {
     try { return localStorage.getItem('inuchat.stageEmotesEnabled') !== '0'; }
     catch { return true; }
   });
+  const [stageTypewriterEnabled, setStageTypewriterEnabled] = useState(() => {
+    try { return localStorage.getItem('inuchat.stageTypewriterEnabled') === '1'; }
+    catch { return false; }
+  });
   const exchange = useUsdKrwRate();
   const turnPriceWarning = loadTurnPriceWarning();
   const [errorLog, setErrorLog] = useState<ErrorEntry[]>([]);
@@ -1692,6 +1696,7 @@ export default function ChatPage() {
             debugMode={debugMode}
             disableMutedEmphasis={stageDisableMutedEmphasis}
             emotesEnabled={stageEmotesEnabled}
+            typewriterEnabled={stageTypewriterEnabled}
           />
         </div>
       ) : (
@@ -1922,6 +1927,11 @@ export default function ChatPage() {
           onStageEmotesToggle={(v) => {
             setStageEmotesEnabled(v);
             try { localStorage.setItem('inuchat.stageEmotesEnabled', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
+          }}
+          stageTypewriterEnabled={stageTypewriterEnabled}
+          onStageTypewriterToggle={(v) => {
+            setStageTypewriterEnabled(v);
+            try { localStorage.setItem('inuchat.stageTypewriterEnabled', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
           }}
           mobileChatMediaWide={mobileMediaWide.enabled}
           mobileChatMediaWideBusy={mobileMediaWide.busy}

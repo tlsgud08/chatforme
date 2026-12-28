@@ -5,6 +5,8 @@ import type { GenerationProgress } from '@/lib/generationProgress';
 import { getSingleDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { buildLocationBackground, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
+import { sliceMarkdownForTypewriter, STAGE_TYPEWRITER_CHAR_MS } from '@/lib/stageTypewriter';
+import CachedImage from '../CachedImage';
 import MessageContent from '../MessageContent';
 import StatusCodeBlock from '../StatusCodeBlock';
 import InterfaceIcon from '../InterfaceIcon';
@@ -56,6 +58,7 @@ interface Props {
   debugMode?: boolean;
   disableMutedEmphasis?: boolean;
   emotesEnabled?: boolean;
+  typewriterEnabled?: boolean;
 }
 
 interface StageDebugOverride {
@@ -165,7 +168,7 @@ function CrossfadeStandingImg({
   return (
     <div className="stage-img-stack">
       {ghostSrc && (
-        <img
+        <CachedImage
           src={ghostSrc}
           alt=""
           aria-hidden="true"
@@ -174,7 +177,7 @@ function CrossfadeStandingImg({
           style={style}
         />
       )}
-      <img
+      <CachedImage
         key={src}
         src={src}
         alt={alt}
@@ -202,7 +205,7 @@ function CrossfadeCardImg({ src, alt }: { src: string; alt: string }) {
   return (
     <>
       {ghostSrc && (
-        <img
+        <CachedImage
           src={ghostSrc}
           alt=""
           aria-hidden="true"
@@ -210,7 +213,7 @@ function CrossfadeCardImg({ src, alt }: { src: string; alt: string }) {
           className="stage-card-crossfade-out"
         />
       )}
-      <img
+      <CachedImage
         key={src}
         src={src}
         alt={alt}
@@ -378,6 +381,7 @@ export default function StageView({
   debugMode = false,
   disableMutedEmphasis = false,
   emotesEnabled = true,
+  typewriterEnabled = false,
 }: Props) {
   const config = useMemo(() => normalizeStageConfig(stageConfig), [stageConfig]);
 
@@ -635,6 +639,83 @@ export default function StageView({
     return { indexInTurn, totalInTurn: turnBeats.length, remainingInTurn, canInterrupt };
   }, [beats, currentBeat, messages, sending, contextReady, disabledSend]);
 
+  // Typewriter text reveal (rendering-only toggle from the side menu).
+  const prefersReducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const typewriterActive = typewriterEnabled && !prefersReducedMotion;
+  const currentBeatId = currentBeat?.id ?? '';
+  const currentBeatText = currentBeat?.text ?? '';
+  const [revealedChars, setRevealedChars] = useState<number>(Number.POSITIVE_INFINITY);
+  const prevBeatRef = useRef<{ id: string; index: number; initialized: boolean }>({ id: '', index: 0, initialized: false });
+  const prevTypewriterRef = useRef<boolean>(typewriterActive);
+  const skipNextTypeRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const toggledOn = typewriterActive && !prevTypewriterRef.current;
+    prevTypewriterRef.current = typewriterActive;
+    if (!typewriterActive) {
+      skipNextTypeRef.current = false;
+      setRevealedChars(Number.POSITIVE_INFINITY);
+      prevBeatRef.current = { id: currentBeatId, index: beatIndex, initialized: true };
+      return;
+    }
+    if (toggledOn) {
+      skipNextTypeRef.current = false;
+      prevBeatRef.current = { id: currentBeatId, index: beatIndex, initialized: true };
+      setRevealedChars(0);
+      return;
+    }
+    if (!prevBeatRef.current.initialized) {
+      skipNextTypeRef.current = false;
+      prevBeatRef.current = { id: currentBeatId, index: beatIndex, initialized: true };
+      setRevealedChars(Number.POSITIVE_INFINITY);
+      return;
+    }
+    if (currentBeatId !== prevBeatRef.current.id) {
+      const movedBackward = beatIndex < prevBeatRef.current.index;
+      const skipAnim = skipNextTypeRef.current;
+      skipNextTypeRef.current = false;
+      prevBeatRef.current = { id: currentBeatId, index: beatIndex, initialized: true };
+      setRevealedChars(movedBackward || skipAnim ? Number.POSITIVE_INFINITY : 0);
+    } else {
+      prevBeatRef.current.index = beatIndex;
+    }
+  }, [typewriterActive, currentBeatId, beatIndex]);
+
+  const displayedBeat = useMemo(
+    () => (typewriterActive
+      ? sliceMarkdownForTypewriter(currentBeatText, revealedChars)
+      : { text: currentBeatText, totalChars: currentBeatText.length }),
+    [typewriterActive, currentBeatText, revealedChars],
+  );
+  const isTyping = typewriterActive && revealedChars < displayedBeat.totalChars;
+
+  useEffect(() => {
+    if (!isTyping) return;
+    let rafId = 0;
+    const startTime = performance.now();
+    const startChars = revealedChars;
+    let lastChars = startChars;
+    const target = displayedBeat.totalChars;
+
+    const tick = (now: number) => {
+      const next = Math.min(target, startChars + Math.floor((now - startTime) / STAGE_TYPEWRITER_CHAR_MS));
+      if (next > lastChars) {
+        lastChars = next;
+        setRevealedChars(next);
+      }
+      if (lastChars < target) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isTyping, displayedBeat.totalChars, currentBeatId]);
+
+  function finishTypingNow() {
+    setRevealedChars(Number.POSITIVE_INFINITY);
+  }
+
   // Keyboard navigation.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -650,6 +731,11 @@ export default function StageView({
       if (inEditable || logOpen || statusOpen) return;
       if (event.key === 'ArrowRight' || event.key === ' ' || event.key === 'Enter') {
         if (hideUi) { setHideUi(false); return; }
+        if (isTyping) {
+          event.preventDefault();
+          finishTypingNow();
+          return;
+        }
         if (!isLastBeat) {
           event.preventDefault();
           setBeatIndex(prev => Math.min(prev + 1, totalBeats - 1));
@@ -669,7 +755,7 @@ export default function StageView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [logOpen, statusOpen, debugOpen, hideUi, isLastBeat, beatIndex, totalBeats, parsed.latestStatusBlock]);
+  }, [logOpen, statusOpen, debugOpen, hideUi, isTyping, isLastBeat, beatIndex, totalBeats, parsed.latestStatusBlock]);
 
   function handleStageAdvance(event: MouseEvent<HTMLDivElement>) {
     if (hideUi) {
@@ -691,12 +777,18 @@ export default function StageView({
         return;
       }
     }
+    if (isTyping) {
+      finishTypingNow();
+      return;
+    }
     if (!isLastBeat) {
       setBeatIndex(prev => Math.min(prev + 1, totalBeats - 1));
     }
   }
 
   function handleSkip() {
+    skipNextTypeRef.current = true;
+    finishTypingNow();
     if (totalBeats > 0) setBeatIndex(totalBeats - 1);
   }
 
@@ -926,7 +1018,7 @@ export default function StageView({
           {isValidStageImageUrl(bgUrl) && (
             <>
               {!resolvedBg.matchedOrientation && (
-                <img
+                <CachedImage
                   key={`blur:${bgUrl}`}
                   src={bgUrl}
                   alt=""
@@ -935,7 +1027,7 @@ export default function StageView({
                   className="stage-bg-blur-fill"
                 />
               )}
-              <img
+              <CachedImage
                 key={bgUrl}
                 src={bgUrl}
                 alt={currentState.background?.locationName ?? '배경'}
@@ -974,7 +1066,7 @@ export default function StageView({
         {/* Full-screen Cutscene CG Layer */}
         {showCg && (
           <div className="stage-cg-layer">
-            <img
+            <CachedImage
               key={cgUrl}
               src={cgUrl}
               alt={currentState.cutscene?.name ?? '특수 컷신'}
@@ -1012,7 +1104,7 @@ export default function StageView({
       {/* Top-left Comm Hologram Inset */}
       {showComm && currentState.comm && !hideUi && (
         <div className="stage-comm-frame" aria-label={`통신: ${currentState.comm.name}`}>
-          <img src={currentState.comm.imageUrl} alt={currentState.comm.name} draggable={false} className="stage-comm-img" />
+          <CachedImage src={currentState.comm.imageUrl} alt={currentState.comm.name} draggable={false} className="stage-comm-img" />
           <div className="stage-comm-scanlines" />
           <div className="stage-comm-label flex items-center gap-1.5">
             <span className="inline-block h-2 w-0.5 rounded-full" style={{ backgroundColor: resolveStageColorCss(currentState.comm.color) }} />
@@ -1468,7 +1560,7 @@ export default function StageView({
                   <GenerationStatus progress={generationProgress} />
                 ) : currentBeat ? (
                   <MessageContent
-                    content={currentBeat.text}
+                    content={displayedBeat.text}
                     role={currentBeat.kind === 'user' ? 'user' : 'assistant'}
                     status="complete"
                     showImages={false}
@@ -1498,7 +1590,7 @@ export default function StageView({
                     </button>
                   )}
                 </div>
-                {!isLastBeat && (
+                {!isLastBeat && !isTyping && (
                   <span className="stage-next-caret text-xs" aria-hidden="true">▼</span>
                 )}
               </div>

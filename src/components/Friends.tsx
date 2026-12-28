@@ -5,6 +5,7 @@ import { useFriends } from '@/hooks/useFriends';
 import { friendActivityLabel, friendActivityDescription, friendPresenceLabel, type FriendOperation, type FriendView } from '@/lib/friends';
 import { showToast } from '@/lib/toast';
 import { showConfirmDialog } from '@/lib/dialog';
+import CachedImage from './CachedImage';
 import InterfaceIcon from './InterfaceIcon';
 import './Friends.css';
 
@@ -13,7 +14,7 @@ async function attempt(operation: () => Promise<void>) {
 }
 export function FriendAvatar({ friend, small = false }: { friend: FriendView; small?: boolean }) {
   return <span className={`friend-avatar${small ? ' friend-avatar-small' : ''}`}>
-    {friend.avatar_url ? <img src={friend.avatar_url} alt="" /> : <span>{friend.display_name?.[0] || '?'}</span>}
+    {friend.avatar_url ? <CachedImage src={friend.avatar_url} alt="" /> : <span>{friend.display_name?.[0] || '?'}</span>}
     <span className={`friend-presence-dot friend-presence-${friend.presence}`} />
   </span>;
 }

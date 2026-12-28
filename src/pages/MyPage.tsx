@@ -1,3 +1,4 @@
+import CachedImage from '@/components/CachedImage';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import ModernPageHeading from '@/components/ModernPageHeading';
 import { FriendsEntry } from '@/components/Friends';
@@ -203,7 +204,7 @@ export default function MyPage() {
         >
           <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-brand/20">
             {profile?.avatar_url ? (
-              <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" />
+              <CachedImage src={profile.avatar_url} alt="" className="h-full w-full object-cover" />
             ) : (
               <span className="text-3xl font-bold text-brand">{initial}</span>
             )}
