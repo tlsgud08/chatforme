@@ -90,14 +90,23 @@ export function sliceMarkdownForTypewriter(
     return { text: '', totalChars };
   }
 
-  // Close open inline tokens in reverse order, dropping any empty opening token at the end.
+  // Close open inline tokens in reverse order.
+  // CommonMark forbids whitespace immediately before a closing delimiter (e.g. `*word *`),
+  // so place the closing token before any trailing whitespace to prevent emphasis flicker.
   let closed = out;
   for (let s = closedStack.length - 1; s >= 0; s -= 1) {
     const item = closedStack[s];
-    if (item.charsInside === 0) {
-      closed = closed.slice(0, item.outStart) + closed.slice(item.outStart + item.token.length);
+    const inner = closed.slice(item.outStart + item.token.length);
+    if (item.charsInside === 0 || inner.trim().length === 0) {
+      closed = closed.slice(0, item.outStart) + inner;
     } else {
-      closed += item.token;
+      const trailingMatch = /(\s+)$/.exec(closed);
+      if (trailingMatch) {
+        const ws = trailingMatch[1];
+        closed = closed.slice(0, closed.length - ws.length) + item.token + ws;
+      } else {
+        closed += item.token;
+      }
     }
   }
 

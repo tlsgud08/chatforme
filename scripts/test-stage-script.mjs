@@ -422,8 +422,20 @@ NODE 04: COMPROMISED
 
   // Typewriter markdown-aware slicing tests
   const twItalic = mod.sliceMarkdownForTypewriter('*그녀가 미소 지었다.*', 4);
-  assert.equal(twItalic.text, '*그녀가 *', 'closes open italic marker mid-typing');
+  assert.equal(twItalic.text, '*그녀가* ', 'places closing italic marker before trailing space so CommonMark emphasis never flickers');
   assert.equal(twItalic.totalChars, 11);
+
+  // Every non-empty prefix of *그녀가 미소 지었다.* must parse as emphasis with no stray '*'
+  for (let k = 1; k <= 11; k += 1) {
+    const step = mod.sliceMarkdownForTypewriter('*그녀가 미소 지었다.*', k);
+    const tree = mod.fromMarkdown(step.text);
+    const para = tree.children[0];
+    assert.equal(para?.type, 'paragraph');
+    const hasEmphasis = para.children.some(c => c.type === 'emphasis');
+    const hasStrayStar = para.children.some(c => c.type === 'text' && c.value.includes('*'));
+    assert.equal(hasEmphasis, true, `step ${k} ("${step.text}") must stay emphasis`);
+    assert.equal(hasStrayStar, false, `step ${k} ("${step.text}") must not leak raw '*'`);
+  }
 
   const twBoldEmoji = mod.sliceMarkdownForTypewriter('**안녕** 😀!', 4);
   assert.equal(twBoldEmoji.text, '**안녕** 😀', 'handles bold and surrogate-pair emoji cleanly');
