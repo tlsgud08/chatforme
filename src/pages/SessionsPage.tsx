@@ -107,12 +107,38 @@ export default function SessionsPage() {
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase
         .from('sessions')
-        .select('id,title,work_id,is_archived,stage_mode,works(title,thumbnail_url,stage_config),personas(name),session_branch_members(group_id,is_main,position)')
+        .select('id,title,work_id,is_archived,stage_mode,works(title,thumbnail_url),personas(name),session_branch_members(group_id,is_main,position)')
         .eq('user_id', user!.id).is('multichat_room_id', null)
         .order('updated_at', { ascending: false }).abortSignal(signal);
       if (error) throw error;
 
-      return (data as unknown as SessionRow[]) ?? [];
+      const rows = ((data as unknown as SessionRow[]) ?? []);
+      const defaultCheckWorkIds = [...new Set(
+        rows.filter(r => r.stage_mode == null && r.work_id).map(r => r.work_id),
+      )];
+      if (defaultCheckWorkIds.length > 0) {
+        try {
+          const { data: stageRows } = await supabase
+            .from('work_stage_configs')
+            .select('work_id,config')
+            .in('work_id', defaultCheckWorkIds)
+            .abortSignal(signal);
+          if (Array.isArray(stageRows) && stageRows.length > 0) {
+            const byWork = new Map(
+              stageRows.map((row: { work_id: string; config?: { enabled?: boolean; default_mode?: 'standard' | 'stage' } | null }) => [row.work_id, row.config ?? null]),
+            );
+            return rows.map(row => (
+              row.works && byWork.has(row.work_id)
+                ? { ...row, works: { ...row.works, stage_config: byWork.get(row.work_id) ?? null } }
+                : row
+            ));
+          }
+        } catch {
+          // Non-fatal: still render the session list even if work_stage_configs lookup fails.
+        }
+      }
+
+      return rows;
     },
     enabled: !!user && viewTab !== 'multichat',
     staleTime: 30_000,

@@ -130,13 +130,6 @@ function renderCardSlot(
             draggable={false}
             className="stage-card-img"
           />
-          <img
-            src={slot.imageUrl}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            className="stage-card-blur"
-          />
         </div>
       </div>
     </div>

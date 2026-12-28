@@ -344,25 +344,25 @@
 /* Borderless staggered middle-zone panels for unregistered inline ![](url) images */
 .stage-card-layer {
   position: absolute;
-  top: 58px;
-  bottom: clamp(220px, 34dvh, 290px);
+  top: 62px;
+  bottom: clamp(228px, 35dvh, 295px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(100%, 920px);
+  width: min(100%, 880px);
   z-index: 6;
   pointer-events: none;
 }
 
 .stage-card-item {
   position: absolute;
-  width: min(74%, 340px);
+  width: min(56%, 230px);
   transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
   z-index: 1;
 }
 
 .stage-card-item.align-left {
   left: 0;
-  top: 4%;
+  top: 6%;
 }
 
 .stage-card-item.align-left.is-solo {
@@ -372,7 +372,7 @@
 
 .stage-card-item.align-right {
   right: 0;
-  bottom: 4%;
+  bottom: 6%;
 }
 
 .stage-card-item.align-right.is-solo {
@@ -393,19 +393,19 @@
 
 @media (min-width: 768px) and (orientation: landscape) {
   .stage-card-layer {
-    top: 62px;
-    bottom: clamp(210px, 32dvh, 270px);
+    top: 64px;
+    bottom: clamp(212px, 32dvh, 272px);
   }
   .stage-card-item {
-    width: min(50%, 430px);
+    width: min(38%, 340px);
   }
   .stage-card-item.align-left {
     left: 2%;
-    top: 6%;
+    top: 8%;
   }
   .stage-card-item.align-right {
     right: 2%;
-    bottom: 6%;
+    bottom: 8%;
   }
 }
 
@@ -435,58 +435,36 @@
 }
 
 .stage-card-frame.is-dimmed {
-  filter: brightness(0.62) saturate(0.84);
+  filter: brightness(0.65) saturate(0.86);
   transform: scale(0.96);
 }
 
-.stage-card-img,
-.stage-card-blur {
+.stage-card-img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 22%;
+  object-position: center 20%;
   transform: scaleX(var(--slot-flip, 1));
 }
 
-.stage-card-blur {
-  filter: blur(10px) saturate(1.06);
-  transform: scaleX(var(--slot-flip, 1)) scale(1.04);
-  pointer-events: none;
-}
-
-/* Left-side image: soften & blur its center-facing right edge */
+/* Left-side image: softly feather just the center-facing right edge */
 .stage-card-frame.edge-right .stage-card-img {
-  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 66%, rgba(0, 0, 0, 0.45) 84%, transparent 100%);
-  mask-image: linear-gradient(to right, #000 0%, #000 66%, rgba(0, 0, 0, 0.45) 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 84%, transparent 100%);
 }
 
-.stage-card-frame.edge-right .stage-card-blur {
-  -webkit-mask-image: linear-gradient(to right, transparent 54%, rgba(0, 0, 0, 0.9) 80%, transparent 100%);
-  mask-image: linear-gradient(to right, transparent 54%, rgba(0, 0, 0, 0.9) 80%, transparent 100%);
-}
-
-/* Right-side image: soften & blur its center-facing left edge */
+/* Right-side image: softly feather just the center-facing left edge */
 .stage-card-frame.edge-left .stage-card-img {
-  -webkit-mask-image: linear-gradient(to left, #000 0%, #000 66%, rgba(0, 0, 0, 0.45) 84%, transparent 100%);
-  mask-image: linear-gradient(to left, #000 0%, #000 66%, rgba(0, 0, 0, 0.45) 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to left, #000 0%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 0%, #000 84%, transparent 100%);
 }
 
-.stage-card-frame.edge-left .stage-card-blur {
-  -webkit-mask-image: linear-gradient(to left, transparent 54%, rgba(0, 0, 0, 0.9) 80%, transparent 100%);
-  mask-image: linear-gradient(to left, transparent 54%, rgba(0, 0, 0, 0.9) 80%, transparent 100%);
-}
-
-/* Center image (when 3 slots active): soften & blur both left and right edges */
+/* Center image (when 3 slots active): softly feather both side edges */
 .stage-card-frame.edge-both .stage-card-img {
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 22%, #000 78%, transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0%, #000 22%, #000 78%, transparent 100%);
-}
-
-.stage-card-frame.edge-both .stage-card-blur {
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 14%, transparent 32%, transparent 68%, rgba(0, 0, 0, 0.85) 86%, transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.85) 14%, transparent 32%, transparent 68%, rgba(0, 0, 0, 0.85) 86%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%);
 }
 
 /* Comm hologram inset (Nikke Shifty style) */
