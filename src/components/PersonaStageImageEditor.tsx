@@ -2,6 +2,8 @@ import { useState, type CSSProperties } from 'react';
 import {
   clampOffsetY,
   clampScale,
+  clampSideFade,
+  stageStandingFadeMaskStyle,
   stageStandingRenderScale,
   isValidExternalImageUrl,
   normalizePersonaStageImage,
@@ -108,6 +110,29 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                 aria-label="페르소나 하단부 페이드"
               />
             </div>
+            <div className="grid grid-cols-2 gap-2 border-t border-white/5 pt-1.5">
+              {([
+                ['left_fade', '좌측 페이드'],
+                ['right_fade', '우측 페이드'],
+              ] as const).map(([key, label]) => (
+                <div key={key}>
+                  <div className="mb-0.5 flex justify-between text-[11px] text-slate-400">
+                    <span>{label}</span>
+                    <span className="tabular-nums text-slate-200">{cfg[key] ?? 0}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={50}
+                    step={1}
+                    value={cfg[key] ?? 0}
+                    aria-label={`페르소나 ${label} 영역`}
+                    onChange={e => patch({ [key]: clampSideFade(Number(e.target.value)) })}
+                    className="w-full"
+                  />
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -189,8 +214,9 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                   <CachedImage
                     src={validUrl || STAGE_FALLBACK_ASSETS.char2}
                     alt={displayName}
-                    className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${cfg.bottom_fade ? 'is-bottom-fade' : ''}`}
+                    className="stage-standing-figure max-h-full max-w-full object-contain object-bottom"
                     style={{
+                      ...stageStandingFadeMaskStyle(cfg),
                       '--stage-scale': stageStandingRenderScale(cfg.scale),
                       '--stage-offset-y': `${cfg.offset_y}%`,
                       '--stage-flip': previewFlipped ? -1 : 1,

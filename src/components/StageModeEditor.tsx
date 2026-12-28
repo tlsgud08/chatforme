@@ -9,6 +9,7 @@ import {
   resolveCharacterImageUrl,
   resolveLocationImageUrl,
   resolveStageColorCss,
+  stageStandingFadeMaskStyle,
   STAGE_AFFINITY_ICONS,
   STAGE_CUTSCENE_CATEGORIES,
   STAGE_DIALOGUE_SHAPES,
@@ -404,8 +405,8 @@ export default function StageModeEditor({ config, onChange }: Props) {
               <CachedImage
                 src={sampleCharImg}
                 alt={sampleSpeaker}
-                className={`stage-standing-figure pointer-events-none absolute bottom-0 left-1/2 h-[82%] -translate-x-1/2 object-contain object-bottom ${firstChar?.bottom_fade ? 'is-bottom-fade' : ''} ${stage.breathing_enabled ? 'is-breathing' : ''}`}
-                style={{ '--stage-scale': 1, '--stage-offset-y': '0%', '--stage-flip': firstChar?.flip ? -1 : 1 } as CSSProperties}
+                className={`stage-standing-figure pointer-events-none absolute bottom-0 left-1/2 h-[82%] -translate-x-1/2 object-contain object-bottom ${stage.breathing_enabled ? 'is-breathing' : ''}`}
+                style={{ ...(firstChar ? stageStandingFadeMaskStyle(firstChar) : undefined), '--stage-scale': 1, '--stage-offset-y': '0%', '--stage-flip': firstChar?.flip ? -1 : 1 } as CSSProperties}
               />
 
               <div className={`stage-dialogue-preview relative z-10 shape-${stage.ui.dialogue_shape}`}>

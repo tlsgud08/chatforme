@@ -53,6 +53,8 @@ export interface StageSlotCharacter {
   portraitOffsetY: number;
   portraitEdgeOffset: number;
   bottomFade: boolean;
+  leftFade: number;
+  rightFade: number;
   flip: boolean;
   autoFlip: boolean;
   facing: StageCharacterFacing;
@@ -389,6 +391,8 @@ function makeSlotCharacter(
       ? (character.portrait_edge_offset ?? character.edge_offset ?? 0)
       : (character?.edge_offset ?? 0),
     bottomFade: character?.bottom_fade === true,
+    leftFade: character?.left_fade ?? 0,
+    rightFade: character?.right_fade ?? 0,
     flip: manualFlip,
     autoFlip,
     facing,
@@ -1022,6 +1026,8 @@ function buildPersonaStageCharacter(persona?: StagePersonaOption | null): StageC
     auto_flip: img.auto_flip === true,
     facing: img.facing === 'left' ? 'left' : 'right',
     bottom_fade: img.bottom_fade === true,
+    left_fade: img.left_fade ?? 0,
+    right_fade: img.right_fade ?? 0,
     emotions: [],
   };
 }

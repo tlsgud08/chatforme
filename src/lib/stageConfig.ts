@@ -89,6 +89,10 @@ export interface StageCharacter {
   facing?: StageCharacterFacing;
   /** Softly fade out the lower edge of cowboy-shot standing artwork (default false). */
   bottom_fade?: boolean;
+  /** Left-edge fade width as % of image width (0~50, default 0 = off). */
+  left_fade?: number;
+  /** Right-edge fade width as % of image width (0~50, default 0 = off). */
+  right_fade?: number;
   /** Horizontal offset percentage (-30~30, default 0) for emote icon anchor. */
   emote_offset_x?: number;
   /** Vertical offset percentage (-25~40, default 0) for emote icon anchor. */
@@ -162,6 +166,8 @@ export interface PersonaStageImageConfig {
   auto_flip?: boolean;
   facing?: StageCharacterFacing;
   bottom_fade?: boolean;
+  left_fade?: number;
+  right_fade?: number;
 }
 
 export function createDefaultPersonaStageImage(): PersonaStageImageConfig {
@@ -174,6 +180,8 @@ export function createDefaultPersonaStageImage(): PersonaStageImageConfig {
     auto_flip: false,
     facing: 'right',
     bottom_fade: false,
+    left_fade: 0,
+    right_fade: 0,
   };
 }
 
@@ -207,6 +215,8 @@ export function normalizePersonaStageImage(raw: unknown): PersonaStageImageConfi
     auto_flip: obj.auto_flip === true,
     facing: obj.facing === 'left' ? 'left' : 'right',
     bottom_fade: obj.bottom_fade === true,
+    left_fade: clampSideFade(obj.left_fade),
+    right_fade: clampSideFade(obj.right_fade),
   };
 }
 
@@ -256,6 +266,56 @@ export function clampEmoteOffsetY(value: unknown): number {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return 0;
   return Math.max(-25, Math.min(40, Math.round(num)));
+}
+
+/** Side fade width as % of image width (0~50, default 0 = off). */
+export function clampSideFade(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.min(50, Math.round(num)));
+}
+
+export interface StageStandingFade {
+  bottom_fade?: boolean;
+  left_fade?: number;
+  right_fade?: number;
+}
+
+/**
+ * Mask style fading only the configured edges of a standing image.
+ * Bottom fade keeps its existing gradient; left/right fades are transparent
+ * at the edge and fully opaque once past the configured width (% of image
+ * width), so the rest of the artwork is untouched. Returns undefined when
+ * every fade is off, preserving the previous rendering exactly.
+ */
+export function stageStandingFadeMaskStyle(fade: StageStandingFade): {
+  WebkitMaskImage: string;
+  maskImage: string;
+  WebkitMaskComposite: string;
+  maskComposite: string;
+} | undefined {
+  const left = clampSideFade(fade.left_fade);
+  const right = clampSideFade(fade.right_fade);
+  if (!fade.bottom_fade && left === 0 && right === 0) return undefined;
+  const layers: string[] = [];
+  if (left > 0 || right > 0) {
+    const stops = [
+      left > 0 ? `transparent 0%, #000 ${left}%` : '#000 0%',
+      right > 0 ? `#000 ${100 - right}%, transparent 100%` : '#000 100%',
+    ];
+    layers.push(`linear-gradient(to right, ${stops.join(', ')})`);
+  }
+  if (fade.bottom_fade) {
+    layers.push('linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.45) 3.5%, #000 8.5%, #000 100%)');
+  }
+  const maskImage = layers.join(', ');
+  return {
+    WebkitMaskImage: maskImage,
+    maskImage,
+    // Intersect layers so side and bottom fades combine instead of overriding.
+    WebkitMaskComposite: 'source-in',
+    maskComposite: 'intersect',
+  };
 }
 
 function normalizeHex(value: unknown, fallback: string): string {
@@ -326,6 +386,8 @@ export function normalizeStageCharacters(raw: unknown): StageCharacter[] {
         auto_flip: item.auto_flip === true,
         facing: item.facing === 'left' ? 'left' : 'right',
         bottom_fade: item.bottom_fade === true,
+        left_fade: clampSideFade(item.left_fade),
+        right_fade: clampSideFade(item.right_fade),
         emote_offset_x: clampEmoteOffsetX(item.emote_offset_x),
         emote_offset_y: clampEmoteOffsetY(item.emote_offset_y),
         flip: item.flip === true,

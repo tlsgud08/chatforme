@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUp, Bug, ChevronDown, ChevronUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight, X } from 'lucide-react';
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
-import { getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, stageStandingRenderScale, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
+import { getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, stageStandingFadeMaskStyle, stageStandingRenderScale, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { DEFAULT_STAGE_PORTRAIT_LAYOUT, fetchStageLayoutSettings, stageLayoutSettingsQueryKey, stageLayoutSettingsStaleTime, stagePortraitLayoutCssVars } from '@/lib/stageLayoutSettings';
 import { buildLocationBackground, buildPersonaStageSlot, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
@@ -269,9 +269,9 @@ function renderStandingEntry(
     'stage-slot-img',
     slot.closeup ? 'is-closeup' : '',
     slot.silhouette ? 'is-silhouette' : '',
-    slot.bottomFade ? 'is-bottom-fade' : '',
   ].filter(Boolean).join(' ');
   const imgStyle = {
+    ...stageStandingFadeMaskStyle({ bottom_fade: slot.bottomFade, left_fade: slot.leftFade, right_fade: slot.rightFade }),
     '--slot-scale': stageStandingRenderScale(effectiveScale),
     '--slot-offset-x': `${effectiveOffsetX}%`,
     '--slot-offset-y': `${effectiveOffsetY}%`,
