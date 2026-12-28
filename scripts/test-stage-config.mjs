@@ -288,6 +288,30 @@ try {
   assert.equal(mod.findStageCharacterBySpeaker(mergedWithPlugin.characters, '에린 린')?.id, 'p-char-1');
   assert.equal(mod.resolveCharacterImageUrl(mergedWithPlugin.characters[2], '미소'), 'https://example.com/erin_smile.png');
 
+  // 8. Edge offset, separate portrait transforms, and emote offsets
+  const tunedChars = mod.normalizeStageCharacters([
+    {
+      id: 'tuned-1',
+      name: '튜닝',
+      scale: 105,
+      offset_y: -8,
+      edge_offset: 14,
+      sync_orientation: false,
+      portrait_scale: 122,
+      portrait_offset_y: -15,
+      portrait_edge_offset: -9,
+      emote_offset_x: 12,
+      emote_offset_y: 18,
+    },
+  ]);
+  assert.equal(tunedChars[0].edge_offset, 14);
+  assert.equal(tunedChars[0].sync_orientation, false);
+  assert.equal(tunedChars[0].portrait_scale, 122);
+  assert.equal(tunedChars[0].portrait_offset_y, -15);
+  assert.equal(tunedChars[0].portrait_edge_offset, -9);
+  assert.equal(tunedChars[0].emote_offset_x, 12);
+  assert.equal(tunedChars[0].emote_offset_y, 18);
+
   console.log('Stage config & prompt scoping tests passed.');
 } finally {
   unlinkSync(tempFile);

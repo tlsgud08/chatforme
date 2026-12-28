@@ -18,22 +18,22 @@
 
 @keyframes stage-breathe {
   0%, 100% {
-    transform: translateY(var(--stage-offset-y, 0%)) scaleX(var(--stage-flip, 1)) scale(var(--stage-scale, 1));
+    transform: translate(var(--stage-offset-x, 0%), var(--stage-offset-y, 0%)) scaleX(var(--stage-flip, 1)) scale(var(--stage-scale, 1));
   }
   50% {
-    transform: translateY(calc(var(--stage-offset-y, 0%) - 0.35%)) scaleX(var(--stage-flip, 1)) scale(calc(var(--stage-scale, 1) * 1.008), calc(var(--stage-scale, 1) * 1.012));
+    transform: translate(var(--stage-offset-x, 0%), calc(var(--stage-offset-y, 0%) - 0.35%)) scaleX(var(--stage-flip, 1)) scale(calc(var(--stage-scale, 1) * 1.008), calc(var(--stage-scale, 1) * 1.012));
   }
 }
 
 .stage-standing-figure {
   transform-origin: center bottom;
-  transform: translateY(var(--stage-offset-y, 0%)) scaleX(var(--stage-flip, 1)) scale(var(--stage-scale, 1));
+  transform: translate(var(--stage-offset-x, 0%), var(--stage-offset-y, 0%)) scaleX(var(--stage-flip, 1)) scale(var(--stage-scale, 1));
   transition: transform 180ms ease, filter 180ms ease;
 }
 
 .stage-standing-figure.is-bottom-fade {
-  -webkit-mask-image: linear-gradient(to top, transparent 0%, #000 18%, #000 100%);
-  mask-image: linear-gradient(to top, transparent 0%, #000 18%, #000 100%);
+  -webkit-mask-image: linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.45) 3.5%, #000 8.5%, #000 100%);
+  mask-image: linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.45) 3.5%, #000 8.5%, #000 100%);
 }
 
 .stage-standing-figure.is-breathing {
@@ -137,4 +137,23 @@
     transparent 0 3px,
     rgba(255, 255, 255, 0.05) 3px 4px
   );
+}
+
+.stage-preview-stage .stage-emote-badge {
+  position: absolute;
+  top: calc(12% + var(--emote-offset-y, 0%));
+  z-index: 12;
+  pointer-events: none;
+}
+
+.stage-preview-stage .stage-emote-badge.is-preview {
+  animation: none;
+}
+
+.stage-preview-stage .stage-emote-badge.anchor-right {
+  right: calc(14% - var(--emote-offset-x, 0%));
+}
+
+.stage-preview-stage .stage-emote-badge.anchor-left {
+  left: calc(14% - var(--emote-offset-x, 0%));
 }

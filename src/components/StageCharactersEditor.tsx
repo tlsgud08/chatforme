@@ -1,6 +1,8 @@
 import { useState, type CSSProperties } from 'react';
 import CachedImage, { useCachedImageUrl } from './CachedImage';
 import {
+  clampEmoteOffsetX,
+  clampEmoteOffsetY,
   clampOffsetY,
   clampScale,
   DEFAULT_STAGE_UI,
@@ -19,6 +21,7 @@ import {
 } from '@/lib/stageConfig';
 import ChoiceDropdown from './ChoiceDropdown';
 import InterfaceIcon from './InterfaceIcon';
+import StageEmoteBadge from './stage/StageEmoteBadge';
 import StageNameColorPicker from './StageNameColorPicker';
 import Toggle from './Toggle';
 import './StageModeEditor.css';
@@ -38,6 +41,10 @@ export function CharacterScaleComparison({
   breathingEnabled,
   previewEmotion,
   ui,
+  ratio,
+  onRatioChange,
+  showEmotePreview,
+  onToggleEmotePreview,
 }: {
   character: StageCharacter;
   allCharacters: StageCharacter[];
@@ -45,10 +52,13 @@ export function CharacterScaleComparison({
   breathingEnabled: boolean;
   previewEmotion: string;
   ui: StageUiAppearance;
+  ratio: 'landscape' | 'portrait';
+  onRatioChange: (next: 'landscape' | 'portrait') => void;
+  showEmotePreview: boolean;
+  onToggleEmotePreview: () => void;
 }) {
   const peers = allCharacters.filter(c => c.id !== character.id);
   const [compareId, setCompareId] = useState<string>('__guide__');
-  const [ratio, setRatio] = useState<'landscape' | 'portrait'>('landscape');
 
   const comparePeer = peers.find(c => c.id === compareId) ?? null;
   const activeUrl = resolveCharacterImageUrl(character, previewEmotion);
@@ -64,7 +74,19 @@ export function CharacterScaleComparison({
     ...peers.map(c => ({ value: c.id, label: c.name.trim() || c.aliases.find(a => a.trim())?.trim() || c.full_name.trim() || '이름 없는 인물' })),
   ];
 
-  const activeScale = resolveCharacterScale(character, previewEmotion);
+  const usePortraitTransform = ratio === 'portrait' && character.sync_orientation === false;
+  const effectiveCharForScale = usePortraitTransform
+    ? { ...character, scale: character.portrait_scale ?? character.scale }
+    : character;
+  const activeScale = resolveCharacterScale(effectiveCharForScale, previewEmotion);
+  const activeOffsetY = usePortraitTransform ? (character.portrait_offset_y ?? character.offset_y) : character.offset_y;
+  const activeEdge = usePortraitTransform ? (character.portrait_edge_offset ?? character.edge_offset ?? 0) : (character.edge_offset ?? 0);
+
+  const peerUsePortrait = comparePeer && ratio === 'portrait' && comparePeer.sync_orientation === false;
+  const peerScale = comparePeer ? (peerUsePortrait ? (comparePeer.portrait_scale ?? comparePeer.scale) : comparePeer.scale) : 100;
+  const peerOffsetY = comparePeer ? (peerUsePortrait ? (comparePeer.portrait_offset_y ?? comparePeer.offset_y) : comparePeer.offset_y) : 0;
+  const peerEdge = comparePeer ? (peerUsePortrait ? (comparePeer.portrait_edge_offset ?? comparePeer.edge_offset ?? 0) : (comparePeer.edge_offset ?? 0)) : 0;
+
   const peerFlipped = comparePeer
     ? (comparePeer.auto_flip ? shouldAutoFlipForPosition(comparePeer, 'left') : comparePeer.flip === true)
     : false;
@@ -97,17 +119,27 @@ export function CharacterScaleComparison({
             onChange={setCompareId}
             triggerClass="rounded-lg bg-surface px-2.5 py-1.5 text-xs text-slate-200"
           />
+          <button
+            type="button"
+            aria-pressed={showEmotePreview}
+            onClick={onToggleEmotePreview}
+            className={`rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
+              showEmotePreview ? 'bg-pink-500/25 text-pink-200 ring-1 ring-pink-400/50' : 'bg-surface text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            ♥ 아이콘
+          </button>
           <div className="flex rounded-lg bg-surface p-0.5 text-[11px]">
             <button
               type="button"
-              onClick={() => setRatio('landscape')}
+              onClick={() => onRatioChange('landscape')}
               className={`rounded-md px-2 py-1 ${ratio === 'landscape' ? 'bg-brand text-white' : 'text-slate-400'}`}
             >
               가로형
             </button>
             <button
               type="button"
-              onClick={() => setRatio('portrait')}
+              onClick={() => onRatioChange('portrait')}
               className={`rounded-md px-2 py-1 ${ratio === 'portrait' ? 'bg-brand text-white' : 'text-slate-400'}`}
             >
               세로형
@@ -117,7 +149,7 @@ export function CharacterScaleComparison({
       </div>
 
       <div
-        className={`stage-preview-stage mx-auto w-full ${ratio === 'portrait' ? 'aspect-[9/14] max-w-[260px]' : 'aspect-[16/9]'}`}
+        className={`stage-preview-stage mx-auto w-full ${ratio === 'portrait' ? 'aspect-[9/16] max-w-[240px]' : 'aspect-[16/9]'}`}
         style={{
           ...dialoguePreviewStyle,
           backgroundImage: `linear-gradient(to top, rgba(9,13,22,0.72), rgba(9,13,22,0.22)), url(${sampleBg})`,
@@ -130,7 +162,7 @@ export function CharacterScaleComparison({
         {/* Top corner scale pills so they never cover the dialogue box */}
         <div className="pointer-events-none absolute inset-x-2.5 top-2 z-10 flex items-center justify-between gap-2">
           <span className="whitespace-nowrap rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-slate-300">
-            {comparePeer ? `${comparePeer.name || '비교 인물'} (${comparePeer.scale}%)` : '기준 100%'}
+            {comparePeer ? `${comparePeer.name || '비교 인물'} (${peerScale}%)` : '기준 100%'}
           </span>
           <span
             className="whitespace-nowrap rounded bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white"
@@ -141,44 +173,55 @@ export function CharacterScaleComparison({
         </div>
 
         {/* Standing figures */}
-        <div className="relative flex h-full w-full items-end justify-center gap-2 px-3 pt-4">
+        <div className={`relative flex h-full w-full items-end justify-center ${ratio === 'portrait' ? 'pb-[9%]' : 'gap-2 px-3 pt-4'}`}>
           {comparePeer ? (
-            <div className="relative flex h-[86%] w-[44%] items-end justify-center">
+            <div className={`relative flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[25%] h-[78%] w-[82%] -translate-x-1/2' : 'h-[86%] w-[44%]'}`}>
               <CachedImage
                 src={isValidExternalImageUrl(peerUrl) ? peerUrl : STAGE_FALLBACK_ASSETS.char2}
                 alt={comparePeer.name || '비교 인물'}
                 className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-75 brightness-75 ${comparePeer.bottom_fade ? 'is-bottom-fade' : ''} ${breathingEnabled ? 'is-breathing' : ''}`}
                 style={{
-                  '--stage-scale': comparePeer.scale / 100,
-                  '--stage-offset-y': `${comparePeer.offset_y}%`,
+                  '--stage-scale': peerScale / 100,
+                  '--stage-offset-x': `${-peerEdge}%`,
+                  '--stage-offset-y': `${peerOffsetY}%`,
                   '--stage-flip': peerFlipped ? -1 : 1,
                   '--stage-breathe-delay': '-1.7s',
                 } as CSSProperties}
               />
             </div>
           ) : (
-            <div className="relative flex h-[86%] w-[40%] items-end justify-center">
+            <div className={`relative flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[25%] h-[78%] w-[78%] -translate-x-1/2' : 'h-[86%] w-[40%]'}`}>
               <CachedImage
                 src={STAGE_FALLBACK_ASSETS.char1}
                 alt="기준 실루엣"
                 className="stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-65"
-                style={{ '--stage-scale': 1, '--stage-offset-y': '0%', '--stage-flip': 1 } as CSSProperties}
+                style={{ '--stage-scale': 1, '--stage-offset-x': '0%', '--stage-offset-y': '0%', '--stage-flip': 1 } as CSSProperties}
               />
             </div>
           )}
 
-          <div className="relative flex h-[86%] w-[48%] items-end justify-center">
+          <div className={`relative flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[75%] h-[78%] w-[82%] -translate-x-1/2' : 'h-[86%] w-[48%]'}`}>
             <CachedImage
               src={isValidExternalImageUrl(activeUrl) ? activeUrl : STAGE_FALLBACK_ASSETS.char2}
               alt={character.name || '현재 인물'}
               className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${character.bottom_fade ? 'is-bottom-fade' : ''} ${breathingEnabled ? 'is-breathing' : ''}`}
               style={{
                 '--stage-scale': activeScale / 100,
-                '--stage-offset-y': `${character.offset_y}%`,
+                '--stage-offset-x': `${activeEdge}%`,
+                '--stage-offset-y': `${activeOffsetY}%`,
                 '--stage-flip': charFlipped ? -1 : 1,
                 '--stage-breathe-delay': '0s',
               } as CSSProperties}
             />
+            {showEmotePreview && (
+              <StageEmoteBadge
+                emote="heart"
+                anchor="left"
+                offsetX={character.emote_offset_x ?? 0}
+                offsetY={character.emote_offset_y ?? 0}
+                staticPreview
+              />
+            )}
           </div>
         </div>
 
@@ -212,6 +255,8 @@ export default function StageCharactersEditor({
   ui = DEFAULT_STAGE_UI,
 }: Props) {
   const [previewEmotions, setPreviewEmotions] = useState<Record<string, string>>({});
+  const [previewRatios, setPreviewRatios] = useState<Record<string, 'landscape' | 'portrait'>>({});
+  const [emotePreviews, setEmotePreviews] = useState<Record<string, boolean>>({});
 
   function addCharacter() {
     const next: StageCharacter = {
@@ -223,9 +268,16 @@ export default function StageCharactersEditor({
       default_image_url: '',
       scale: 100,
       offset_y: 0,
+      edge_offset: 0,
+      sync_orientation: true,
+      portrait_scale: 100,
+      portrait_offset_y: 0,
+      portrait_edge_offset: 0,
       auto_flip: false,
       facing: 'right',
       bottom_fade: false,
+      emote_offset_x: 0,
+      emote_offset_y: 0,
       emotions: [],
     };
     onChange([...characters, next]);
@@ -475,60 +527,230 @@ export default function StageCharactersEditor({
               />
             </div>
 
-            {/* 크기 & 높이 조절 + 실시간 비교 미리보기 */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <div className="mb-1 flex justify-between text-xs text-slate-400">
-                  <span>이미지 크기 (비율)</span>
-                  <span className="tabular-nums text-slate-200">{ch.scale}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={50}
-                  max={150}
-                  step={1}
-                  value={ch.scale}
-                  aria-label={`${ch.name || `인물 ${idx + 1}`} 이미지 크기`}
-                  onChange={e => patchCharacter(ch.id, { scale: clampScale(Number(e.target.value)) })}
-                  className="w-full"
-                />
-                <div className="flex justify-between text-[10px] text-slate-500">
-                  <span>50% (작게)</span>
-                  <span>100%</span>
-                  <span>150% (크게)</span>
-                </div>
-              </div>
-              <div>
-                <div className="mb-1 flex justify-between text-xs text-slate-400">
-                  <span>상하 위치 미세조정</span>
-                  <span className="tabular-nums text-slate-200">{ch.offset_y > 0 ? `+${ch.offset_y}%` : `${ch.offset_y}%`}</span>
-                </div>
-                <input
-                  type="range"
-                  min={-30}
-                  max={30}
-                  step={1}
-                  value={ch.offset_y}
-                  aria-label={`${ch.name || `인물 ${idx + 1}`} 상하 위치`}
-                  onChange={e => patchCharacter(ch.id, { offset_y: clampOffsetY(Number(e.target.value)) })}
-                  className="w-full"
-                />
-                <div className="flex justify-between text-[10px] text-slate-500">
-                  <span>위로</span>
-                  <span>0%</span>
-                  <span>아래로</span>
-                </div>
-              </div>
-            </div>
+            {/* 크기 · 위치 조절 (가로/세로 동기화 토글 + 모서리 밀착도 + 감정 아이콘 위치) */}
+            {(() => {
+              const ratio = previewRatios[ch.id] ?? 'landscape';
+              const syncOrientation = ch.sync_orientation !== false;
+              const editingPortrait = !syncOrientation && ratio === 'portrait';
+              const activeScaleVal = editingPortrait ? (ch.portrait_scale ?? ch.scale) : ch.scale;
+              const activeOffsetYVal = editingPortrait ? (ch.portrait_offset_y ?? ch.offset_y) : ch.offset_y;
+              const activeEdgeVal = editingPortrait ? (ch.portrait_edge_offset ?? ch.edge_offset ?? 0) : (ch.edge_offset ?? 0);
+              const emoteX = ch.emote_offset_x ?? 0;
+              const emoteY = ch.emote_offset_y ?? 0;
+              const hasCustomEmote = emoteX !== 0 || emoteY !== 0;
+              const showEmote = emotePreviews[ch.id] === true;
 
-            <CharacterScaleComparison
-              character={ch}
-              allCharacters={characters}
-              locations={locations}
-              breathingEnabled={breathingEnabled}
-              previewEmotion={activeEmotion}
-              ui={ui}
-            />
+              return (
+                <>
+                  <div className="space-y-3 rounded-xl border border-surface2 bg-surface2/30 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-medium text-slate-200">가로형 · 세로형 크기/위치 동기화</span>
+                        <p className="text-[11px] text-slate-400">
+                          끄면 가로형(PC)과 세로형(모바일)의 크기·상하·모서리 위치를 각각 따로 조정할 수 있어요.
+                        </p>
+                      </div>
+                      <Toggle
+                        checked={syncOrientation}
+                        onChange={nextSync => {
+                          if (!nextSync) {
+                            patchCharacter(ch.id, {
+                              sync_orientation: false,
+                              portrait_scale: ch.portrait_scale ?? ch.scale,
+                              portrait_offset_y: ch.portrait_offset_y ?? ch.offset_y,
+                              portrait_edge_offset: ch.portrait_edge_offset ?? ch.edge_offset ?? 0,
+                            });
+                          } else {
+                            patchCharacter(ch.id, { sync_orientation: true });
+                          }
+                        }}
+                        aria-label={`${ch.name || `인물 ${idx + 1}`} 가로형 세로형 동기화`}
+                      />
+                    </div>
+
+                    {!syncOrientation && (
+                      <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2 text-[11px]">
+                        <span className="text-slate-400">현재 편집 대상</span>
+                        <div className="flex rounded-lg bg-surface p-0.5">
+                          {([
+                            ['landscape', '가로형 (PC)'],
+                            ['portrait', '세로형 (모바일)'],
+                          ] as const).map(([mode, label]) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              aria-pressed={ratio === mode}
+                              onClick={() => setPreviewRatios(prev => ({ ...prev, [ch.id]: mode }))}
+                              className={`rounded-md px-2.5 py-1 transition-colors ${
+                                ratio === mode ? 'bg-brand text-white' : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-3 border-t border-white/5 pt-2.5 sm:grid-cols-3">
+                      <div>
+                        <div className="mb-1 flex justify-between text-xs text-slate-400">
+                          <span>이미지 크기</span>
+                          <span className="tabular-nums text-slate-200">{activeScaleVal}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={50}
+                          max={150}
+                          step={1}
+                          value={activeScaleVal}
+                          aria-label={`${ch.name || `인물 ${idx + 1}`} 이미지 크기`}
+                          onChange={e => {
+                            const val = clampScale(Number(e.target.value));
+                            patchCharacter(ch.id, editingPortrait ? { portrait_scale: val } : { scale: val });
+                          }}
+                          className="w-full"
+                        />
+                        <div className="flex justify-between text-[10px] text-slate-500">
+                          <span>50%</span>
+                          <span>100%</span>
+                          <span>150%</span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex justify-between text-xs text-slate-400">
+                          <span>상하 위치 미세조정</span>
+                          <span className="tabular-nums text-slate-200">{activeOffsetYVal > 0 ? `+${activeOffsetYVal}%` : `${activeOffsetYVal}%`}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={-30}
+                          max={30}
+                          step={1}
+                          value={activeOffsetYVal}
+                          aria-label={`${ch.name || `인물 ${idx + 1}`} 상하 위치`}
+                          onChange={e => {
+                            const val = clampOffsetY(Number(e.target.value));
+                            patchCharacter(ch.id, editingPortrait ? { portrait_offset_y: val } : { offset_y: val });
+                          }}
+                          className="w-full"
+                        />
+                        <div className="flex justify-between text-[10px] text-slate-500">
+                          <span>위로</span>
+                          <span>0%</span>
+                          <span>아래로</span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex justify-between text-xs text-slate-400">
+                          <span>모서리 밀착도</span>
+                          <span className="tabular-nums text-slate-200">{activeEdgeVal > 0 ? `+${activeEdgeVal}%` : `${activeEdgeVal}%`}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={-30}
+                          max={30}
+                          step={1}
+                          value={activeEdgeVal}
+                          aria-label={`${ch.name || `인물 ${idx + 1}`} 모서리 밀착도`}
+                          onChange={e => {
+                            const val = clampOffsetY(Number(e.target.value));
+                            patchCharacter(ch.id, editingPortrait ? { portrait_edge_offset: val } : { edge_offset: val });
+                          }}
+                          className="w-full"
+                        />
+                        <div className="flex justify-between text-[10px] text-slate-500">
+                          <span>중앙 쪽</span>
+                          <span>0%</span>
+                          <span>모서리 쪽</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 감정 아이콘(이모트) 위치 미세조정 */}
+                    <div className="space-y-2 border-t border-white/5 pt-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-200">감정 아이콘 위치 미세조정</span>
+                        {hasCustomEmote && (
+                          <button
+                            type="button"
+                            onClick={() => patchCharacter(ch.id, { emote_offset_x: 0, emote_offset_y: 0 })}
+                            className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-white"
+                          >
+                            기본값
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                            <span>아이콘 좌우</span>
+                            <span className="tabular-nums text-slate-200">{emoteX > 0 ? `+${emoteX}%` : `${emoteX}%`}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-30}
+                            max={30}
+                            step={1}
+                            value={emoteX}
+                            aria-label={`${ch.name || `인물 ${idx + 1}`} 감정 아이콘 좌우 위치`}
+                            onChange={e => {
+                              setEmotePreviews(prev => ({ ...prev, [ch.id]: true }));
+                              patchCharacter(ch.id, { emote_offset_x: clampEmoteOffsetX(Number(e.target.value)) });
+                            }}
+                            className="w-full"
+                          />
+                          <div className="flex justify-between text-[10px] text-slate-500">
+                            <span>안쪽</span>
+                            <span>0%</span>
+                            <span>바깥쪽</span>
+                          </div>
+                        </div>
+                        <div>
+                          <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                            <span>아이콘 상하</span>
+                            <span className="tabular-nums text-slate-200">{emoteY > 0 ? `+${emoteY}%` : `${emoteY}%`}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-25}
+                            max={40}
+                            step={1}
+                            value={emoteY}
+                            aria-label={`${ch.name || `인물 ${idx + 1}`} 감정 아이콘 상하 위치`}
+                            onChange={e => {
+                              setEmotePreviews(prev => ({ ...prev, [ch.id]: true }));
+                              patchCharacter(ch.id, { emote_offset_y: clampEmoteOffsetY(Number(e.target.value)) });
+                            }}
+                            className="w-full"
+                          />
+                          <div className="flex justify-between text-[10px] text-slate-500">
+                            <span>위로</span>
+                            <span>0%</span>
+                            <span>아래로</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <CharacterScaleComparison
+                    character={ch}
+                    allCharacters={characters}
+                    locations={locations}
+                    breathingEnabled={breathingEnabled}
+                    previewEmotion={activeEmotion}
+                    ui={ui}
+                    ratio={ratio}
+                    onRatioChange={nextRatio => setPreviewRatios(prev => ({ ...prev, [ch.id]: nextRatio }))}
+                    showEmotePreview={showEmote}
+                    onToggleEmotePreview={() => setEmotePreviews(prev => ({ ...prev, [ch.id]: !prev[ch.id] }))}
+                  />
+                </>
+              );
+            })()}
 
             {/* 상태 슬롯 */}
             <div className="space-y-2 rounded-xl border border-surface2 p-3">

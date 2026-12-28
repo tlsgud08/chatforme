@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import SceneShareThemeSettings from './SceneShareThemeSettings';
 import TimelineColorSettings from './TimelineColorSettings';
 import NoiseTextSettings from './NoiseTextSettings';
+import StageLayoutSettings from './StageLayoutSettings';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { showConfirmDialog } from '@/lib/dialog';
@@ -107,6 +108,7 @@ export default function AdminSettings() {
     <NoiseTextSettings />
     <TimelineColorSettings />
     <PromptColorSettings />
+    <StageLayoutSettings />
     <fieldset disabled={!draft || saving} className="flex min-w-0 flex-col gap-6 disabled:opacity-60">
       {editors.map(editor => <section key={editor.key} className="rounded-lg border border-yellow-600/30 bg-yellow-950/20 p-4">
         <h3 className="mb-1 font-semibold text-yellow-400">{editor.title}</h3><p className="mb-3 text-xs text-slate-400">{editor.help}</p>

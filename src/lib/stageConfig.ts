@@ -73,12 +73,26 @@ export interface StageCharacter {
   scale: number;
   /** Vertical offset percentage (-30~30, default 0) for framing alignment. */
   offset_y: number;
+  /** Edge-hugging horizontal offset percentage (-30~30, default 0; positive moves toward screen edge on both left & right slots). */
+  edge_offset?: number;
+  /** Sync landscape & portrait scale/offset settings (default true). When false, portrait_* overrides are used in portrait view. */
+  sync_orientation?: boolean;
+  /** Portrait-only standing size percentage (50~150) used when sync_orientation is false. */
+  portrait_scale?: number;
+  /** Portrait-only vertical offset percentage (-30~30) used when sync_orientation is false. */
+  portrait_offset_y?: number;
+  /** Portrait-only edge-hugging offset percentage (-30~30) used when sync_orientation is false. */
+  portrait_edge_offset?: number;
   /** Automatically flip horizontally based on left/right slot placement (default false). */
   auto_flip?: boolean;
   /** Default facing direction of the source artwork (default 'right'). */
   facing?: StageCharacterFacing;
   /** Softly fade out the lower edge of cowboy-shot standing artwork (default false). */
   bottom_fade?: boolean;
+  /** Horizontal offset percentage (-30~30, default 0) for emote icon anchor. */
+  emote_offset_x?: number;
+  /** Vertical offset percentage (-25~40, default 0) for emote icon anchor. */
+  emote_offset_y?: number;
   /** @deprecated Legacy static flip flag kept for backward compatibility. */
   flip?: boolean;
   emotions: StageEmotionSlot[];
@@ -225,6 +239,18 @@ export function clampOffsetY(value: unknown): number {
   return Math.max(-30, Math.min(30, Math.round(num)));
 }
 
+export function clampEmoteOffsetX(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(-30, Math.min(30, Math.round(num)));
+}
+
+export function clampEmoteOffsetY(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(-25, Math.min(40, Math.round(num)));
+}
+
 function normalizeHex(value: unknown, fallback: string): string {
   if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.trim())) {
     return value.trim().toLowerCase();
@@ -279,9 +305,22 @@ export function normalizeStageCharacters(raw: unknown): StageCharacter[] {
         default_image_url: normalizeText(item.default_image_url),
         scale: clampScale(item.scale),
         offset_y: clampOffsetY(item.offset_y),
+        edge_offset: clampOffsetY(item.edge_offset),
+        sync_orientation: item.sync_orientation !== false,
+        portrait_scale: item.portrait_scale !== undefined && item.portrait_scale !== null && item.portrait_scale !== ''
+          ? clampScale(item.portrait_scale)
+          : clampScale(item.scale),
+        portrait_offset_y: item.portrait_offset_y !== undefined && item.portrait_offset_y !== null && item.portrait_offset_y !== ''
+          ? clampOffsetY(item.portrait_offset_y)
+          : clampOffsetY(item.offset_y),
+        portrait_edge_offset: item.portrait_edge_offset !== undefined && item.portrait_edge_offset !== null && item.portrait_edge_offset !== ''
+          ? clampOffsetY(item.portrait_edge_offset)
+          : clampOffsetY(item.edge_offset),
         auto_flip: item.auto_flip === true,
         facing: item.facing === 'left' ? 'left' : 'right',
         bottom_fade: item.bottom_fade === true,
+        emote_offset_x: clampEmoteOffsetX(item.emote_offset_x),
+        emote_offset_y: clampEmoteOffsetY(item.emote_offset_y),
         flip: item.flip === true,
         emotions: rawEmotions
           .filter((slot): slot is Record<string, unknown> => !!slot && typeof slot === 'object')

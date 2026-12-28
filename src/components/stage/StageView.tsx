@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowUp, Bug, ChevronDown, ChevronUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight, X } from 'lucide-react';
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
 import { getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
+import { DEFAULT_STAGE_PORTRAIT_LAYOUT, fetchStageLayoutSettings, stageLayoutSettingsQueryKey, stageLayoutSettingsStaleTime, stagePortraitLayoutCssVars } from '@/lib/stageLayoutSettings';
 import { buildLocationBackground, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
 import { sliceMarkdownForTypewriter, STAGE_TYPEWRITER_CHAR_MS } from '@/lib/stageTypewriter';
@@ -229,6 +231,8 @@ function renderStandingEntry(
   activeSpeakerId: string | null,
   breathingEnabled: boolean,
   emotesEnabled: boolean,
+  orientation: 'landscape' | 'portrait',
+  isSoloStanding: boolean,
   beatId: string,
   emoteKey: string,
   exitingKey?: string,
@@ -243,6 +247,11 @@ function renderStandingEntry(
   const flipValue = slot.flip ? -1 : 1;
   const presenceClass = isExiting ? `exit-${side}` : `enter-${side}`;
   const emoteAnchor: 'left' | 'right' = position === 'right' ? 'left' : 'right';
+  const usePortraitTransform = orientation === 'portrait' && slot.syncOrientation === false;
+  const effectiveScale = usePortraitTransform ? slot.portraitScale : slot.scale;
+  const effectiveOffsetY = usePortraitTransform ? slot.portraitOffsetY : slot.offsetY;
+  const effectiveEdge = usePortraitTransform ? slot.portraitEdgeOffset : slot.edgeOffset;
+  const effectiveOffsetX = position === 'left' ? -effectiveEdge : position === 'right' ? effectiveEdge : 0;
   const imgClassName = [
     'stage-slot-img',
     !isExiting && breathingEnabled && !slot.closeup ? 'is-breathing' : '',
@@ -252,8 +261,9 @@ function renderStandingEntry(
     slot.bottomFade ? 'is-bottom-fade' : '',
   ].filter(Boolean).join(' ');
   const imgStyle = {
-    '--slot-scale': slot.scale / 100,
-    '--slot-offset-y': `${slot.offsetY}%`,
+    '--slot-scale': effectiveScale / 100,
+    '--slot-offset-x': `${effectiveOffsetX}%`,
+    '--slot-offset-y': `${effectiveOffsetY}%`,
     '--slot-flip': flipValue,
     '--slot-breathe-delay': SLOT_BREATHE_DELAYS[position],
   } as CSSProperties;
@@ -262,7 +272,7 @@ function renderStandingEntry(
     <div
       key={exitingKey ?? slot.characterId}
       aria-hidden={isExiting || undefined}
-      className={`stage-slot pos-${position} ${isSpeaking ? 'is-speaking' : ''} ${isExiting ? 'is-exiting' : ''}`}
+      className={`stage-slot pos-${position} ${isSoloStanding ? 'is-solo' : ''} ${isSpeaking ? 'is-speaking' : ''} ${isExiting ? 'is-exiting' : ''}`}
     >
       <div className={`stage-slot-presence ${presenceClass}`}>
         <div
@@ -280,6 +290,8 @@ function renderStandingEntry(
               key={`${slot.characterId}:${slot.emote}:${emoteKey}`}
               emote={slot.emote}
               anchor={emoteAnchor}
+              offsetX={slot.emoteOffsetX}
+              offsetY={slot.emoteOffsetY}
             />
           )}
         </div>
@@ -292,6 +304,8 @@ function renderCardEntry(
   entry: ActiveStageEntry,
   activeSpeakerId: string | null,
   emotesEnabled: boolean,
+  hasBothCards: boolean,
+  showComm: boolean,
   beatId: string,
   emoteKey: string,
   exitingKey?: string,
@@ -307,12 +321,14 @@ function renderCardEntry(
   const edgeClass = align === 'left' ? 'edge-right' : align === 'right' ? 'edge-left' : 'edge-both';
   const presenceClass = isExiting ? `exit-${side}` : `enter-${side}`;
   const emoteAnchor: 'left' | 'right' = align === 'right' ? 'left' : 'right';
+  const isStaggered = align === 'right' && hasBothCards;
+  const hasCommOverlap = align === 'left' && showComm;
 
   return (
     <div
       key={exitingKey ?? `card:${slot.characterId}`}
       aria-hidden={isExiting || undefined}
-      className={`stage-card-item align-${align} ${isSolo ? 'is-solo' : ''} ${isSpeaking ? 'is-speaking' : ''} ${isExiting ? 'is-exiting' : ''}`}
+      className={`stage-card-item align-${align} ${isSolo ? 'is-solo' : ''} ${isStaggered ? 'is-staggered' : ''} ${hasCommOverlap ? 'has-comm' : ''} ${isSpeaking ? 'is-speaking' : ''} ${isExiting ? 'is-exiting' : ''}`}
     >
       <div className={`stage-card-presence ${presenceClass}`}>
         <div
@@ -330,6 +346,8 @@ function renderCardEntry(
               key={`${slot.characterId}:${slot.emote}:${emoteKey}`}
               emote={slot.emote}
               anchor={emoteAnchor}
+              offsetX={slot.emoteOffsetX}
+              offsetY={slot.emoteOffsetY}
             />
           )}
         </div>
@@ -807,9 +825,21 @@ export default function StageView({
     onSend();
   }
 
-  const rootStyle = config.ui.use_theme_colors
-    ? undefined
+  const { data: portraitLayout = DEFAULT_STAGE_PORTRAIT_LAYOUT } = useQuery({
+    queryKey: stageLayoutSettingsQueryKey,
+    queryFn: fetchStageLayoutSettings,
+    staleTime: stageLayoutSettingsStaleTime,
+  });
+
+  const portraitLayoutVars = useMemo(
+    () => stagePortraitLayoutCssVars(portraitLayout),
+    [portraitLayout],
+  );
+
+  const rootStyle: CSSProperties = config.ui.use_theme_colors
+    ? portraitLayoutVars
     : ({
+        ...portraitLayoutVars,
         '--stage-accent': config.ui.accent_color,
         '--stage-panel': config.ui.panel_bg_color,
         '--stage-text': config.ui.text_color,
@@ -1040,28 +1070,34 @@ export default function StageView({
         </div>
 
         {/* Character Standings & Unregistered Landscape Cards (hidden while full-screen CG is active) */}
-        {!showCg && (
-          <>
-            <div className="stage-standing-layer">
-              {exitingStandingEntries.map(entry =>
-                renderStandingEntry(entry, currentState.activeSpeakerId, breathingEnabled, emotesEnabled, motionKey, emoteKey, entry.exitKey),
-              )}
-              {activeStandingEntries.map(entry =>
-                renderStandingEntry(entry, currentState.activeSpeakerId, breathingEnabled, emotesEnabled, motionKey, emoteKey),
-              )}
-            </div>
-            {(activeCardEntries.length > 0 || exitingCardEntries.length > 0) && (
-              <div className="stage-card-layer">
-                {exitingCardEntries.map(entry =>
-                  renderCardEntry(entry, currentState.activeSpeakerId, emotesEnabled, motionKey, emoteKey, entry.exitKey),
+        {!showCg && (() => {
+          const isSoloStanding = activeStandingEntries.length === 1;
+          const hasLeftCard = activeCardEntries.some(e => e.align === 'left');
+          const hasRightCard = activeCardEntries.some(e => e.align === 'right');
+          const hasBothCards = hasLeftCard && hasRightCard;
+          return (
+            <>
+              <div className="stage-standing-layer">
+                {exitingStandingEntries.map(entry =>
+                  renderStandingEntry(entry, currentState.activeSpeakerId, breathingEnabled, emotesEnabled, orientation, isSoloStanding, motionKey, emoteKey, entry.exitKey),
                 )}
-                {activeCardEntries.map(entry =>
-                  renderCardEntry(entry, currentState.activeSpeakerId, emotesEnabled, motionKey, emoteKey),
+                {activeStandingEntries.map(entry =>
+                  renderStandingEntry(entry, currentState.activeSpeakerId, breathingEnabled, emotesEnabled, orientation, isSoloStanding, motionKey, emoteKey),
                 )}
               </div>
-            )}
-          </>
-        )}
+              {(activeCardEntries.length > 0 || exitingCardEntries.length > 0) && (
+                <div className="stage-card-layer">
+                  {exitingCardEntries.map(entry =>
+                    renderCardEntry(entry, currentState.activeSpeakerId, emotesEnabled, hasBothCards, showComm, motionKey, emoteKey, entry.exitKey),
+                  )}
+                  {activeCardEntries.map(entry =>
+                    renderCardEntry(entry, currentState.activeSpeakerId, emotesEnabled, hasBothCards, showComm, motionKey, emoteKey),
+                  )}
+                </div>
+              )}
+            </>
+          );
+        })()}
 
         {/* Full-screen Cutscene CG Layer */}
         {showCg && (

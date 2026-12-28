@@ -1,9 +1,16 @@
+import type { CSSProperties } from 'react';
 import type { StageEmote } from '@/lib/stageTags';
 
 interface Props {
   emote: StageEmote;
   /** Which side of the character head to pop out toward so it never clips off-screen. */
   anchor: 'left' | 'right';
+  /** Optional horizontal offset in % (-30..30). */
+  offsetX?: number;
+  /** Optional vertical offset in % (-25..40). */
+  offsetY?: number;
+  /** Keep badge visible without fade-out animation for editor previews. */
+  staticPreview?: boolean;
 }
 
 const EMOTE_LABELS: Record<StageEmote, string> = {
@@ -15,10 +22,23 @@ const EMOTE_LABELS: Record<StageEmote, string> = {
   dots: '침묵',
 };
 
-export default function StageEmoteBadge({ emote, anchor }: Props) {
+export default function StageEmoteBadge({
+  emote,
+  anchor,
+  offsetX = 0,
+  offsetY = 0,
+  staticPreview = false,
+}: Props) {
+  const style = (offsetX || offsetY)
+    ? ({
+        '--emote-offset-x': `${offsetX}%`,
+        '--emote-offset-y': `${offsetY}%`,
+      } as CSSProperties)
+    : undefined;
   return (
     <div
-      className={`stage-emote-badge anchor-${anchor} emote-${emote}`}
+      className={`stage-emote-badge anchor-${anchor} emote-${emote} ${staticPreview ? 'is-preview' : ''}`}
+      style={style}
       aria-label={EMOTE_LABELS[emote]}
     >
       {emote === 'bang' && (

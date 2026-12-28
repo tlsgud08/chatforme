@@ -47,6 +47,11 @@ export interface StageSlotCharacter {
   color: string;
   scale: number;
   offsetY: number;
+  edgeOffset: number;
+  syncOrientation: boolean;
+  portraitScale: number;
+  portraitOffsetY: number;
+  portraitEdgeOffset: number;
   bottomFade: boolean;
   flip: boolean;
   autoFlip: boolean;
@@ -54,6 +59,8 @@ export interface StageSlotCharacter {
   manualFlip: boolean;
   motion: StageCharMotion | null;
   emote?: StageEmote | null;
+  emoteOffsetX: number;
+  emoteOffsetY: number;
   closeup: boolean;
   silhouette: boolean;
   lastSpokenSeq: number;
@@ -344,12 +351,27 @@ function makeSlotCharacter(
     color: character?.color ?? prevSlot?.color ?? fallbackColorForName(name),
     scale: character ? resolveCharacterScale(character, resolvedEmotion) : 100,
     offsetY: character?.offset_y ?? 0,
+    edgeOffset: character?.edge_offset ?? 0,
+    syncOrientation: character?.sync_orientation !== false,
+    portraitScale: character
+      ? (character.sync_orientation === false
+          ? resolveCharacterScale({ ...character, scale: character.portrait_scale ?? character.scale }, resolvedEmotion)
+          : resolveCharacterScale(character, resolvedEmotion))
+      : 100,
+    portraitOffsetY: character?.sync_orientation === false
+      ? (character.portrait_offset_y ?? character.offset_y ?? 0)
+      : (character?.offset_y ?? 0),
+    portraitEdgeOffset: character?.sync_orientation === false
+      ? (character.portrait_edge_offset ?? character.edge_offset ?? 0)
+      : (character?.edge_offset ?? 0),
     bottomFade: character?.bottom_fade === true,
     flip: manualFlip,
     autoFlip,
     facing,
     manualFlip,
     motion: motion === 'flip' ? null : motion,
+    emoteOffsetX: character?.emote_offset_x ?? 0,
+    emoteOffsetY: character?.emote_offset_y ?? 0,
     closeup,
     silhouette,
     lastSpokenSeq: seq,
