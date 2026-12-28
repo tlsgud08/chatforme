@@ -10,7 +10,6 @@ const privateWork = '10000000-0000-0000-0000-000000000001';
 const publicWork = '10000000-0000-0000-0000-000000000002';
 const room = '20000000-0000-0000-0000-000000000001';
 const ownerSession = '30000000-0000-0000-0000-000000000001';
-const otherSession = '30000000-0000-0000-0000-000000000002';
 
 const query = async (sql, params = []) => (await db.query(sql, params)).rows;
 async function login(id, sessionId = ownerSession) {
