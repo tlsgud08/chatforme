@@ -100,9 +100,27 @@ try {
   assert.equal(mod.resolveCharacterImageUrl(chars[0], '분노'), 'https://example.com/lucy_base.png', 'unlisted emotion falls back to default image');
   assert.equal(mod.resolveCharacterImageUrl(chars[0], '기본'), 'https://example.com/lucy_base.png');
 
-  // 4. Location day/night fallback
+  // 4. Location day/night and orientation fallback
   assert.equal(mod.resolveLocationImageUrl(normalized.locations[0], 'day'), 'https://example.com/base_day.jpg');
   assert.equal(mod.resolveLocationImageUrl(normalized.locations[0], 'night'), 'https://example.com/base_day.jpg', 'missing night falls back to day');
+  assert.deepEqual(
+    mod.resolveLocationBackground(normalized.locations[0], 'day', 'landscape'),
+    { imageUrl: 'https://example.com/base_day.jpg', matchedOrientation: true },
+  );
+  assert.deepEqual(
+    mod.resolveLocationBackground(normalized.locations[0], 'day', 'portrait'),
+    { imageUrl: 'https://example.com/base_day.jpg', matchedOrientation: false },
+    'missing portrait triggers blurred margin fallback with landscape image',
+  );
+  const dualLoc = {
+    ...normalized.locations[0],
+    day_portrait_url: 'https://example.com/base_day_tall.jpg',
+    night_portrait_url: 'https://example.com/base_night_tall.jpg',
+  };
+  assert.deepEqual(
+    mod.resolveLocationBackground(dualLoc, 'night', 'portrait'),
+    { imageUrl: 'https://example.com/base_night_tall.jpg', matchedOrientation: true },
+  );
 
   // 5. External URL validation
   assert.equal(mod.isValidExternalImageUrl('https://igx.kr/u/crc/j/c'), true);

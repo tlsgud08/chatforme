@@ -48,6 +48,8 @@ export interface StageLocation {
   description: string;
   day_image_url: string;
   night_image_url: string;
+  day_portrait_url: string;
+  night_portrait_url: string;
 }
 
 export interface StageCutscene {
@@ -195,6 +197,8 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
         description: normalizeText(item.description),
         day_image_url: normalizeText(item.day_image_url),
         night_image_url: normalizeText(item.night_image_url),
+        day_portrait_url: normalizeText(item.day_portrait_url),
+        night_portrait_url: normalizeText(item.night_portrait_url),
       })),
     cutscenes: rawCgs
       .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
@@ -266,11 +270,34 @@ export function resolveCharacterImageUrl(character: StageCharacter, emotion?: st
 
 /** Resolve location background URL for day/night, falling back to whichever variant is filled. */
 export function resolveLocationImageUrl(location: StageLocation, period?: 'day' | 'night' | null): string {
-  const day = location.day_image_url.trim();
-  const night = location.night_image_url.trim();
-  if (period === 'night') return night || day;
-  if (period === 'day') return day || night;
-  return day || night;
+  return resolveLocationBackground(location, period, 'landscape').imageUrl;
+}
+
+/** Resolve orientation-matched background URL; matchedOrientation=false triggers blurred ambient margins. */
+export function resolveLocationBackground(
+  location: StageLocation,
+  period: 'day' | 'night' | null | undefined,
+  orientation: 'landscape' | 'portrait',
+): { imageUrl: string; matchedOrientation: boolean } {
+  const landDay = location.day_image_url.trim();
+  const landNight = location.night_image_url.trim();
+  const portDay = (location.day_portrait_url ?? '').trim();
+  const portNight = (location.night_portrait_url ?? '').trim();
+
+  const pickPeriod = (day: string, night: string) =>
+    period === 'night' ? (night || day) : (day || night);
+
+  const landscape = pickPeriod(landDay, landNight);
+  const portrait = pickPeriod(portDay, portNight);
+
+  if (orientation === 'portrait') {
+    if (portrait) return { imageUrl: portrait, matchedOrientation: true };
+    if (landscape) return { imageUrl: landscape, matchedOrientation: false };
+    return { imageUrl: '', matchedOrientation: true };
+  }
+  if (landscape) return { imageUrl: landscape, matchedOrientation: true };
+  if (portrait) return { imageUrl: portrait, matchedOrientation: false };
+  return { imageUrl: '', matchedOrientation: true };
 }
 
 function normalizeSpeakerKey(value: string): string {

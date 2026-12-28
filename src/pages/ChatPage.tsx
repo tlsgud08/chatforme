@@ -58,6 +58,9 @@ import RerollDialog from '@/components/RerollDialog';
 import { showConfirmDialog } from '@/lib/dialog';
 import { automaticThemeEnabled, availableWorkThemes, dayNightCatalogNames, dayNightModeEnabled, finalThemeDirective, normalizeThemePeriods, observeThemeDirective, resolveThemeDirectiveChoice, stripThemeDirectives, themeCatalogPrompt } from '@/lib/themeDirectives';
 import { DEFAULT_STAGE_DIRECTION_RULES, resolveActiveStageMode, resolveWorkMainPrompt, stageAssetCatalogPrompt, stripStageDirectives } from '@/lib/stageDirectives';
+import { truncateContentAtBeat } from '@/lib/stageScript';
+import type { StageCutMode, StageDisplayMode } from '@/lib/stageConfig';
+import StageView from '@/components/stage/StageView';
 import { paletteFor, preferredThemeVariant, requestThemeRefresh } from '@/lib/theme';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import { SameWorkFriends } from '@/components/Friends';
@@ -1429,6 +1432,45 @@ export default function ChatPage() {
     }
   }
 
+  async function updateStagePrefs(patch: Partial<Pick<Session, 'stage_mode' | 'stage_cut_mode' | 'stage_breathing_enabled'>>) {
+    if (!currentSession) return;
+    setSession(current => current?.id === currentSession.id ? { ...current, ...patch } : current);
+    try {
+      await supabase.from('sessions').update(patch).eq('id', currentSession.id);
+    } catch {
+      // Keep local session mode usable even if the optional stage migration is not yet applied.
+    }
+  }
+
+  async function interruptAndSend(messageId: string, rawEndOffset: number) {
+    if (!contextReady || sendInFlightRef.current || editInFlightRef.current || deleteInFlightRef.current || branchInFlightRef.current || summaryGenerating || workCombinationSavingRef.current) return;
+    const original = messages.find(message => message.id === messageId);
+    if (!original) { addError('끼어들기 실패: 대상 메시지를 찾지 못했습니다.'); return; }
+    const truncated = truncateContentAtBeat(original.content, rawEndOffset);
+    if (!truncated.trim()) { addError('끼어들기 실패: 현재 컷까지의 내용을 확인할 수 없습니다.'); return; }
+    editInFlightRef.current = true;
+    setEditingSavingId(messageId);
+    try {
+      messageReadControllerRef.current.abort();
+      messageReadControllerRef.current = new AbortController();
+      appliedReadSequenceRef.current = ++latestReadSequenceRef.current;
+      const result = await mutateMessage(original, {
+        content: truncated,
+        command_id: original.command_id,
+        command_name: original.command_name,
+      });
+      setMessages(current => current.map(message => message.id === messageId ? { ...message, ...result.message! } : message));
+      setSession(current => current?.id === result.session.id ? { ...current, ...result.session } : current);
+    } catch (error) {
+      addError(`끼어들기 저장 실패: ${describeUnknownError(error)}`);
+      return;
+    } finally {
+      editInFlightRef.current = false;
+      setEditingSavingId(null);
+    }
+    await send();
+  }
+
   function canBranch() {
     return contextReady && !!session && !!user && !sendInFlightRef.current && !editInFlightRef.current
       && !deleteInFlightRef.current && !branchInFlightRef.current && !summaryGenerating && !workCombinationSavingRef.current;
@@ -1543,15 +1585,57 @@ export default function ChatPage() {
     return <div className="flex h-full items-center justify-center text-slate-400">불러오는 중…</div>;
   }
 
+  const activeStageMode: StageDisplayMode = resolveActiveStageMode(currentSession, work);
+  const stageActive = activeStageMode === 'stage';
+  const effectiveStageCutMode: StageCutMode = currentSession.stage_cut_mode ?? work.stage_config?.default_cut_mode ?? 'paragraph';
+  const effectiveStageBreathing = currentSession.stage_breathing_enabled ?? work.stage_config?.breathing_enabled ?? true;
+  const stageDisabledSend = workCombinationSaving || !contextReady || !!editingSavingId || !!deletingMessageId || !!selectingVariantId || summaryGenerating;
+
+  const stageLogContent = (
+    <div className="flex w-full flex-col gap-3">
+      {visibleMessages.length === 0 ? (
+        <p className="py-8 text-center text-sm text-slate-400">아직 대화가 없습니다.</p>
+      ) : (
+        visibleMessages.map((m, index) => (
+          <div key={m.id} className="flex w-full min-w-0 flex-col gap-1">
+            {index > 0 && <hr className="border-white/10" />}
+            <div className={`w-full min-w-0 break-words [overflow-wrap:anywhere] px-3.5 py-2.5 text-sm leading-relaxed ${
+              m.role === 'user' ? 'rounded-2xl bg-brand/85 text-white' : 'text-slate-100'
+            }`}>
+              {m.role === 'user' && m.command_name && <p className="mb-1 font-bold text-sky-200">/{m.command_name}</p>}
+              <MessageContent content={m.content} role={m.role} status={m.generation_status} showImages={showImages} />
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+
   return (
-    <div style={chatGradientStyle(sceneEdges.top, sceneEdges.bottom)} className="chat-page mx-auto flex h-full min-h-0 max-w-app flex-col bg-bg">
+    <div
+      style={stageActive ? undefined : chatGradientStyle(sceneEdges.top, sceneEdges.bottom)}
+      data-stage-active={stageActive || undefined}
+      className={`chat-page mx-auto flex h-full min-h-0 flex-col bg-bg ${stageActive ? 'w-full max-w-none' : 'max-w-app'}`}
+    >
+      {!stageActive && (
       <header data-scene-surface={sceneEdges.top ? true : undefined} style={sceneStyle(sceneEdges.top)} className="chat-header flex items-center gap-2 border-b border-surface2 px-3 py-2.5">
         <button onClick={() => navigate(sessionListPath)} aria-label="채팅방 목록으로" className="text-slate-400"><InterfaceIcon name="back" /></button>
         <div className="flex min-w-0 flex-1 items-center gap-2"><button onClick={() => navigate(`/works/${work.id}`)} className="min-w-0 text-left">
           <p className="truncate text-sm font-semibold text-white">{currentSession.title || work.title}</p>
         </button><SameWorkFriends workId={work.id} /></div>
+        <button
+          type="button"
+          onClick={() => void updateStagePrefs({ stage_mode: 'stage' })}
+          aria-label="스테이지 모드로 전환"
+          title="스테이지 모드로 보기"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface2/80 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-surface2 hover:text-white"
+        >
+          <InterfaceIcon name="stage" />
+          <span className="hidden sm:inline">스테이지</span>
+        </button>
         <button disabled={!contextReady} onClick={() => setMenuOpen(true)} aria-label="세션 메뉴 열기" className="px-2 text-xl text-slate-300"><InterfaceIcon name="menu" /></button>
       </header>
+      )}
 
       {!contextReady && <div role="status" aria-label="대화 설정 상태" className="shrink-0 border-b border-surface2 px-3 py-2 text-xs text-slate-400">
         {contextError ? <><p>대화는 읽을 수 있어요. 전송에 필요한 설정을 불러오지 못했습니다: {contextError}</p><button type="button" onClick={() => void retryChatContext()} className="mt-1 underline">설정 다시 불러오기</button><button type="button" disabled={exportingConversation || sending} onClick={() => void exportConversation()} className="ml-3 underline disabled:opacity-50">대화 TXT 추출</button></> : '대화 설정을 불러오는 중이에요. 완료되면 전송할 수 있어요.'}
@@ -1572,6 +1656,39 @@ export default function ChatPage() {
           </div>
         </div>
       )}
+      {stageActive ? (
+        <div className="min-h-0 flex-1">
+          <StageView
+            title={currentSession.title || work.title}
+            stageConfig={work.stage_config}
+            cutMode={effectiveStageCutMode}
+            breathingEnabled={effectiveStageBreathing}
+            messages={visibleMessages}
+            sending={sending}
+            streamingContent={streamingContent}
+            liveMessageId={liveId ?? null}
+            generationProgress={generationProgress}
+            contextReady={contextReady}
+            disabledSend={stageDisabledSend}
+            input={input}
+            onInputChange={setInput}
+            selectedCommand={selectedCommand}
+            onClearCommand={() => setSelectedCommand(null)}
+            onOpenCommandMenu={() => setCommandMenuOpen(true)}
+            onSend={() => void send()}
+            onInterruptSend={interruptAndSend}
+            onStop={() => (sessionId ? activeGenerations.get(sessionId)?.controller : abortControllerRef.current)?.abort('사용자가 응답 생성을 중단했습니다.')}
+            onReroll={() => setRerollSessionId(sessionId ?? null)}
+            onBack={() => navigate(sessionListPath)}
+            onTitleClick={() => navigate(`/works/${work.id}`)}
+            onOpenMenu={() => setMenuOpen(true)}
+            onExitStage={() => void updateStagePrefs({ stage_mode: 'standard' })}
+            onChangeCutMode={mode => void updateStagePrefs({ stage_cut_mode: mode })}
+            logContent={stageLogContent}
+          />
+        </div>
+      ) : (
+      <>
       <div className="chat-scroll-container relative min-h-0 flex-1">
       <div ref={scrollRef} data-scene-history={sceneHistory.size ? true : undefined} onScroll={(event) => {
         const element = event.currentTarget;
@@ -1731,6 +1848,8 @@ export default function ChatPage() {
           </button>
         )}
       </div>
+      </>
+      )}
 
       {commandMenuOpen && user && <CommandMenu userId={user.id} workId={work?.id} onClose={() => setCommandMenuOpen(false)} onSelect={setSelectedCommand} />}
 

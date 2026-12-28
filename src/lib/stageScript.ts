@@ -43,6 +43,8 @@ export interface StageBackgroundState {
   locationName: string;
   period: 'day' | 'night' | null;
   imageUrl: string;
+  landscapeImageUrl?: string;
+  portraitImageUrl?: string;
 }
 
 export interface StageCommState {
@@ -358,10 +360,16 @@ function applyDirective(
     const matched = config.locations.find(
       loc => loc.name.trim().toLowerCase() === locName.toLowerCase(),
     );
+    const pickPeriod = (day: string, night: string) =>
+      period === 'night' ? (night.trim() || day.trim()) : (day.trim() || night.trim());
+    const landscapeImageUrl = matched ? pickPeriod(matched.day_image_url, matched.night_image_url) : '';
+    const portraitImageUrl = matched ? pickPeriod(matched.day_portrait_url, matched.night_portrait_url) : '';
     state.background = {
       locationName: matched?.name.trim() || locName,
       period,
       imageUrl: matched ? resolveLocationImageUrl(matched, period) : '',
+      landscapeImageUrl,
+      portraitImageUrl,
     };
     return false;
   }

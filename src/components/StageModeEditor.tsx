@@ -279,6 +279,8 @@ export default function StageModeEditor({ config, onChange }: Props) {
       description: '',
       day_image_url: '',
       night_image_url: '',
+      day_portrait_url: '',
+      night_portrait_url: '',
     };
     update({ locations: [...stage.locations, next] });
   }
@@ -819,9 +821,9 @@ export default function StageModeEditor({ config, onChange }: Props) {
         <div className="flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs text-slate-300">장소별로 낮·밤 배경 이미지를 등록해요.</p>
+              <p className="text-xs text-slate-300">장소별로 낮·밤 배경의 가로형·세로형 이미지를 등록해요.</p>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                AI가 <code className="rounded bg-surface2 px-1 py-0.5">{'{{bg::장소이름:낮}}'}</code> 또는 <code className="rounded bg-surface2 px-1 py-0.5">{'{{bg::장소이름:밤}}'}</code> 태그를 출력하면 배경이 부드럽게 바뀝니다.
+                가로형·세로형 중 하나만 넣어도 반대 비율 화면에서는 비율을 유지하고 남은 여백을 자연스럽게 블러 처리합니다. AI는 <code className="rounded bg-surface2 px-1 py-0.5">{'{{bg::장소이름:낮}}'}</code> / <code className="rounded bg-surface2 px-1 py-0.5">{'{{bg::장소이름:밤}}'}</code>으로 전환해요.
               </p>
             </div>
             <button
@@ -869,26 +871,57 @@ export default function StageModeEditor({ config, onChange }: Props) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <label className="block text-xs text-slate-400">낮 이미지 (외부 URL)</label>
-                  <input
-                    value={loc.day_image_url}
-                    onChange={e => patchLocation(loc.id, { day_image_url: e.target.value })}
-                    placeholder="https://example.com/base_day.jpg"
-                    className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
-                  />
-                  <ImagePreviewBox url={loc.day_image_url} alt={`${loc.name || '장소'} 낮`} emptyLabel="낮 배경 미리보기" />
+              {/* 낮 배경 (가로형 / 세로형) */}
+              <div className="space-y-2 rounded-xl border border-surface2 p-3">
+                <span className="text-xs font-medium text-amber-200/90">☀ 낮 배경</span>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
+                    <input
+                      value={loc.day_image_url}
+                      onChange={e => patchLocation(loc.id, { day_image_url: e.target.value })}
+                      placeholder="https://example.com/base_day_wide.jpg"
+                      className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                    />
+                    <ImagePreviewBox url={loc.day_image_url} alt={`${loc.name || '장소'} 낮 가로형`} emptyLabel="낮 가로형 미리보기" />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
+                    <input
+                      value={loc.day_portrait_url}
+                      onChange={e => patchLocation(loc.id, { day_portrait_url: e.target.value })}
+                      placeholder="https://example.com/base_day_tall.jpg"
+                      className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                    />
+                    <ImagePreviewBox url={loc.day_portrait_url} alt={`${loc.name || '장소'} 낮 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="낮 세로형 미리보기" />
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <label className="block text-xs text-slate-400">밤 이미지 (외부 URL)</label>
-                  <input
-                    value={loc.night_image_url}
-                    onChange={e => patchLocation(loc.id, { night_image_url: e.target.value })}
-                    placeholder="https://example.com/base_night.jpg"
-                    className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
-                  />
-                  <ImagePreviewBox url={loc.night_image_url} alt={`${loc.name || '장소'} 밤`} emptyLabel="밤 배경 미리보기" />
+              </div>
+
+              {/* 밤 배경 (가로형 / 세로형) */}
+              <div className="space-y-2 rounded-xl border border-surface2 p-3">
+                <span className="text-xs font-medium text-sky-200/90">🌙 밤 배경</span>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
+                    <input
+                      value={loc.night_image_url}
+                      onChange={e => patchLocation(loc.id, { night_image_url: e.target.value })}
+                      placeholder="https://example.com/base_night_wide.jpg"
+                      className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                    />
+                    <ImagePreviewBox url={loc.night_image_url} alt={`${loc.name || '장소'} 밤 가로형`} emptyLabel="밤 가로형 미리보기" />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
+                    <input
+                      value={loc.night_portrait_url}
+                      onChange={e => patchLocation(loc.id, { night_portrait_url: e.target.value })}
+                      placeholder="https://example.com/base_night_tall.jpg"
+                      className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                    />
+                    <ImagePreviewBox url={loc.night_portrait_url} alt={`${loc.name || '장소'} 밤 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="밤 세로형 미리보기" />
+                  </div>
                 </div>
               </div>
             </section>
