@@ -497,6 +497,7 @@
 /* Borderless staggered middle-zone panels for unregistered inline ![](url) images */
 .stage-card-layer {
   position: absolute;
+  z-index: 6;
   top: 62px;
   bottom: clamp(228px, 35dvh, 295px);
   left: 50%;
