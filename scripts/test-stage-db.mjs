@@ -9,11 +9,15 @@ const viewer = '00000000-0000-0000-0000-000000000002';
 const privateWork = '10000000-0000-0000-0000-000000000001';
 const publicWork = '10000000-0000-0000-0000-000000000002';
 const room = '20000000-0000-0000-0000-000000000001';
+const ownerSession = '30000000-0000-0000-0000-000000000001';
+const otherSession = '30000000-0000-0000-0000-000000000002';
 
 const query = async (sql, params = []) => (await db.query(sql, params)).rows;
-async function login(id) {
+async function login(id, sessionId = ownerSession) {
   await db.exec('reset role');
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id ?? '']);
+  await db.query("select set_config('request.jwt.claims', $1, false)",
+    [id ? JSON.stringify({ sub: id, session_id: sessionId }) : '']);
   await db.exec(id ? 'set role authenticated' : 'set role anon');
 }
 
@@ -23,6 +27,7 @@ try {
     create schema auth;
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     create function auth.email() returns text language sql stable as $$select 'fixture@example.test'::text$$;
+    create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
     create table auth.users(id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
   `);
 
@@ -38,7 +43,10 @@ try {
     await db.exec(readFileSync(new URL(file, dir), 'utf8'));
   }
   // Idempotency check: re-running Stage Mode migration should succeed cleanly.
+  // The conflict-guard migration replaces save_work_editor_stage, so re-run it
+  // afterwards to restore the guarded function (and prove it is idempotent).
   await db.exec(readFileSync(new URL('20261228000000_stage_mode.sql', dir), 'utf8'));
+  await db.exec(readFileSync(new URL('20261229010000_stage_save_conflict_guard.sql', dir), 'utf8'));
 
   await db.exec(`
     grant usage on schema public, auth to anon, authenticated;
@@ -84,10 +92,9 @@ try {
 
   const conflicting = structuredClone(desired);
   conflicting.stage_main_prompt = '충돌 프롬프트';
-  await assert.rejects(
-    db.query('select save_work_editor_stage($1,$2,$3)', [publicWork, before, conflicting]),
-    /Work changed/,
-  );
+  // Conflicts return false (no rollback) so the server can count repeats.
+  assert.equal((await query('select save_work_editor_stage($1,$2,$3) v', [publicWork, before, conflicting]))[0].v, false,
+    'first conflict returns false instead of raising');
 
   // Save private work stage config too
   const privBefore = await snap(privateWork);
@@ -95,11 +102,45 @@ try {
   privDesired.stage_config = { version: 1, enabled: true };
   await query('select save_work_editor_stage($1,$2,$3)', [privateWork, privBefore, privDesired]);
 
+  // 2b. Conflict guard: 3 identical stale conflicts block only that exact
+  // snapshot for 10 minutes; a corrected save is allowed immediately.
+  assert.equal((await query('select save_work_editor_stage($1,$2,$3) v', [publicWork, before, conflicting]))[0].v, false,
+    'second identical conflict returns false');
+  assert.equal((await query('select save_work_editor_stage($1,$2,$3) v', [publicWork, before, conflicting]))[0].v, false,
+    'third identical conflict returns false and starts the block');
+  assert.equal((await query('select save_work_editor_stage($1,$2,$3) v', [publicWork, before, conflicting]))[0].v, false,
+    'the identical stale request stays quietly refused while blocked');
+
+  await assert.rejects(
+    db.query('select * from private.work_editor_stage_conflict_guard'),
+    /permission denied/,
+    'clients cannot read the guard table directly',
+  );
+
+  // Same session, but a corrected snapshot against the latest work: allowed
+  // at once, so hitting the limit never locks the user out of saving.
+  const nextDesired = structuredClone(desired);
+  nextDesired.stage_main_prompt = '정상 저장 프롬프트';
+  assert.equal((await query('select save_work_editor_stage($1,$2,$3) v', [publicWork, desired, nextDesired]))[0].v, true,
+    'a corrected save from the same session succeeds immediately');
+  desired.stage_main_prompt = '정상 저장 프롬프트';
+
+  // The stale snapshot is still blocked, and only it carries the count.
+  assert.equal((await query('select save_work_editor_stage($1,$2,$3) v', [publicWork, before, conflicting]))[0].v, false,
+    'the stale snapshot remains refused after the corrected save');
+  await db.exec('reset role');
+  const guardRows = await query(
+    'select conflict_count, blocked_until > now() as blocked from private.work_editor_stage_conflict_guard where work_id=$1 and session_id=$2',
+    [publicWork, ownerSession],
+  );
+  assert.deepEqual(guardRows, [{ conflict_count: 3, blocked: true }]);
+  await login(owner, ownerSession);
+
   // 3. RLS checks for another authenticated user
   await login(viewer);
   const publicRows = await query('select work_id, stage_main_prompt from work_stage_configs where work_id=$1', [publicWork]);
   assert.equal(publicRows.length, 1, 'public work stage config is readable by players');
-  assert.equal(publicRows[0].stage_main_prompt, '공통\n\n스테이지 전용');
+  assert.equal(publicRows[0].stage_main_prompt, '정상 저장 프롬프트');
 
   const privateRows = await query('select work_id from work_stage_configs where work_id=$1', [privateWork]);
   assert.equal(privateRows.length, 0, 'private work stage config is hidden from strangers');
@@ -109,7 +150,7 @@ try {
     /inaccessible/,
   );
 
-  console.log('Stage Mode DB: migration idempotency, session columns, atomic save RPC, replay/conflict checks, and RLS passed.');
+  console.log('Stage Mode DB: migration idempotency, session columns, atomic save RPC, replay/conflict guard (3 conflicts, 10-minute stale-snapshot block, corrected save allowed), and RLS passed.');
 } finally {
   await db.close();
 }

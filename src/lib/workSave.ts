@@ -42,13 +42,20 @@ export async function saveWorkEditor(previous: WorkEditorState, next: WorkEditor
     previous: { ...detailArgs.previous, stage_config: prevStageConfig, stage_main_prompt: prevStagePrompt },
     desired: { ...detailArgs.desired, stage_config: nextStageConfig, stage_main_prompt: nextStagePrompt },
   };
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // Network failures only: at most 2 attempts total. Conflicts never retry.
+  const maxAttempts = 2;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const { data, error } = hasStage
       ? await supabase.rpc('save_work_editor_stage', stageArgs)
       : hasDetail
         ? await supabase.rpc('save_work_editor_v2', detailArgs)
         : await supabase.rpc('save_work_editor_parts', args);
     if (!error && data === true) return;
+    // Stage saves report a conflict as false (not an error) so the server can
+    // count repeats of the identical stale snapshot: after 3, only that exact
+    // request is paused for 10 minutes. A corrected save against the latest
+    // work is a different snapshot and goes through immediately.
+    if (!error && data === false) throw new Error('다른 화면에서 작품이 변경되었습니다. 수정 내용은 보존했으니, 최신 작품을 불러와 비교한 뒤 다시 저장해 주세요. 같은 낡은 저장을 반복하면 그 요청만 10분간 멈추지만, 최신 내용으로 고친 저장은 바로 할 수 있습니다.');
     if (error?.code === '40001') throw new Error('다른 화면에서 작품이 변경되었습니다. 수정 내용은 보존했으니 최신 작품과 비교해 주세요.');
     if (error?.code === 'PGRST202') throw new Error('작품 저장을 위한 서버 업데이트가 필요합니다. 수정 내용은 보존했습니다.');
     if (attempt || !/load failed|failed to fetch|networkerror|network request failed/i.test(error?.message ?? '')) throw error ?? new Error('저장 결과를 확인하지 못했습니다.');
