@@ -1,12 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type TextareaHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { showConfirmDialog } from '@/lib/dialog';
-import { joinParts, swapParts, type PromptPart, type CustomKind } from '@/lib/promptParts';
+import { hasScopedParts, joinPartsForMode, normalizePromptScope, promptScopes, swapParts, type PromptPart, type PromptPartScope, type CustomKind } from '@/lib/promptParts';
 import type { Work } from '@/types/db';
 
 import { kinds, defaultColors } from '@/lib/promptParts';
 import ChoiceDropdown from './ChoiceDropdown';
 import InterfaceIcon from './InterfaceIcon';
+
+function scopeTriggerClass(scope: PromptPartScope): string {
+  if (scope === 'stage') return compactButton + ' border border-sky-400/40 bg-sky-500/10 text-sky-300';
+  if (scope === 'standard') return compactButton + ' border border-amber-400/40 bg-amber-500/10 text-amber-300';
+  return compactButton + ' text-slate-300';
+}
 
 const builtins = (Object.keys(kinds) as (keyof typeof kinds)[]).map(value => ({ value, label: kinds[value] }));
 
@@ -103,9 +109,11 @@ export default function PromptPartsEditor({
   const duplicate = draft && filters.some(c => c.value !== draft.value && c.label.trim().toLowerCase() === draft.label.trim().toLowerCase());
 
   const text = work.main_prompt;
+  const scoped = hasScopedParts(parts);
+  const stageText = scoped ? joinPartsForMode(parts, 'stage') : text;
   const visible = parts.flatMap((part, i) => filter === 'all' || part.type === filter ? [i] : []);
   // An older client may have edited the plain text independently.
-  const matches = joinParts(parts) === text;
+  const matches = joinPartsForMode(parts, 'standard') === text;
   const active = doc?.mode === 'parts' && matches;
 
   const allVisibleCollapsed = visible.length > 0 && visible.every(i => !expandedIds[parts[i].id]);
@@ -174,7 +182,13 @@ export default function PromptPartsEditor({
   }
   function apply(next: PromptPart[]) {
     setChoosing(false);
-    patch({ main_prompt: joinParts(next), prompt_parts: { ...work.prompt_parts, mode: 'parts', parts: next } });
+    const standardPrompt = joinPartsForMode(next, 'standard');
+    const stagePrompt = hasScopedParts(next) ? joinPartsForMode(next, 'stage') : null;
+    patch({
+      main_prompt: standardPrompt,
+      stage_main_prompt: stagePrompt,
+      prompt_parts: { ...work.prompt_parts, mode: 'parts', parts: next },
+    });
   }
   function edit(index: number, change: Partial<PromptPart>) {
     apply(parts.map((item, i) => i === index ? { ...item, ...change } : item));
@@ -202,7 +216,7 @@ export default function PromptPartsEditor({
     setDraft(null);
     setFilter('all');
     setFocusedTarget(null);
-    if (active) patch({ prompt_parts: { ...work.prompt_parts, mode: 'legacy', parts } });
+    if (active) patch({ prompt_parts: { ...work.prompt_parts, mode: 'legacy', parts }, stage_main_prompt: null });
     else if (!parts.length) apply([createPart(text)]);
     else if (matches) apply(parts);
     else setChoosing(true);
@@ -252,6 +266,14 @@ export default function PromptPartsEditor({
                   available={choices}
                   value={focusedPart.type}
                   onChange={type => edit(focusedPartIndex, { type })}
+                />
+                <ChoiceDropdown
+                  start
+                  label={`확대 편집 블록 ${focusedPartIndex + 1} 적용 모드`}
+                  triggerClass={scopeTriggerClass(normalizePromptScope(focusedPart.scope))}
+                  available={promptScopes}
+                  value={normalizePromptScope(focusedPart.scope)}
+                  onChange={scope => edit(focusedPartIndex, { scope })}
                 />
               </div>
               <input
@@ -322,7 +344,7 @@ export default function PromptPartsEditor({
           placeholder={focusedPart ? '블록 내용을 입력하세요.' : '롤플레잉 설정, 세계관, 캐릭터 등을 작성하세요.'}
           onChange={e => {
             if (focusedPart) edit(focusedPartIndex, { body: e.target.value });
-            else patch({ main_prompt: e.target.value, prompt_parts: doc ? { ...work.prompt_parts, mode: 'legacy', parts } : null });
+            else patch({ main_prompt: e.target.value, stage_main_prompt: null, prompt_parts: doc ? { ...work.prompt_parts, mode: 'legacy', parts } : null });
           }}
         />
 
@@ -406,8 +428,15 @@ export default function PromptPartsEditor({
       {duplicate && <span role="alert" className="w-full text-amber-400">이미 사용 중인 이름이에요.</span>}
     </div>}
     {!active && !parts.length && <p className="text-slate-400">프롬프트 블록으로 전환하면 현재 본문이 첫 번째 블록에 들어가요.</p>}
-    <div className="flex flex-wrap justify-between gap-1 text-slate-400">
-      <span>전체 32,000자 권장</span>{counter(text, 32000)}
+    <div className="flex flex-wrap items-center justify-between gap-1 text-slate-400">
+      <span>전체 32,000자 권장</span>
+      {active && scoped ? (
+        <span className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
+          <span className="text-amber-300/90">일반 {text.length.toLocaleString()}자</span>
+          <span className="text-slate-600">·</span>
+          <span className="text-sky-300/90">스테이지 {stageText.length.toLocaleString()}자</span>
+        </span>
+      ) : counter(text, 32000)}
     </div>
     {!active && choosing && <div className="space-y-2 rounded-lg border border-amber-400/60 p-3">
       <p>레거시 본문과 보관된 블록이 달라요. 선택한 내용만 다음 저장 시 남아요.</p>
@@ -423,11 +452,12 @@ export default function PromptPartsEditor({
     </div>}
     {!active ? <AutoGrowTextarea rows={18} minHeight={360} maxViewportRatio={0.72} className={area} value={text}
       placeholder="롤플레잉 설정, 세계관, 캐릭터 등을 작성하세요."
-      onChange={e => patch({ main_prompt: e.target.value, prompt_parts: doc ? { ...work.prompt_parts, mode: 'legacy', parts } : null })} />
+      onChange={e => patch({ main_prompt: e.target.value, stage_main_prompt: null, prompt_parts: doc ? { ...work.prompt_parts, mode: 'legacy', parts } : null })} />
     : <>
       {filter !== 'all' && !visible.length && <p className="py-3 text-center text-slate-400">{selectedLabel} 블록이 없어요.</p>}
       {visible.map((i, position) => {
         const part = parts[i];
+        const partScope = normalizePromptScope(part.scope);
         const collapsed = !expandedIds[part.id];
         const preview = part.body.trim().replace(/\s+/g, ' ');
         return <section
@@ -449,6 +479,8 @@ export default function PromptPartsEditor({
               </button>
               <ChoiceDropdown start label={`블록 ${i + 1} 유형`} triggerClass={compactButton + ' max-w-[124px] sm:max-w-[184px]'}
                 available={choices} value={part.type} onChange={type => edit(i, { type })} />
+              <ChoiceDropdown start label={`블록 ${i + 1} 적용 모드`} triggerClass={scopeTriggerClass(partScope)}
+                available={promptScopes} value={partScope} onChange={scope => edit(i, { scope })} />
             </div>
             <input
               className="order-3 w-full min-w-0 rounded-lg bg-surface px-2.5 py-2 text-sm sm:order-2 sm:w-auto sm:flex-1 sm:px-3"
