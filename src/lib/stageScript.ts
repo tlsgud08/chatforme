@@ -21,12 +21,14 @@ import {
   type StageWorkConfig,
 } from './stageConfig';
 import {
+  normalizeStageEmote,
   STAGE_CHAR_MOTIONS,
   STAGE_INSTANT_EFFECTS,
   STAGE_PERSISTENT_EFFECTS,
   stripStageDirectives,
   type StageCharMotion,
   type StageDirectiveKind,
+  type StageEmote,
   type StageInstantEffect,
   type StagePersistentEffect,
 } from './stageDirectives';
@@ -51,6 +53,7 @@ export interface StageSlotCharacter {
   facing: StageCharacterFacing;
   manualFlip: boolean;
   motion: StageCharMotion | null;
+  emote?: StageEmote | null;
   closeup: boolean;
   silhouette: boolean;
   lastSpokenSeq: number;
@@ -88,6 +91,7 @@ export interface StageSceneState {
   filters: StagePersistentEffect[];
   instantEffects: StageInstantEffect[];
   affinities: Record<string, string>;
+  pendingEmotes: Record<string, StageEmote>;
 }
 
 export type StageBeatKind = 'narration' | 'dialogue' | 'panel' | 'user';
@@ -154,6 +158,7 @@ export function createInitialSceneState(config?: StageWorkConfig | null): StageS
     filters: [],
     instantEffects: [],
     affinities: {},
+    pendingEmotes: {},
   };
 }
 
@@ -172,15 +177,21 @@ function cloneSceneState(state: StageSceneState): StageSceneState {
     filters: [...state.filters],
     instantEffects: [...state.instantEffects],
     affinities: { ...state.affinities },
+    pendingEmotes: { ...state.pendingEmotes },
   };
 }
 
 function clearTransientEffects(state: StageSceneState): void {
   state.instantEffects = [];
+  state.pendingEmotes = {};
   for (const pos of ['left', 'center', 'right'] as const) {
     const slot = state.slots[pos];
-    if (slot && (slot.motion === 'hop' || slot.motion === 'shiver' || slot.motion === 'nod')) {
+    if (!slot) continue;
+    if (slot.motion === 'hop' || slot.motion === 'shiver' || slot.motion === 'nod') {
       slot.motion = null;
+    }
+    if (slot.emote) {
+      slot.emote = null;
     }
   }
 }
@@ -385,6 +396,10 @@ function autoPlaceSpeaker(
   if (existingPos) {
     const existing = state.slots[existingPos]!;
     existing.lastSpokenSeq = seq;
+    if (state.pendingEmotes[characterId]) {
+      existing.emote = state.pendingEmotes[characterId];
+      delete state.pendingEmotes[characterId];
+    }
     // Update portrait card if an unregistered speaker has a new inline image above this line.
     const hasRegisteredImg = !!character && !!resolveCharacterImageUrl(character, existing.emotion);
     if (!hasRegisteredImg && cardFallbackUrl && isValidExternalImageUrl(cardFallbackUrl)) {
@@ -396,6 +411,10 @@ function autoPlaceSpeaker(
   }
 
   const slot = makeSlotCharacter(character, speakerName, '기본', null, seq, null, cardFallbackUrl);
+  if (state.pendingEmotes[characterId]) {
+    slot.emote = state.pendingEmotes[characterId];
+    delete state.pendingEmotes[characterId];
+  }
   const { left, center, right } = state.slots;
 
   if (!left && !center && !right) {
@@ -420,6 +439,8 @@ function autoPlaceSpeaker(
   }
   syncSlotsFlip(state.slots);
 }
+
+const PRECIPITATION_FILTERS = new Set<StagePersistentEffect>(['rain', 'snow', 'petals']);
 
 function applyDirective(
   state: StageSceneState,
@@ -517,8 +538,36 @@ function applyDirective(
         if (!state.instantEffects.includes(eff)) state.instantEffects.push(eff);
       } else if ((STAGE_PERSISTENT_EFFECTS as readonly string[]).includes(token)) {
         const eff = token as StagePersistentEffect;
+        // Replace conflicting precipitation particle so rain/snow/petals never stack into visual noise.
+        if (PRECIPITATION_FILTERS.has(eff)) {
+          state.filters = state.filters.filter(f => !PRECIPITATION_FILTERS.has(f));
+        }
         if (!state.filters.includes(eff)) state.filters.push(eff);
       }
+    }
+    return false;
+  }
+
+  if (kind === 'emote') {
+    if (lower === 'clear' || lower === 'off' || lower === 'none') {
+      state.pendingEmotes = {};
+      for (const pos of ['left', 'center', 'right'] as const) {
+        if (state.slots[pos]) state.slots[pos]!.emote = null;
+      }
+      return false;
+    }
+    const sep = value.lastIndexOf(':');
+    if (sep <= 0) return false;
+    const charName = value.slice(0, sep).trim();
+    const emote = normalizeStageEmote(value.slice(sep + 1));
+    if (!charName || !emote) return false;
+    const matched = findStageCharacterBySpeaker(config.characters, charName);
+    const charId = matched?.id ?? `ad-hoc:${charName.toLowerCase()}`;
+    const existingPos = findSlotOfCharacter(state.slots, charId);
+    if (existingPos && state.slots[existingPos]) {
+      state.slots[existingPos]!.emote = emote;
+    } else {
+      state.pendingEmotes[charId] = emote;
     }
     return false;
   }
@@ -604,6 +653,12 @@ function applyDirective(
       const existingPos = findSlotOfCharacter(state.slots, charId);
       const prevSlot = existingPos ? state.slots[existingPos] : null;
       const nextSlot = makeSlotCharacter(matched, charName, emotion, motion, seq, prevSlot);
+      if (state.pendingEmotes[charId]) {
+        nextSlot.emote = state.pendingEmotes[charId];
+        delete state.pendingEmotes[charId];
+      } else if (prevSlot?.emote) {
+        nextSlot.emote = prevSlot.emote;
+      }
 
       if (explicitPos) {
         if (existingPos && existingPos !== explicitPos) {
@@ -753,7 +808,7 @@ function splitLongParagraph(text: string, maxChars = 240): string[] {
   return grouped;
 }
 
-const DIRECTIVE_INLINE_REGEX = /\{\{(bg|char|comm|cg|fx|aff)::([^{}]*)\}\}/gi;
+const DIRECTIVE_INLINE_REGEX = /\{\{(bg|char|comm|cg|fx|aff|emote)::([^{}]*)\}\}/gi;
 
 function extractAndApplyDirectives(
   rawLine: string,

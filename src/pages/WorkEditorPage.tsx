@@ -20,7 +20,7 @@ import CommandMenu from '@/components/CommandMenu';
 import PluginMenu from '@/components/PluginMenu';
 import StageModeEditor from '@/components/StageModeEditor';
 import { normalizeStageConfig } from '@/lib/stageConfig';
-import { saveWorkEditor, type WorkEditorState } from '@/lib/workSave';
+import { saveWorkEditor, serializedStageConfig, type WorkEditorState } from '@/lib/workSave';
 
 type Tab = 'basic' | 'prompt' | 'stage' | 'start' | 'keywords' | 'extensions';
 type EditorProfile = { user_id: string; display_name: string; avatar_url: string | null; created_at: string };
@@ -133,7 +133,12 @@ export default function WorkEditorPage() {
       setCanChangeVisibility(visibilityAllowed);
       const serverKeywords = (keywordResult.data as KeywordBook[]) ?? [];
       const configs = (configResult.data as StartConfig[]) ?? [];
-      serverBaselineRef.current = { work: serverWork, starts: configs.map(value => ({ ...value })), keywords: serverKeywords };
+      serverBaselineRef.current = {
+        work: serverWork,
+        starts: configs.map(value => ({ ...value })),
+        keywords: serverKeywords,
+        rawStageConfig: stageRow ? (stageRow.config ?? null) : null,
+      };
       if (configs.length > 0 && !configs.some((c) => c.is_default)) {
         configs[0] = { ...configs[0], is_default: true };
       }
@@ -320,7 +325,8 @@ export default function WorkEditorPage() {
     try {
       await saveWorkEditor(previous, submitted);
       if (editorRouteRef.current !== submitted.work.id) return;
-      serverBaselineRef.current = submitted;
+      const savedRawStageConfig = serializedStageConfig(submitted.work) ?? (submitted.work.stage_main_prompt ? {} : null);
+      serverBaselineRef.current = { ...submitted, rawStageConfig: savedRawStageConfig };
       baselineRef.current = submittedSnapshot;
       const current = latestEditRef.current;
       const changed = !current.work || snapshot(current.work, current.startConfigs, current.keywordBooks) !== submittedSnapshot || Object.values(current.kwInputs).some(Boolean);

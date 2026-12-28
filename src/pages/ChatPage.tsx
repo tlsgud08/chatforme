@@ -322,6 +322,10 @@ export default function ChatPage() {
     try { return localStorage.getItem('inuchat.stageDisableMutedEmphasis') === '1'; }
     catch { return false; }
   });
+  const [stageEmotesEnabled, setStageEmotesEnabled] = useState(() => {
+    try { return localStorage.getItem('inuchat.stageEmotesEnabled') !== '0'; }
+    catch { return true; }
+  });
   const exchange = useUsdKrwRate();
   const turnPriceWarning = loadTurnPriceWarning();
   const [errorLog, setErrorLog] = useState<ErrorEntry[]>([]);
@@ -1687,6 +1691,7 @@ export default function ChatPage() {
             showImages={showImages}
             debugMode={debugMode}
             disableMutedEmphasis={stageDisableMutedEmphasis}
+            emotesEnabled={stageEmotesEnabled}
           />
         </div>
       ) : (
@@ -1912,6 +1917,11 @@ export default function ChatPage() {
           onStageDisableMutedEmphasisToggle={(v) => {
             setStageDisableMutedEmphasis(v);
             try { localStorage.setItem('inuchat.stageDisableMutedEmphasis', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
+          }}
+          stageEmotesEnabled={stageEmotesEnabled}
+          onStageEmotesToggle={(v) => {
+            setStageEmotesEnabled(v);
+            try { localStorage.setItem('inuchat.stageEmotesEnabled', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
           }}
           mobileChatMediaWide={mobileMediaWide.enabled}
           mobileChatMediaWideBusy={mobileMediaWide.busy}

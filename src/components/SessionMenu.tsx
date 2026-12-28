@@ -69,6 +69,8 @@ interface Props {
   onStageBreathingToggle?: (v: boolean) => void;
   stageDisableMutedEmphasis?: boolean;
   onStageDisableMutedEmphasisToggle?: (v: boolean) => void;
+  stageEmotesEnabled?: boolean;
+  onStageEmotesToggle?: (v: boolean) => void;
   mobileChatMediaWide?: boolean;
   mobileChatMediaWideBusy?: boolean;
   onMobileChatMediaWideToggle?: (v: boolean) => void;
@@ -108,6 +110,7 @@ export default function SessionMenu({
   stageCutMode = 'paragraph', onStageCutModeChange,
   stageBreathingEnabled = true, onStageBreathingToggle,
   stageDisableMutedEmphasis = false, onStageDisableMutedEmphasisToggle,
+  stageEmotesEnabled = true, onStageEmotesToggle,
   mobileChatMediaWide = false, mobileChatMediaWideBusy = false, onMobileChatMediaWideToggle,
   sessionModel, onModelChange, sessionReasoning, onReasoningChange,
   errorLog, onClearErrors, onExportConversation, exportingConversation,
@@ -518,6 +521,12 @@ export default function SessionMenu({
               <label className="inu-switch-row inu-tall">
                 <span>*흐리게* 문법 비활성화<small>스테이지에서 *지문*을 흐리게 처리하지 않고 일반 글씨로 표시합니다</small></span>
                 <Toggle aria-label="*흐리게* 문법 비활성화" checked={stageDisableMutedEmphasis} onChange={onStageDisableMutedEmphasisToggle} />
+              </label>
+            )}
+            {onStageEmotesToggle && (
+              <label className="inu-switch-row inu-tall">
+                <span>감정 아이콘(이모트) 표시<small>인물 머리 옆 ! ? ♥ 💧 💢 … 팝업 표시 여부 (화면 표시만 제어)</small></span>
+                <Toggle aria-label="감정 아이콘 표시" checked={stageEmotesEnabled} onChange={onStageEmotesToggle} />
               </label>
             )}
           </section>

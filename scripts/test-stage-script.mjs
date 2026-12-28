@@ -386,7 +386,40 @@ NODE 04: COMPROMISED
   assert.equal(parsedFadeAff.beats[2].speakerAffinity, '95', 'speakerAffinity resolves via alias/character id');
   assert.equal(mod.stripStageDirectives('{{aff::루시:95}}\n**루시** | "안녕!"'), '**루시** | "안녕!"');
 
-  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, fadeout/fadein & export tests passed.');
+  // 9. Emote popups ({{emote::...}}) & atmospheric particles ({{fx::rain/snow/petals/fog/embers/sparkle}})
+  assert.ok(mod.DEFAULT_STAGE_DIRECTION_RULES.includes('연출 절제 원칙'), 'AI rules include anti-abuse restraint guidance');
+  assert.equal(mod.normalizeStageEmote('놀람'), 'bang');
+  assert.equal(mod.normalizeStageEmote('하트'), 'heart');
+  assert.equal(mod.normalizeStageEmote('당황'), 'sweat');
+  assert.equal(mod.normalizeStageEmote('화남'), 'anger');
+  assert.equal(mod.normalizeStageEmote('침묵'), 'dots');
+  assert.equal(mod.normalizeStageEmote('?'), 'question');
+  assert.equal(mod.normalizeStageEmote('music'), null, 'excluded emotes 7 & 8 are not accepted');
+
+  const emoteAndParticleSample = `{{fx::rain, fog}}
+{{emote::루시:설렘}}
+**루시** | "같이 우산 쓰고 갈까?"
+
+{{fx::snow}}
+**루시** | "어, 눈으로 바뀌었네!"
+
+{{fx::clear}}
+*실내로 들어왔다.*`;
+
+  const parsedEp = mod.parseStageMessage(
+    { id: 'm7', role: 'assistant', content: emoteAndParticleSample, generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(parsedEp.beats.length, 3);
+  assert.deepEqual(parsedEp.beats[0].state.filters, ['rain', 'fog']);
+  assert.equal(parsedEp.beats[0].state.slots.center?.emote, 'heart', 'pending emote attaches when speaker auto-stages');
+  assert.deepEqual(parsedEp.beats[1].state.filters, ['fog', 'snow'], 'snow cleanly replaces conflicting rain while keeping fog');
+  assert.equal(parsedEp.beats[1].state.slots.center?.emote, null, 'emote clears automatically on next beat');
+  assert.deepEqual(parsedEp.beats[2].state.filters, [], 'fx::clear clears atmospheric particles');
+  assert.equal(mod.stripStageDirectives('{{emote::루시:heart}}\n**루시** | "안녕!"'), '**루시** | "안녕!"');
+
+  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, emotes, particles & export tests passed.');
 } finally {
   unlinkSync(tempFile);
 }

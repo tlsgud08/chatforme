@@ -47,7 +47,9 @@ export const DEFAULT_STAGE_DIRECTION_RULES = `현재 세션은 **스테이지 �
 - 인물 동작(선택): 위치 뒤에 \`:hop\`(통통 튐), \`:shiver\`(떨림), \`:nod\`(끄덕임), \`:closeup\`(확대), \`:silhouette\`(실루엣), \`:flip\`(좌우 반전) 추가 가능 (예: \`{{char::루시:당황@right:hop}}\`)
 - 원격 통신창: \`{{comm::인물명:상태}}\` / 닫기 \`{{comm::off}}\`
 - 풀스크린 컷신(CG): \`{{cg::컷신이름}}\` / 닫기 \`{{cg::off}}\`
-- 화면 효과: \`{{fx::효과}}\` (순간: \`shake\`, \`flash\`, \`fade\`, \`fadein\`(암전에서 다시 밝아짐) / 유지: \`fadeout\`(장면 이동·기절 등 암전 유지), \`dim\`, \`glitch\`, \`mono\`, \`sepia\`, \`danger\`, \`blur\`, \`closeup\` / 해제: \`{{fx::clear}}\`)
+- 인물 감정 아이콘(선택): \`{{emote::인물명:종류}}\` (종류: \`bang\`(놀람!), \`question\`(의문?), \`heart\`(설렘♥), \`sweat\`(당황💧), \`anger\`(화남💢), \`dots\`(침묵…))
+- 화면 효과: \`{{fx::효과}}\` (순간: \`shake\`, \`flash\`, \`fade\`, \`fadein\`(암전에서 다시 밝아짐) / 유지 필터: \`fadeout\`(장면 이동·기절 등 암전 유지), \`dim\`, \`glitch\`, \`mono\`, \`sepia\`, \`danger\`, \`blur\`, \`closeup\` / 날씨·분위기 파티클: \`rain\`(비), \`snow\`(눈), \`petals\`(꽃잎), \`fog\`(안개), \`embers\`(불티), \`sparkle\`(빛 입자) / 해제: \`{{fx::clear}}\`)
+- [연출 절제 원칙] 모든 효과는 꼭 필요한 순간에만 아껴 쓰세요. \`{{emote::...}}\`은 한 턴에 최대 0~1회, 감정이 강하게 터지는 핵심 대사 직전에만 사용하고 평범한 대화에는 절대 넣지 마세요. 파티클(\`rain\`/\`snow\`/\`petals\`/\`fog\`/\`embers\`/\`sparkle\`)은 비·눈·화재·마법 등 서사상 환경이 명확할 때만 켜고, 실내 진입이나 상황이 끝나면 반드시 \`{{fx::clear}}\`로 끄세요.
 - 목록에 없는 이름이나 상태를 임의로 지어내지 마세요.`;
 
 /** Build Stage Mode rules prompt, adding the compact affinity tag rule only when enabled. */

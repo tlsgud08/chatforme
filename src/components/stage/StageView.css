@@ -217,6 +217,7 @@
   inset: 0;
   z-index: 8;
   background: #05070e;
+  overflow: hidden;
   animation: stage-cg-enter 380ms ease-out;
 }
 
@@ -225,11 +226,76 @@
   to { opacity: 1; transform: scale(1); }
 }
 
+@keyframes stage-cg-kenburns {
+  from { transform: scale(1); }
+  to { transform: scale(1.075); }
+}
+
 .stage-cg-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center;
+  transform-origin: center center;
+  animation: stage-cg-kenburns 15s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-cg-img {
+    animation: none;
+  }
+}
+
+/* Atmospheric fog & particle canvas overlays */
+@keyframes stage-fog-drift-a {
+  0%, 100% { transform: translate3d(-4%, 0, 0) scale(1.06); opacity: 0.42; }
+  50% { transform: translate3d(4%, -1.5%, 0) scale(1.1); opacity: 0.56; }
+}
+
+@keyframes stage-fog-drift-b {
+  0%, 100% { transform: translate3d(5%, 1%, 0) scale(1.08); opacity: 0.34; }
+  50% { transform: translate3d(-5%, -1%, 0) scale(1.04); opacity: 0.48; }
+}
+
+.stage-overlay-fog {
+  position: absolute;
+  inset: 0;
+  z-index: 13;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.stage-overlay-fog::before,
+.stage-overlay-fog::after {
+  content: '';
+  position: absolute;
+  inset: -12% -18%;
+  pointer-events: none;
+}
+
+.stage-overlay-fog::before {
+  background:
+    radial-gradient(ellipse 65% 42% at 24% 82%, rgba(203, 213, 225, 0.34), transparent 70%),
+    radial-gradient(ellipse 58% 38% at 78% 68%, rgba(226, 232, 240, 0.26), transparent 72%);
+  filter: blur(20px);
+  animation: stage-fog-drift-a 11s ease-in-out infinite;
+}
+
+.stage-overlay-fog::after {
+  background:
+    radial-gradient(ellipse 72% 45% at 52% 92%, rgba(148, 163, 184, 0.32), transparent 68%),
+    radial-gradient(ellipse 50% 34% at 18% 58%, rgba(226, 232, 240, 0.2), transparent 70%);
+  filter: blur(26px);
+  animation: stage-fog-drift-b 15s ease-in-out infinite;
+}
+
+.stage-particle-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 /* Character standings */
@@ -934,4 +1000,186 @@
 
 .stage-log-nav-btn:disabled {
   opacity: 0.45;
+}
+
+/* Character state transition crossfade (A-2) */
+@keyframes stage-crossfade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes stage-crossfade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+.stage-img-stack {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.stage-crossfade-in {
+  animation: stage-crossfade-in 190ms ease-out both;
+}
+
+.stage-crossfade-out {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%) translateY(var(--slot-offset-y, 0%)) scaleX(var(--slot-flip, 1)) scale(var(--slot-scale, 1));
+  pointer-events: none;
+  animation: stage-crossfade-out 190ms ease-out forwards;
+}
+
+.stage-card-crossfade-out {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  transform: scaleX(var(--slot-flip, 1));
+  pointer-events: none;
+  animation: stage-crossfade-out 190ms ease-out forwards;
+}
+
+/* Character head emote badge popups (A-1) */
+@keyframes stage-emote-pop {
+  0% { opacity: 0; transform: scale(0.35) translateY(10px); }
+  14% { opacity: 1; transform: scale(1.16) translateY(-4px); }
+  26% { opacity: 1; transform: scale(0.98) translateY(0); }
+  76% { opacity: 1; transform: scale(1) translateY(-2px); }
+  100% { opacity: 0; transform: scale(0.86) translateY(-10px); }
+}
+
+@keyframes stage-emote-sweat-drop {
+  0% { opacity: 0; transform: translateY(-6px) scale(0.6); }
+  18% { opacity: 1; transform: translateY(0) scale(1); }
+  74% { opacity: 1; transform: translateY(9px) scale(0.98); }
+  100% { opacity: 0; transform: translateY(14px) scale(0.85); }
+}
+
+@keyframes stage-emote-anger-pulse {
+  0% { opacity: 0; transform: scale(0.4); }
+  14% { opacity: 1; transform: scale(1.18); }
+  28% { opacity: 1; transform: scale(0.92); }
+  44% { opacity: 1; transform: scale(1.14); }
+  62% { opacity: 1; transform: scale(0.96); }
+  80% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.85); }
+}
+
+@keyframes stage-emote-dot-blink {
+  0%, 100% { opacity: 0.25; }
+  40%, 70% { opacity: 1; }
+}
+
+.stage-slot-motion,
+.stage-card-motion {
+  position: relative;
+}
+
+.stage-emote-badge {
+  position: absolute;
+  top: 12%;
+  z-index: 12;
+  pointer-events: none;
+  animation: stage-emote-pop 1.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.stage-emote-badge.anchor-right {
+  right: 14%;
+}
+
+.stage-emote-badge.anchor-left {
+  left: 14%;
+}
+
+.stage-card-motion .stage-emote-badge {
+  top: -12px;
+}
+
+.stage-card-motion .stage-emote-badge.anchor-right {
+  right: 8px;
+}
+
+.stage-card-motion .stage-emote-badge.anchor-left {
+  left: 8px;
+}
+
+.stage-emote-badge.emote-sweat {
+  animation: stage-emote-sweat-drop 1.55s ease-out forwards;
+}
+
+.stage-emote-badge.emote-anger {
+  animation: stage-emote-anger-pulse 1.55s ease-out forwards;
+}
+
+.stage-emote-dot {
+  animation: stage-emote-dot-blink 1.2s ease-in-out infinite;
+}
+
+.stage-emote-dot.d2 {
+  animation-delay: 0.2s;
+}
+
+.stage-emote-dot.d3 {
+  animation-delay: 0.4s;
+}
+
+/* Location change title banner (B-2) */
+@keyframes stage-location-banner-life {
+  0% { opacity: 0; transform: translate(-50%, -10px); }
+  12% { opacity: 1; transform: translate(-50%, 0); }
+  82% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -6px); }
+}
+
+.stage-location-banner {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  z-index: 28;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(84vw, 360px);
+  padding: 6px 14px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(6, 10, 20, 0.72);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: stage-location-banner-life 2.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.stage-location-banner-bar {
+  width: 3px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--stage-accent);
+  flex-shrink: 0;
+}
+
+.stage-location-banner-text {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stage-location-banner-period {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(226, 232, 240, 0.78);
+  white-space: nowrap;
 }

@@ -1,18 +1,67 @@
-export type StageDirectiveKind = 'bg' | 'char' | 'comm' | 'cg' | 'fx' | 'aff';
+export type StageDirectiveKind = 'bg' | 'char' | 'comm' | 'cg' | 'fx' | 'aff' | 'emote';
 
-export const STAGE_DIRECTIVE_KINDS: readonly StageDirectiveKind[] = ['bg', 'char', 'comm', 'cg', 'fx', 'aff'];
+export const STAGE_DIRECTIVE_KINDS: readonly StageDirectiveKind[] = ['bg', 'char', 'comm', 'cg', 'fx', 'aff', 'emote'];
 
 export const STAGE_INSTANT_EFFECTS = ['shake', 'flash', 'fade', 'fadein'] as const;
 export type StageInstantEffect = typeof STAGE_INSTANT_EFFECTS[number];
 
-export const STAGE_PERSISTENT_EFFECTS = ['fadeout', 'dim', 'glitch', 'mono', 'sepia', 'danger', 'blur', 'closeup'] as const;
+export const STAGE_PARTICLE_EFFECTS = ['rain', 'snow', 'petals', 'fog', 'embers', 'sparkle'] as const;
+export type StageParticleEffect = typeof STAGE_PARTICLE_EFFECTS[number];
+
+export const STAGE_PERSISTENT_EFFECTS = [
+  'fadeout', 'dim', 'glitch', 'mono', 'sepia', 'danger', 'blur', 'closeup',
+  ...STAGE_PARTICLE_EFFECTS,
+] as const;
 export type StagePersistentEffect = typeof STAGE_PERSISTENT_EFFECTS[number];
+
+export const STAGE_EMOTES = ['bang', 'question', 'heart', 'sweat', 'anger', 'dots'] as const;
+export type StageEmote = typeof STAGE_EMOTES[number];
+
+const EMOTE_ALIASES: Record<string, StageEmote> = {
+  bang: 'bang',
+  '!': 'bang',
+  '놀람': 'bang',
+  '깜짝': 'bang',
+  '충격': 'bang',
+  question: 'question',
+  '?': 'question',
+  '의문': 'question',
+  '물음': 'question',
+  '갸웃': 'question',
+  heart: 'heart',
+  '♥': 'heart',
+  '♡': 'heart',
+  '하트': 'heart',
+  '설렘': 'heart',
+  '애정': 'heart',
+  sweat: 'sweat',
+  '땀': 'sweat',
+  '당황': 'sweat',
+  '곤란': 'sweat',
+  '식은땀': 'sweat',
+  anger: 'anger',
+  '화남': 'anger',
+  '분노': 'anger',
+  '짜증': 'anger',
+  dots: 'dots',
+  '...': 'dots',
+  '…': 'dots',
+  '침묵': 'dots',
+  '말문': 'dots',
+  '어이': 'dots',
+};
+
+export function normalizeStageEmote(raw: string | undefined): StageEmote | null {
+  const key = (raw ?? '').trim().toLowerCase();
+  if (!key) return null;
+  return EMOTE_ALIASES[key] ?? null;
+}
 
 export const STAGE_CHAR_MOTIONS = ['hop', 'shiver', 'nod', 'closeup', 'silhouette', 'flip'] as const;
 export type StageCharMotion = typeof STAGE_CHAR_MOTIONS[number];
 
-const STAGE_DIRECTIVE_REGEX = /\{\{(bg|char|comm|cg|fx|aff)::([^{}]*)\}\}/gi;
-const STAGE_PREFIXES = ['{{bg::', '{{char::', '{{comm::', '{{cg::', '{{fx::', '{{aff::'] as const;
+const STAGE_DIRECTIVE_REGEX = /\{\{(bg|char|comm|cg|fx|aff|emote)::([^{}]*)\}\}/gi;
+const STAGE_PREFIXES = ['{{bg::', '{{char::', '{{comm::', '{{cg::', '{{fx::', '{{aff::', '{{emote::'] as const;
 
 export interface StageDirectiveSegment {
   type: 'text' | 'tag';
@@ -27,11 +76,11 @@ export function hasStageDirectives(content: string): boolean {
 }
 
 /**
- * Strip all Stage Mode control tags ({{bg::...}}, {{char::...}}, {{comm::...}}, {{cg::...}}, {{fx::...}}, {{aff::...}}).
+ * Strip all Stage Mode control tags ({{bg::...}}, {{char::...}}, {{comm::...}}, {{cg::...}}, {{fx::...}}, {{aff::...}}, {{emote::...}}).
  * When streaming=true, buffers an incomplete trailing directive prefix so raw syntax never flickers.
  */
 export function stripStageDirectives(content: string, streaming = false): string {
-  const withoutStandalone = content.replace(/^[ \t]*(?:\{\{(?:bg|char|comm|cg|fx|aff)::[^{}]*\}\}[ \t]*)+(?:\r?\n|$)/gim, '');
+  const withoutStandalone = content.replace(/^[ \t]*(?:\{\{(?:bg|char|comm|cg|fx|aff|emote)::[^{}]*\}\}[ \t]*)+(?:\r?\n|$)/gim, '');
   let clean = withoutStandalone.replace(STAGE_DIRECTIVE_REGEX, '');
   const removedAny = clean !== content;
 

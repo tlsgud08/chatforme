@@ -2,7 +2,13 @@ import { supabase } from './supabase';
 import { hasCustomStageConfig, normalizeStageConfig } from './stageConfig';
 import type { KeywordBook, StartConfig, Work } from '@/types/db';
 
-export interface WorkEditorState { work: Work; starts: StartConfig[]; keywords: KeywordBook[]; }
+export interface WorkEditorState {
+  work: Work;
+  starts: StartConfig[];
+  keywords: KeywordBook[];
+  /** Exact raw JSON stored in work_stage_configs.config before client normalization. */
+  rawStageConfig?: unknown;
+}
 const pick = (row: object, keys: string[]) => Object.fromEntries(keys.map(key => [key, (row as Record<string, unknown>)[key] ?? null]));
 export function workEditorSnapshot(value: WorkEditorState) {
   return {
@@ -13,14 +19,14 @@ export function workEditorSnapshot(value: WorkEditorState) {
   };
 }
 
-function serializedStageConfig(work: Work) {
+export function serializedStageConfig(work: Work) {
   return hasCustomStageConfig(work.stage_config) ? normalizeStageConfig(work.stage_config) : null;
 }
 
 /** A guarded replay can only acknowledge this exact saved snapshot. */
 export async function saveWorkEditor(previous: WorkEditorState, next: WorkEditorState): Promise<void> {
   const args = { target_work: next.work.id, previous: workEditorSnapshot(previous), desired: workEditorSnapshot(next) };
-  const prevStageConfig = serializedStageConfig(previous.work);
+  const prevStageConfig = previous.rawStageConfig !== undefined ? previous.rawStageConfig : serializedStageConfig(previous.work);
   const nextStageConfig = serializedStageConfig(next.work);
   const prevStagePrompt = previous.work.stage_main_prompt ?? null;
   const nextStagePrompt = next.work.stage_main_prompt ?? null;

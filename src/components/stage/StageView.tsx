@@ -4,11 +4,13 @@ import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
 import { getSingleDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { buildLocationBackground, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
-import { STAGE_INSTANT_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageInstantEffect, type StagePersistentEffect } from '@/lib/stageTags';
+import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
 import MessageContent from '../MessageContent';
 import StatusCodeBlock from '../StatusCodeBlock';
 import InterfaceIcon from '../InterfaceIcon';
 import GenerationStatus from '../GenerationStatus';
+import StageEmoteBadge from './StageEmoteBadge';
+import StageParticles from './StageParticles';
 import './StageView.css';
 
 interface Props {
@@ -53,12 +55,14 @@ interface Props {
   showImages?: boolean;
   debugMode?: boolean;
   disableMutedEmphasis?: boolean;
+  emotesEnabled?: boolean;
 }
 
 interface StageDebugOverride {
   instant: { name: StageInstantEffect; seq: number } | null;
   filters: StagePersistentEffect[];
   charMotion: { motion: 'hop' | 'shiver' | 'nod'; seq: number } | null;
+  charEmote: { emote: StageEmote; seq: number } | null;
   charCloseup: boolean;
   charSilhouette: boolean;
   charFlip: boolean;
@@ -83,6 +87,7 @@ const EMPTY_DEBUG_OVERRIDE: StageDebugOverride = {
   instant: null,
   filters: [],
   charMotion: null,
+  charEmote: null,
   charCloseup: false,
   charSilhouette: false,
   charFlip: false,
@@ -98,6 +103,10 @@ const INSTANT_LABELS: Record<StageInstantEffect, string> = {
   fadein: '페이드 인 (밝아짐)',
 };
 
+const SCREEN_FILTER_EFFECTS: readonly StagePersistentEffect[] = STAGE_PERSISTENT_EFFECTS.filter(
+  eff => !(STAGE_PARTICLE_EFFECTS as readonly string[]).includes(eff),
+);
+
 const FILTER_LABELS: Record<StagePersistentEffect, string> = {
   fadeout: '페이드 아웃 (암전)',
   dim: '어둡게',
@@ -107,6 +116,21 @@ const FILTER_LABELS: Record<StagePersistentEffect, string> = {
   sepia: '세피아',
   blur: '흐림',
   closeup: '확대',
+  rain: '비 (rain)',
+  snow: '눈 (snow)',
+  petals: '꽃잎 (petals)',
+  fog: '안개 (fog)',
+  embers: '불티 (embers)',
+  sparkle: '빛 입자 (sparkle)',
+};
+
+const EMOTE_BUTTON_LABELS: Record<StageEmote, string> = {
+  bang: '! 놀람',
+  question: '? 의문',
+  heart: '♥ 설렘',
+  sweat: '💧 당황',
+  anger: '💢 화남',
+  dots: '… 침묵',
 };
 
 const SLOT_BREATHE_DELAYS: Record<StageSlotPosition, string> = {
@@ -115,11 +139,95 @@ const SLOT_BREATHE_DELAYS: Record<StageSlotPosition, string> = {
   right: '-2.5s',
 };
 
+function CrossfadeStandingImg({
+  src,
+  alt,
+  className,
+  style,
+}: {
+  src: string;
+  alt: string;
+  className: string;
+  style: CSSProperties;
+}) {
+  const prevSrcRef = useRef(src);
+  const [ghostSrc, setGhostSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (src === prevSrcRef.current) return;
+    const oldSrc = prevSrcRef.current;
+    prevSrcRef.current = src;
+    setGhostSrc(oldSrc);
+    const timer = window.setTimeout(() => setGhostSrc(null), 200);
+    return () => window.clearTimeout(timer);
+  }, [src]);
+
+  return (
+    <div className="stage-img-stack">
+      {ghostSrc && (
+        <img
+          src={ghostSrc}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className={`${className} stage-crossfade-out`}
+          style={style}
+        />
+      )}
+      <img
+        key={src}
+        src={src}
+        alt={alt}
+        draggable={false}
+        className={`${className} ${ghostSrc ? 'stage-crossfade-in' : ''}`}
+        style={style}
+      />
+    </div>
+  );
+}
+
+function CrossfadeCardImg({ src, alt }: { src: string; alt: string }) {
+  const prevSrcRef = useRef(src);
+  const [ghostSrc, setGhostSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (src === prevSrcRef.current) return;
+    const oldSrc = prevSrcRef.current;
+    prevSrcRef.current = src;
+    setGhostSrc(oldSrc);
+    const timer = window.setTimeout(() => setGhostSrc(null), 200);
+    return () => window.clearTimeout(timer);
+  }, [src]);
+
+  return (
+    <>
+      {ghostSrc && (
+        <img
+          src={ghostSrc}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className="stage-card-crossfade-out"
+        />
+      )}
+      <img
+        key={src}
+        src={src}
+        alt={alt}
+        draggable={false}
+        className={`stage-card-img ${ghostSrc ? 'stage-crossfade-in' : ''}`}
+      />
+    </>
+  );
+}
+
 function renderStandingEntry(
   entry: ActiveStageEntry,
   activeSpeakerId: string | null,
   breathingEnabled: boolean,
+  emotesEnabled: boolean,
   beatId: string,
+  emoteKey: string,
   exitingKey?: string,
 ) {
   const { position, side, slot } = entry;
@@ -131,6 +239,21 @@ function renderStandingEntry(
   const motionClass = !isExiting && slot.motion && ['hop', 'shiver', 'nod'].includes(slot.motion) ? `motion-${slot.motion}` : '';
   const flipValue = slot.flip ? -1 : 1;
   const presenceClass = isExiting ? `exit-${side}` : `enter-${side}`;
+  const emoteAnchor: 'left' | 'right' = position === 'right' ? 'left' : 'right';
+  const imgClassName = [
+    'stage-slot-img',
+    !isExiting && breathingEnabled && !slot.closeup ? 'is-breathing' : '',
+    isDimmed ? 'is-dimmed' : '',
+    slot.closeup ? 'is-closeup' : '',
+    slot.silhouette ? 'is-silhouette' : '',
+    slot.bottomFade ? 'is-bottom-fade' : '',
+  ].filter(Boolean).join(' ');
+  const imgStyle = {
+    '--slot-scale': slot.scale / 100,
+    '--slot-offset-y': `${slot.offsetY}%`,
+    '--slot-flip': flipValue,
+    '--slot-breathe-delay': SLOT_BREATHE_DELAYS[position],
+  } as CSSProperties;
 
   return (
     <div
@@ -143,25 +266,19 @@ function renderStandingEntry(
           key={`${slot.characterId}:${!isExiting && slot.motion ? beatId : 'still'}`}
           className={`stage-slot-motion ${motionClass}`}
         >
-          <img
+          <CrossfadeStandingImg
             src={slot.imageUrl}
             alt={isExiting ? '' : slot.name}
-            draggable={false}
-            className={[
-              'stage-slot-img',
-              !isExiting && breathingEnabled && !slot.closeup ? 'is-breathing' : '',
-              isDimmed ? 'is-dimmed' : '',
-              slot.closeup ? 'is-closeup' : '',
-              slot.silhouette ? 'is-silhouette' : '',
-              slot.bottomFade ? 'is-bottom-fade' : '',
-            ].filter(Boolean).join(' ')}
-            style={{
-              '--slot-scale': slot.scale / 100,
-              '--slot-offset-y': `${slot.offsetY}%`,
-              '--slot-flip': flipValue,
-              '--slot-breathe-delay': SLOT_BREATHE_DELAYS[position],
-            } as CSSProperties}
+            className={imgClassName}
+            style={imgStyle}
           />
+          {emotesEnabled && !isExiting && slot.emote && (
+            <StageEmoteBadge
+              key={`${slot.characterId}:${slot.emote}:${emoteKey}`}
+              emote={slot.emote}
+              anchor={emoteAnchor}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -171,7 +288,9 @@ function renderStandingEntry(
 function renderCardEntry(
   entry: ActiveStageEntry,
   activeSpeakerId: string | null,
+  emotesEnabled: boolean,
   beatId: string,
+  emoteKey: string,
   exitingKey?: string,
 ) {
   const { align, isSolo, side, slot } = entry;
@@ -184,6 +303,7 @@ function renderCardEntry(
   const flipValue = slot.flip ? -1 : 1;
   const edgeClass = align === 'left' ? 'edge-right' : align === 'right' ? 'edge-left' : 'edge-both';
   const presenceClass = isExiting ? `exit-${side}` : `enter-${side}`;
+  const emoteAnchor: 'left' | 'right' = align === 'right' ? 'left' : 'right';
 
   return (
     <div
@@ -200,13 +320,15 @@ function renderCardEntry(
             className={`stage-card-frame ${edgeClass} ${isDimmed ? 'is-dimmed' : ''}`}
             style={{ '--slot-flip': flipValue } as CSSProperties}
           >
-            <img
-              src={slot.imageUrl}
-              alt={isExiting ? '' : slot.name}
-              draggable={false}
-              className="stage-card-img"
-            />
+            <CrossfadeCardImg src={slot.imageUrl} alt={isExiting ? '' : slot.name} />
           </div>
+          {emotesEnabled && !isExiting && slot.emote && (
+            <StageEmoteBadge
+              key={`${slot.characterId}:${slot.emote}:${emoteKey}`}
+              emote={slot.emote}
+              anchor={emoteAnchor}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -255,6 +377,7 @@ export default function StageView({
   showImages = true,
   debugMode = false,
   disableMutedEmphasis = false,
+  emotesEnabled = true,
 }: Props) {
   const config = useMemo(() => normalizeStageConfig(stageConfig), [stageConfig]);
 
@@ -426,12 +549,13 @@ export default function StageView({
 
   const currentState: StageSceneState = useMemo(() => {
     if (!debugMode) return baseState;
-    const hasSlotMod = !!debugOverride.charMotion || debugOverride.charCloseup || debugOverride.charSilhouette || debugOverride.charFlip;
+    const hasSlotMod = !!debugOverride.charMotion || !!debugOverride.charEmote || debugOverride.charCloseup || debugOverride.charSilhouette || debugOverride.charFlip;
     const applySlotMod = (slot: StageSlotCharacter | null): StageSlotCharacter | null => {
       if (!slot || !hasSlotMod) return slot;
       return {
         ...slot,
         motion: debugOverride.charMotion ? debugOverride.charMotion.motion : slot.motion,
+        emote: debugOverride.charEmote ? debugOverride.charEmote.emote : slot.emote,
         closeup: debugOverride.charCloseup ? true : slot.closeup,
         silhouette: debugOverride.charSilhouette ? true : slot.silhouette,
         flip: debugOverride.charFlip ? !slot.flip : slot.flip,
@@ -642,7 +766,37 @@ export default function StageView({
   const displayPersonaName = personaName?.trim() || '나';
   const affinitySymbol = STAGE_AFFINITY_ICONS.find(i => i.value === config.affinity_icon)?.symbol ?? '♥';
   const motionKey = `${currentBeat?.id ?? '0'}:${debugOverride.charMotion?.seq ?? 0}`;
+  const emoteKey = `${currentBeat?.id ?? '0'}:${debugOverride.charEmote?.seq ?? 0}`;
   const instantKey = `${currentBeat?.id ?? '0'}:${debugOverride.instant?.seq ?? 0}`;
+
+  const activeParticles = useMemo<StageParticleEffect[]>(
+    () => currentState.filters.filter((f): f is StageParticleEffect => (STAGE_PARTICLE_EFFECTS as readonly string[]).includes(f)),
+    [currentState.filters],
+  );
+
+  // Location change title banner (B-2): briefly display location name whenever the scene location changes.
+  const locationKey = currentState.background?.locationName
+    ? `${currentState.background.locationName}|${currentState.background.period ?? ''}`
+    : '';
+  const prevLocationKeyRef = useRef<string>('');
+  const [locationBanner, setLocationBanner] = useState<{ title: string; period: 'day' | 'night' | null; seq: number } | null>(null);
+
+  useEffect(() => {
+    if (!locationKey || !currentState.background?.locationName) {
+      prevLocationKeyRef.current = '';
+      setLocationBanner(null);
+      return;
+    }
+    if (locationKey === prevLocationKeyRef.current) return;
+    prevLocationKeyRef.current = locationKey;
+    setLocationBanner({
+      title: currentState.background.locationName,
+      period: currentState.background.period,
+      seq: Date.now(),
+    });
+    const timer = window.setTimeout(() => setLocationBanner(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [locationKey, currentState.background?.locationName, currentState.background?.period]);
 
   const activeStageEntries = useMemo<ActiveStageEntry[]>(() => {
     const { left, center, right } = currentState.slots;
@@ -729,6 +883,13 @@ export default function StageView({
     }));
   }
 
+  function triggerDebugEmote(emote: StageEmote) {
+    setDebugOverride(prev => ({
+      ...prev,
+      charEmote: { emote, seq: (prev.charEmote?.seq ?? 0) + 1 },
+    }));
+  }
+
   function handleLogJumpToStart() {
     if (hasOlderMessages && onJumpToStart) {
       logJumpToTopPendingRef.current = true;
@@ -791,19 +952,19 @@ export default function StageView({
           <>
             <div className="stage-standing-layer">
               {exitingStandingEntries.map(entry =>
-                renderStandingEntry(entry, currentState.activeSpeakerId, breathingEnabled, motionKey, entry.exitKey),
+                renderStandingEntry(entry, currentState.activeSpeakerId, breathingEnabled, emotesEnabled, motionKey, emoteKey, entry.exitKey),
               )}
               {activeStandingEntries.map(entry =>
-                renderStandingEntry(entry, currentState.activeSpeakerId, breathingEnabled, motionKey),
+                renderStandingEntry(entry, currentState.activeSpeakerId, breathingEnabled, emotesEnabled, motionKey, emoteKey),
               )}
             </div>
             {(activeCardEntries.length > 0 || exitingCardEntries.length > 0) && (
               <div className="stage-card-layer">
                 {exitingCardEntries.map(entry =>
-                  renderCardEntry(entry, currentState.activeSpeakerId, motionKey, entry.exitKey),
+                  renderCardEntry(entry, currentState.activeSpeakerId, emotesEnabled, motionKey, emoteKey, entry.exitKey),
                 )}
                 {activeCardEntries.map(entry =>
-                  renderCardEntry(entry, currentState.activeSpeakerId, motionKey),
+                  renderCardEntry(entry, currentState.activeSpeakerId, emotesEnabled, motionKey, emoteKey),
                 )}
               </div>
             )}
@@ -823,15 +984,30 @@ export default function StageView({
           </div>
         )}
 
-        {/* Scene Filter & Effect Overlays */}
+        {/* Scene Filter, Fog, Particle & Instant Effect Overlays */}
         {hasFilter('dim') && <div className="stage-overlay-dim" />}
+        {hasFilter('fog') && <div className="stage-overlay-fog" aria-hidden="true" />}
         {hasFilter('danger') && <div className="stage-overlay-danger" />}
         {hasFilter('glitch') && <div className="stage-overlay-glitch" />}
+        {activeParticles.length > 0 && <StageParticles effects={activeParticles} />}
         {hasFilter('fadeout') && <div className="stage-overlay-fadeout" />}
         {hasInstant('flash') && <div key={`flash:${instantKey}`} className="stage-overlay-flash" />}
         {hasInstant('fade') && <div key={`fade:${instantKey}`} className="stage-overlay-fade" />}
         {hasInstant('fadein') && <div key={`fadein:${instantKey}`} className="stage-overlay-fadein" />}
       </div>
+
+      {/* Location Change Title Banner (B-2) */}
+      {locationBanner && !hideUi && !hasFilter('fadeout') && (
+        <div key={locationBanner.seq} className="stage-location-banner" aria-live="polite">
+          <span className="stage-location-banner-bar" aria-hidden="true" />
+          <span className="stage-location-banner-text">{locationBanner.title}</span>
+          {locationBanner.period && (
+            <span className="stage-location-banner-period">
+              {locationBanner.period === 'night' ? '🌙 밤' : '☀ 낮'}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Top-left Comm Hologram Inset */}
       {showComm && currentState.comm && !hideUi && (
@@ -992,11 +1168,11 @@ export default function StageView({
               </div>
             </div>
 
-            {/* 2. Persistent Filters */}
+            {/* 2. Persistent Screen Filters */}
             <div>
               <p className="mb-1.5 font-semibold text-slate-300">화면 필터 (토글)</p>
               <div className="flex flex-wrap gap-1.5">
-                {STAGE_PERSISTENT_EFFECTS.map(f => {
+                {SCREEN_FILTER_EFFECTS.map(f => {
                   const active = debugOverride.filters.includes(f);
                   return (
                     <button
@@ -1013,6 +1189,47 @@ export default function StageView({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* 2b. Atmospheric Particles */}
+            <div>
+              <p className="mb-1.5 font-semibold text-slate-300">날씨 · 분위기 파티클 (토글)</p>
+              <div className="flex flex-wrap gap-1.5">
+                {STAGE_PARTICLE_EFFECTS.map(f => {
+                  const active = debugOverride.filters.includes(f);
+                  return (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => toggleDebugFilter(f)}
+                      className={`rounded-md border px-2 py-1 transition-colors ${
+                        active
+                          ? 'border-yellow-400 bg-yellow-400/25 font-semibold text-yellow-200'
+                          : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {FILTER_LABELS[f]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 3. Character Emote Popups */}
+            <div>
+              <p className="mb-1.5 font-semibold text-slate-300">감정 아이콘 (이모트)</p>
+              <div className="flex flex-wrap gap-1.5">
+                {STAGE_EMOTES.map(em => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => triggerDebugEmote(em)}
+                    className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-slate-200 hover:bg-white/15"
+                  >
+                    {EMOTE_BUTTON_LABELS[em]}
+                  </button>
+                ))}
               </div>
             </div>
 
