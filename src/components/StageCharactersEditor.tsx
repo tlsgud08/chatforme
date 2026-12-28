@@ -5,6 +5,8 @@ import {
   clampEmoteOffsetY,
   clampOffsetY,
   clampScale,
+  clampSideFade,
+  stageStandingFadeMaskStyle,
   stageStandingRenderScale,
   DEFAULT_STAGE_UI,
   getDefaultLocation,
@@ -184,8 +186,9 @@ export function CharacterScaleComparison({
                 <CachedImage
                   src={isValidExternalImageUrl(peerUrl) ? peerUrl : STAGE_FALLBACK_ASSETS.char2}
                   alt={comparePeer.name || '비교 인물'}
-                  className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-75 brightness-75 ${comparePeer.bottom_fade ? 'is-bottom-fade' : ''}`}
+                  className="stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-75 brightness-75"
                   style={{
+                    ...stageStandingFadeMaskStyle(comparePeer),
                     '--stage-scale': stageStandingRenderScale(peerScale),
                     '--stage-offset-x': `${-peerEdge}%`,
                     '--stage-offset-y': `${peerOffsetY}%`,
@@ -213,8 +216,9 @@ export function CharacterScaleComparison({
               <CachedImage
                 src={isValidExternalImageUrl(activeUrl) ? activeUrl : STAGE_FALLBACK_ASSETS.char2}
                 alt={character.name || '현재 인물'}
-                className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${character.bottom_fade ? 'is-bottom-fade' : ''}`}
+                className="stage-standing-figure max-h-full max-w-full object-contain object-bottom"
                 style={{
+                  ...stageStandingFadeMaskStyle(character),
                   '--stage-scale': stageStandingRenderScale(activeScale),
                   '--stage-offset-x': `${activeEdge}%`,
                   '--stage-offset-y': `${activeOffsetY}%`,
@@ -285,6 +289,8 @@ export default function StageCharactersEditor({
       auto_flip: false,
       facing: 'right',
       bottom_fade: false,
+      left_fade: 0,
+      right_fade: 0,
       emote_offset_x: 0,
       emote_offset_y: 0,
       emotions: [],
@@ -523,6 +529,32 @@ export default function StageCharactersEditor({
                   onChange={bottom_fade => patchCharacter(ch.id, { bottom_fade })}
                   aria-label={`${ch.name || `인물 ${idx + 1}`} 하단부 페이드`}
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-2 border-t border-white/5 pt-2">
+                {([
+                  ['left_fade', '좌측 페이드'],
+                  ['right_fade', '우측 페이드'],
+                ] as const).map(([key, label]) => (
+                  <div key={key}>
+                    <div className="mb-0.5 flex justify-between text-[11px] text-slate-400">
+                      <span>{label}</span>
+                      <span className="tabular-nums text-slate-200">{ch[key] ?? 0}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={50}
+                      step={1}
+                      value={ch[key] ?? 0}
+                      aria-label={`${ch.name || `인물 ${idx + 1}`} ${label} 영역`}
+                      onChange={e => patchCharacter(ch.id, { [key]: clampSideFade(Number(e.target.value)) })}
+                      className="w-full"
+                    />
+                  </div>
+                ))}
+                <p className="col-span-2 text-[11px] text-slate-400">
+                  넓은 스탠딩 이미지의 좌·우 경계를 지정한 폭만큼만 투명 페이드 처리해요. 0%면 꺼져요.
+                </p>
               </div>
             </div>
 

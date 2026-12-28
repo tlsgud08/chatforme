@@ -220,6 +220,8 @@ try {
     auto_flip: true,
     facing: 'left',
     bottom_fade: true,
+    left_fade: 0,
+    right_fade: 0,
   });
   assert.equal(mod.resolveStageColorCss('theme'), 'var(--stage-accent, rgb(var(--color-brand)))');
   assert.equal(mod.resolveStageColorCss('#f472b6'), '#f472b6');
@@ -252,6 +254,37 @@ try {
   assert.equal(firstScaled.emotions[1].description, undefined, 'blank slot description omitted');
   assert.equal(mod.resolveCharacterScale(firstScaled, '놀람'), 118);
   assert.equal(mod.resolveCharacterScale(firstScaled, '기본'), 100);
+
+  // Side fades: default off (existing rendering untouched), clamped 0~50,
+  // and the shared mask only fades inside the configured edge widths.
+  assert.equal(firstScaled.left_fade, 0, 'left fade defaults to 0');
+  assert.equal(firstScaled.right_fade, 0, 'right fade defaults to 0');
+  assert.equal(mod.clampSideFade(-5), 0);
+  assert.equal(mod.clampSideFade(80), 50);
+  assert.equal(mod.clampSideFade('nope'), 0);
+  assert.equal(mod.stageStandingFadeMaskStyle({}), undefined, 'no fades = no mask (previous rendering)');
+  assert.equal(mod.stageStandingFadeMaskStyle({ left_fade: 0, right_fade: 0 }), undefined);
+  const sideOnly = mod.stageStandingFadeMaskStyle({ left_fade: 12, right_fade: 20 });
+  assert.equal(
+    sideOnly.maskImage,
+    'linear-gradient(to right, transparent 0%, #000 12%, #000 80%, transparent 100%)',
+    'side fade is transparent only inside the configured widths',
+  );
+  const leftOnly = mod.stageStandingFadeMaskStyle({ left_fade: 15 });
+  assert.equal(
+    leftOnly.maskImage,
+    'linear-gradient(to right, transparent 0%, #000 15%, #000 100%)',
+    'right edge stays fully opaque when only left fade is set',
+  );
+  const combined = mod.stageStandingFadeMaskStyle({ bottom_fade: true, left_fade: 10, right_fade: 10 });
+  assert.ok(combined.maskImage.includes('linear-gradient(to right'), 'combined mask keeps side layer');
+  assert.ok(combined.maskImage.includes('linear-gradient(to top'), 'combined mask keeps bottom layer');
+  assert.equal(combined.maskComposite, 'intersect', 'layers intersect instead of overriding');
+  const fadedChar = mod.normalizeStageCharacters([
+    { id: 'f1', name: '페이드', left_fade: 25, right_fade: 999 },
+  ])[0];
+  assert.equal(fadedChar.left_fade, 25, 'stored left fade survives normalization');
+  assert.equal(fadedChar.right_fade, 50, 'stored right fade is clamped');
 
   // 6. Prompt part mode scoping
   const parts = [
