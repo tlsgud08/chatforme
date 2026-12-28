@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react';
 import {
   clampOffsetY,
   clampScale,
+  stageStandingRenderScale,
   isValidExternalImageUrl,
   normalizePersonaStageImage,
   resolveStageColorCss,
@@ -190,7 +191,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                     alt={displayName}
                     className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${cfg.bottom_fade ? 'is-bottom-fade' : ''}`}
                     style={{
-                      '--stage-scale': cfg.scale / 100,
+                      '--stage-scale': stageStandingRenderScale(cfg.scale),
                       '--stage-offset-y': `${cfg.offset_y}%`,
                       '--stage-flip': previewFlipped ? -1 : 1,
                     } as CSSProperties}

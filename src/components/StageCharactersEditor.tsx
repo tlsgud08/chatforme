@@ -5,6 +5,7 @@ import {
   clampEmoteOffsetY,
   clampOffsetY,
   clampScale,
+  stageStandingRenderScale,
   DEFAULT_STAGE_UI,
   getDefaultLocation,
   isValidExternalImageUrl,
@@ -185,7 +186,7 @@ export function CharacterScaleComparison({
                   alt={comparePeer.name || '비교 인물'}
                   className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-75 brightness-75 ${comparePeer.bottom_fade ? 'is-bottom-fade' : ''}`}
                   style={{
-                    '--stage-scale': peerScale / 100,
+                    '--stage-scale': stageStandingRenderScale(peerScale),
                     '--stage-offset-x': `${-peerEdge}%`,
                     '--stage-offset-y': `${peerOffsetY}%`,
                     '--stage-flip': peerFlipped ? -1 : 1,
@@ -214,7 +215,7 @@ export function CharacterScaleComparison({
                 alt={character.name || '현재 인물'}
                 className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${character.bottom_fade ? 'is-bottom-fade' : ''}`}
                 style={{
-                  '--stage-scale': activeScale / 100,
+                  '--stage-scale': stageStandingRenderScale(activeScale),
                   '--stage-offset-x': `${activeEdge}%`,
                   '--stage-offset-y': `${activeOffsetY}%`,
                   '--stage-flip': charFlipped ? -1 : 1,

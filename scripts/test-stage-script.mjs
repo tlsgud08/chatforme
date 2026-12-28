@@ -337,6 +337,37 @@ NODE 04: COMPROMISED
   assert.equal(convoWithPersona.allBeats[2].state.slots.right?.characterId, 'natalie');
   assert.equal(convoWithPersona.allBeats[2].state.slots.right?.flip, false, 'left-facing NPC stays unflipped on right slot');
 
+  // 6c-2. Regression: unregistered Lucy fallback banner with 2 standings already on stage (sentence cut)
+  const lucyConfig = mod.normalizeStageConfig({
+    enabled: true,
+    characters: [
+      { id: 'alice', name: '앨리스', default_image_url: 'https://cdn.test/alice.png', scale: 100, emotions: [] },
+      { id: 'natalie2', name: '나탈리', default_image_url: 'https://cdn.test/natalie.png', scale: 100, emotions: [] },
+    ],
+    locations: stageConfig.locations,
+  });
+  const lucyScene = `{{bg::미드타운:밤}}
+*루시는 앨리스의 순진무구한 외박 선언을 듣자마자 입꼬리를 끌어올렸다.*
+
+![](https://igx.kr/u/crc/j/c)
+**루시** \u2502 "에에~? 자고 온다고? 당연히 괜찮고말고! 근데 언니\u2026\u2026 집에 잠깐 들르겠다고 한 게 짐 챙기러 온 거 맞아?"`;
+  const lucyParsed = mod.parseStageConversation(
+    [
+      { id: 'a0', role: 'assistant', content: '**앨리스** | "왔어."\n\n**나탈리** | "왔네."', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'a1', role: 'assistant', content: lucyScene, generation_status: 'complete', is_hidden: false, is_active_variant: true },
+    ],
+    lucyConfig,
+    'sentence',
+  );
+  const lucyBeat = lucyParsed.allBeats.find(b => b.speaker === '루시');
+  assert.ok(lucyBeat, 'Lucy dialogue beat parsed');
+  const lucyCard = [lucyBeat.state.cards.left, lucyBeat.state.cards.right].find(c => c?.name === '루시');
+  assert.equal(lucyCard?.displayStyle, 'card', 'Lucy fallback banner placed in independent card slot despite 2 standings');
+  assert.equal(lucyCard?.imageUrl, 'https://igx.kr/u/crc/j/c');
+  assert.ok(lucyBeat.state.slots.left && lucyBeat.state.slots.right, 'both standings remain on stage');
+  const lucyLast = lucyParsed.allBeats[lucyParsed.allBeats.length - 1];
+  assert.ok([lucyLast.state.cards.left, lucyLast.state.cards.right].some(c => c?.name === '루시'), 'Lucy banner persists across sentence-cut dialogue beats');
+
   // 6d. @center deprecation + independent max-2 standings & max-2 fallback cards
   const twoPlusTwoSample = `{{char::루시:기본@center}}
 **루시** | "중앙 태그는 자동 배치돼!"

@@ -227,6 +227,13 @@ export function createDefaultStageConfig(): StageWorkConfig {
   };
 }
 
+/** Display-only base multiplier: slider 100 renders at 93% of the previous size. Stored scale values are unchanged. */
+export const STAGE_STANDING_BASE_SCALE = 0.93;
+
+export function stageStandingRenderScale(scale: number): number {
+  return (clampScale(scale) / 100) * STAGE_STANDING_BASE_SCALE;
+}
+
 export function clampScale(value: unknown): number {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return 100;
