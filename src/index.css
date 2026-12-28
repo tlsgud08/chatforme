@@ -325,3 +325,25 @@ button.bg-brand:active:not(:disabled) {
 :root[data-chat-font-size='custom'] .chat-message-content .status-code-frame .cf-raw,
 :root[data-chat-font-size='custom'] .chat-message-content .legacy-status-body { font-size: var(--chat-font-size); }
 :root[data-chat-font-size='custom'] .chat-message-content .status-code-frame.cf-notebook .cf-raw { line-height: 1.7; }
+
+/* Stage Mode directives rendered in Standard chat mode (amber highlight, never sent to AI in Standard mode). */
+.stage-inline-tag {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78em;
+  line-height: 1.45;
+  vertical-align: baseline;
+  word-break: break-all;
+}
+
+:root[data-theme="light"] .stage-inline-tag {
+  border-color: rgba(217, 119, 6, 0.42);
+  background: rgba(254, 243, 199, 0.85);
+  color: #92400e;
+}

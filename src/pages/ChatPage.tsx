@@ -935,9 +935,10 @@ export default function ChatPage() {
         : messagesAfterSummary(activeSourceMessages, previousTurn);
       if (candidates.length === 0 && archivesToMerge.length === 0) throw new Error('새로 요약할 대화가 없습니다.');
       const autoThemeEnabled=automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope);
-      const dialogue = candidates.map((message) => `[${message.is_hidden ? 'Hidden Start Settings' : message.role === 'user' ? 'User' : 'AI'}]\n${stripStageDirectives(autoThemeEnabled?normalizeThemePeriods(message.content,liveTheme.names):stripThemeDirectives(message.content))}`).join('\n\n');
+      const cleanStage = (text: string) => typeof stripStageDirectives === 'function' ? stripStageDirectives(text) : text;
+      const dialogue = candidates.map((message) => `[${message.is_hidden ? 'Hidden Start Settings' : message.role === 'user' ? 'User' : 'AI'}]\n${cleanStage(autoThemeEnabled?normalizeThemePeriods(message.content,liveTheme.names):stripThemeDirectives(message.content))}`).join('\n\n');
       const summaryInput = `${previous ? `=== Previous Summary Notes${archivesToMerge.length > 1 ? ' (merge the selected notes into one)' : ''} ===\n${previous}\n\n` : ''}${dialogue ? `=== Dialogue to Summarize ===\n${dialogue}` : '=== Request ===\nMerge the selected summary notes into one up-to-date summary without omissions or discontinuities.'}`;
-      const input=stripStageDirectives(autoThemeEnabled?normalizeThemePeriods(summaryInput,liveTheme.names):stripThemeDirectives(summaryInput));
+      const input=cleanStage(autoThemeEnabled?normalizeThemePeriods(summaryInput,liveTheme.names):stripThemeDirectives(summaryInput));
       const summaryCore = shareTarget ? await loadSemiSyncSummaryPrompt(summaryController.signal)
         : summaryPromptWithParameters(await loadGlobalSummaryPrompt(summaryController.signal), profile, sourceSession);
       if (summaryController.signal.aborted) throw new Error('요약 생성을 중단했습니다.');
@@ -1236,15 +1237,15 @@ export default function ChatPage() {
       session.prompt_cache_message_id ?? null, historyMsgs, session.prompt_cache_auto_latest ?? false);
     if (promptCache.unavailable) showToast('선택한 캐시 기준 답변이 이번 문맥에 없어 명시적 캐시 없이 전송합니다.');
     try {
-    const activeStageMode = resolveActiveStageMode(session, work);
+    const activeStageMode = typeof resolveActiveStageMode === 'function' ? resolveActiveStageMode(session, work) : 'standard';
     const stageModeEnabled = activeStageMode === 'stage';
-    const effectiveMainPrompt = resolveWorkMainPrompt(work, activeStageMode);
+    const effectiveMainPrompt = typeof resolveWorkMainPrompt === 'function' ? resolveWorkMainPrompt(work, activeStageMode) : work.main_prompt;
     let assembled = applySemiContext(assemblePrompt({
       autoThemeEnabled:automaticThemeEnabled(liveTheme.session,liveTheme.themes,liveTheme.dayNight,!!liveTheme.scope),
       dayNightThemeNames:liveTheme.names,themePrompt,themeCatalog:themeCatalogPrompt(liveTheme.themes,liveTheme.dayNight,liveTheme.scope),
       stageModeEnabled,
-      stagePrompt: stageModeEnabled ? DEFAULT_STAGE_DIRECTION_RULES : undefined,
-      stageCatalog: stageModeEnabled ? stageAssetCatalogPrompt(work.stage_config) : undefined,
+      stagePrompt: stageModeEnabled && typeof DEFAULT_STAGE_DIRECTION_RULES === 'string' ? DEFAULT_STAGE_DIRECTION_RULES : undefined,
+      stageCatalog: stageModeEnabled && typeof stageAssetCatalogPrompt === 'function' ? stageAssetCatalogPrompt(work.stage_config) : undefined,
       systemPrompt, mainPrompt: effectiveMainPrompt, workCombination, userNote: session.user_note,
       summary: effectiveSummary, storyNotes: storyNotes.map((note) => note.content), persona: activePersona,
       plugins,
@@ -1900,6 +1901,12 @@ export default function ChatPage() {
             setShowOffMode(v);
             try { localStorage.setItem('inuchat.showOffMode', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
           }}
+          stageModeEnabled={stageActive}
+          onStageModeToggle={(v) => void updateStagePrefs({ stage_mode: v ? 'stage' : 'standard' })}
+          stageCutMode={effectiveStageCutMode}
+          onStageCutModeChange={(mode) => void updateStagePrefs({ stage_cut_mode: mode })}
+          stageBreathingEnabled={effectiveStageBreathing}
+          onStageBreathingToggle={(v) => void updateStagePrefs({ stage_breathing_enabled: v })}
           mobileChatMediaWide={mobileMediaWide.enabled}
           mobileChatMediaWideBusy={mobileMediaWide.busy}
           onMobileChatMediaWideToggle={mobileMediaWide.save}

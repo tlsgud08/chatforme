@@ -61,6 +61,12 @@ interface Props {
   onShowImagesToggle: (v: boolean) => void;
   showOffMode: boolean;
   onShowOffModeToggle: (v: boolean) => void;
+  stageModeEnabled?: boolean;
+  onStageModeToggle?: (v: boolean) => void;
+  stageCutMode?: import('@/lib/stageConfig').StageCutMode;
+  onStageCutModeChange?: (mode: import('@/lib/stageConfig').StageCutMode) => void;
+  stageBreathingEnabled?: boolean;
+  onStageBreathingToggle?: (v: boolean) => void;
   mobileChatMediaWide?: boolean;
   mobileChatMediaWideBusy?: boolean;
   onMobileChatMediaWideToggle?: (v: boolean) => void;
@@ -96,6 +102,9 @@ export default function SessionMenu({
   showCacheTokens, onShowCacheTokensToggle, exchange,
   showImages, onShowImagesToggle,
   showOffMode, onShowOffModeToggle,
+  stageModeEnabled = false, onStageModeToggle,
+  stageCutMode = 'paragraph', onStageCutModeChange,
+  stageBreathingEnabled = true, onStageBreathingToggle,
   mobileChatMediaWide = false, mobileChatMediaWideBusy = false, onMobileChatMediaWideToggle,
   sessionModel, onModelChange, sessionReasoning, onReasoningChange,
   errorLog, onClearErrors, onExportConversation, exportingConversation,
@@ -470,6 +479,40 @@ export default function SessionMenu({
       </div>
 
       <div className="inu-content" id="session-panel-display" role="tabpanel" aria-labelledby="session-tab-display" hidden={activeTab !== 'display'}>
+        {onStageModeToggle && (
+          <section className="inu-section">
+            <h3><InterfaceIcon name="stage" />스테이지 모드</h3>
+            <label className="inu-switch-row inu-tall">
+              <span>스테이지 모드 사용<small>비주얼 노벨 무대로 감상 · 일반 모드와 언제든 전환 가능</small></span>
+              <Toggle aria-label="스테이지 모드 사용" checked={stageModeEnabled} onChange={onStageModeToggle} />
+            </label>
+            {onStageCutModeChange && (
+              <div className="inu-row">
+                <span className="inu-field-label">대사 끊기 방식</span>
+                <div className="inu-two-buttons">
+                  <button
+                    type="button"
+                    aria-pressed={stageCutMode === 'paragraph'}
+                    className={`inu-button ${stageCutMode === 'paragraph' ? 'inu-primary' : ''}`}
+                    onClick={() => onStageCutModeChange('paragraph')}
+                  >문단 단위</button>
+                  <button
+                    type="button"
+                    aria-pressed={stageCutMode === 'sentence'}
+                    className={`inu-button ${stageCutMode === 'sentence' ? 'inu-primary' : ''}`}
+                    onClick={() => onStageCutModeChange('sentence')}
+                  >문장 단위</button>
+                </div>
+              </div>
+            )}
+            {onStageBreathingToggle && (
+              <label className="inu-switch-row inu-tall">
+                <span>스탠딩 미세 호흡 효과<small>캐릭터 스탠딩이 아주 미세하게 숨 쉬듯 움직입니다</small></span>
+                <Toggle aria-label="스탠딩 미세 호흡 효과" checked={stageBreathingEnabled} onChange={onStageBreathingToggle} />
+              </label>
+            )}
+          </section>
+        )}
         <section className="inu-section"><h3><InterfaceIcon name="visibility" />채팅 표시</h3>
           <label className="inu-switch-row inu-tall"><span>응답별 크레딧 사용량<small>실제 비용과 전체 출력 토큰</small></span><Toggle aria-label="응답별 크레딧 사용량 보기" checked={showCost} onChange={onShowCostToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>소비 비용 원화로 표시<small>모든 채팅방에 적용 · 환율 {exchange.rate.toLocaleString('ko-KR')}원</small></span><Toggle aria-label="소비 비용 원화로 표시" checked={showCostKrw} onChange={onShowCostKrwToggle} /></label>

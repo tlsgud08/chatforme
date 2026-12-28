@@ -3,6 +3,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkSpoiler from '@/lib/remarkSpoiler';
 import remarkNoiseText from '@/lib/remarkNoiseText';
+import remarkStageTag from '@/lib/remarkStageTag';
 import { useQuery } from '@tanstack/react-query';
 import { defaultNoiseTextConfig, isNoiseTextLength, noiseTextTagPrefix, splitNoiseCodeText } from '@/lib/noiseTextConfig';
 import { fetchNoiseTextSettings, noiseTextSettingsQueryKey, noiseTextSettingsStaleTime } from '@/lib/noiseTextSettings';
@@ -17,8 +18,8 @@ import type { Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
 import GenerationStatus from './GenerationStatus';
 
-const remarkPlugins = [remarkGfm, remarkSpoiler];
-const streamingRemarkPlugins = [remarkGfm, [remarkSpoiler, { streaming: true }] as [typeof remarkSpoiler, { streaming: boolean }]];
+const remarkPlugins = [remarkGfm, remarkSpoiler, remarkStageTag];
+const streamingRemarkPlugins = [remarkGfm, [remarkSpoiler, { streaming: true }] as [typeof remarkSpoiler, { streaming: boolean }], remarkStageTag];
 type CodeTextRenderer = (value: string) => ReactNode;
 function codeRenderers(mutedTextClassName: string, renderText?: CodeTextRenderer): Components {
   return {
@@ -82,6 +83,10 @@ const MessageContent = memo(function MessageContent({ content, role, status, sho
           const length = Number(properties?.dataNoiseText ?? properties?.['data-noise-text']);
           if (isNoiseTextLength(length)) return <NoiseText key={length} length={length} />;
           if (properties && ('dataSpoiler' in properties || 'data-spoiler' in properties)) return <Spoiler>{children}</Spoiler>;
+          const stageTag = properties?.dataStageTag ?? properties?.['data-stage-tag'];
+          if (typeof stageTag === 'string' && stageTag) {
+            return <span className="stage-inline-tag" data-stage-tag={stageTag}>{children}</span>;
+          }
           return <span>{children}</span>;
         },
         p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,

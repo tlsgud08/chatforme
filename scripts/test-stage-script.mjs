@@ -15,9 +15,12 @@ const bundle = await build({
       export * from './src/lib/stageScript';
       export * from './src/lib/prompt/assemble';
       export * from './src/lib/chatExport';
+      export { default as remarkStageTag } from './src/lib/remarkStageTag';
+      export { fromMarkdown } from 'mdast-util-from-markdown';
     `,
   },
   bundle: true,
+  platform: 'node',
   format: 'esm',
   write: false,
 });
@@ -250,7 +253,17 @@ NODE 04: COMPROMISED
   ]);
   assert.equal(exported, '**루시** | "안녕!"');
 
-  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly & export tests passed.');
+  // 7. Standard chat mode amber tag highlighting (remarkStageTag)
+  const tree = mod.fromMarkdown('{{bg::연구 기지:밤}} 대사 `{{char::코드안}}`\n\n```\n{{fx::shake}}\n```');
+  mod.remarkStageTag()(tree);
+  const paraChildren = tree.children[0].children;
+  assert.equal(paraChildren[0].type, 'stageTag');
+  assert.equal(paraChildren[0].data.hProperties['data-stage-tag'], 'bg');
+  assert.equal(paraChildren[0].children[0].value, '{{bg::연구 기지:밤}}');
+  assert.equal(paraChildren[2].type, 'inlineCode', 'inline code is not altered');
+  assert.equal(tree.children[1].type, 'code', 'fenced code block is not altered');
+
+  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight & export tests passed.');
 } finally {
   unlinkSync(tempFile);
 }
