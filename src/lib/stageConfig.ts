@@ -90,6 +90,8 @@ export interface StageLocation {
   description: string;
   /** Use a single unified background without day/night split. */
   single_period?: boolean;
+  /** Mark this location as the default starting and fallback background. */
+  is_default?: boolean;
   day_image_url: string;
   night_image_url: string;
   day_portrait_url: string;
@@ -319,18 +321,26 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
             }),
         };
       }),
-    locations: rawLocs
-      .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-      .map((item, idx) => ({
-        id: normalizeId(item.id, 'loc', idx),
-        name: normalizeText(item.name),
-        description: normalizeText(item.description),
-        single_period: item.single_period === true,
-        day_image_url: normalizeText(item.day_image_url),
-        night_image_url: normalizeText(item.night_image_url),
-        day_portrait_url: normalizeText(item.day_portrait_url),
-        night_portrait_url: normalizeText(item.night_portrait_url),
-      })),
+    locations: (() => {
+      let defaultAssigned = false;
+      return rawLocs
+        .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+        .map((item, idx) => {
+          const isDefault = item.is_default === true && !defaultAssigned;
+          if (isDefault) defaultAssigned = true;
+          return {
+            id: normalizeId(item.id, 'loc', idx),
+            name: normalizeText(item.name),
+            description: normalizeText(item.description),
+            single_period: item.single_period === true,
+            is_default: isDefault,
+            day_image_url: normalizeText(item.day_image_url),
+            night_image_url: normalizeText(item.night_image_url),
+            day_portrait_url: normalizeText(item.day_portrait_url),
+            night_portrait_url: normalizeText(item.night_portrait_url),
+          };
+        });
+    })(),
     cutscenes: rawCgs
       .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
       .map((item, idx) => ({
@@ -464,15 +474,25 @@ export function resolveLocationImageUrl(location: StageLocation, period?: 'day' 
   return resolveLocationBackground(location, period, 'landscape').imageUrl;
 }
 
+/** Check whether a location has at least one valid external background image URL. */
+export function hasUsableLocationImage(location: StageLocation): boolean {
+  return isValidExternalImageUrl(location.day_image_url)
+    || isValidExternalImageUrl(location.night_image_url)
+    || isValidExternalImageUrl(location.day_portrait_url)
+    || isValidExternalImageUrl(location.night_portrait_url);
+}
+
 /** Return the sole usable background location when a work registers only one location with an image. */
 export function getSingleDefaultLocation(locations: readonly StageLocation[]): StageLocation | null {
-  const usable = locations.filter(loc =>
-    isValidExternalImageUrl(loc.day_image_url)
-    || isValidExternalImageUrl(loc.night_image_url)
-    || isValidExternalImageUrl(loc.day_portrait_url)
-    || isValidExternalImageUrl(loc.night_portrait_url),
-  );
+  const usable = locations.filter(hasUsableLocationImage);
   return usable.length === 1 ? usable[0] : null;
+}
+
+/** Return the explicitly marked default location (if it has a usable image), or fall back to the sole usable location. */
+export function getDefaultLocation(locations: readonly StageLocation[]): StageLocation | null {
+  const explicit = locations.find(loc => loc.is_default === true && hasUsableLocationImage(loc));
+  if (explicit) return explicit;
+  return getSingleDefaultLocation(locations);
 }
 
 /** Resolve orientation-matched background URL; matchedOrientation=false triggers blurred ambient margins. */

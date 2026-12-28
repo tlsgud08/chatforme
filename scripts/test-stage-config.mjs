@@ -172,6 +172,35 @@ try {
   assert.equal(mod.getSingleDefaultLocation([singlePeriodLoc])?.id, 'l1');
   assert.equal(mod.getSingleDefaultLocation([singlePeriodLoc, { ...singlePeriodLoc, id: 'l2' }]), null);
 
+  // Explicit default location normalization & resolution
+  const multiLocConfig = mod.normalizeStageConfig({
+    locations: [
+      { id: 'l1', name: '거리', day_image_url: 'https://example.com/street.jpg', is_default: false },
+      { id: 'l2', name: '카페', day_image_url: 'https://example.com/cafe.jpg', is_default: true },
+      { id: 'l3', name: '공원', day_image_url: 'https://example.com/park.jpg', is_default: true },
+    ],
+  });
+  assert.equal(multiLocConfig.locations[0].is_default, false);
+  assert.equal(multiLocConfig.locations[1].is_default, true, 'first explicit is_default preserved');
+  assert.equal(multiLocConfig.locations[2].is_default, false, 'duplicate is_default cleared');
+  assert.equal(mod.getDefaultLocation(multiLocConfig.locations)?.id, 'l2');
+  assert.equal(
+    mod.getDefaultLocation([
+      { ...multiLocConfig.locations[0], is_default: false },
+      { ...multiLocConfig.locations[1], is_default: false },
+    ]),
+    null,
+    'returns null when multiple usable locations have no explicit default',
+  );
+  assert.equal(
+    mod.getDefaultLocation([
+      { ...multiLocConfig.locations[0], is_default: true, day_image_url: '' },
+      { ...multiLocConfig.locations[1], is_default: false },
+    ])?.id,
+    'l2',
+    'falls back to sole usable location when explicit default has no image',
+  );
+
   const personaImg = mod.normalizePersonaStageImage({
     enabled: true,
     image_url: 'https://example.com/pc.png',

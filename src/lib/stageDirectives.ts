@@ -90,7 +90,8 @@ export function stageAssetCatalogPrompt(rawConfig: StageWorkConfig | null | unde
 
   const validLocations = config.locations.filter(loc => loc.name.trim());
   if (validLocations.length > 0) {
-    const isSingleOnly = validLocations.length === 1;
+    const explicitDefault = validLocations.find(loc => loc.is_default === true);
+    const defaultLocId = explicitDefault?.id ?? (validLocations.length === 1 ? validLocations[0].id : null);
     const lines = validLocations.map(loc => {
       const periods: string[] = [];
       if (!loc.single_period) {
@@ -102,7 +103,7 @@ export function stageAssetCatalogPrompt(rawConfig: StageWorkConfig | null | unde
         : periods.length
           ? ` [${periods.join('/')}]`
           : '';
-      const defaultNote = isSingleOnly ? ' (기본 배경)' : '';
+      const defaultNote = defaultLocId === loc.id ? ' (기본 배경)' : '';
       const descText = loc.description.trim() ? ` — ${loc.description.trim()}` : '';
       return `- ${loc.name.trim()}${periodText}${defaultNote}${descText}`;
     });

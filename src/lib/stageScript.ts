@@ -2,7 +2,7 @@ import type { Message } from '@/types/db';
 import {
   fallbackCharacterImageForName,
   findStageCharacterBySpeaker,
-  getSingleDefaultLocation,
+  getDefaultLocation,
   isValidExternalImageUrl,
   normalizePersonaStageImage,
   normalizeStageConfig,
@@ -147,9 +147,9 @@ export function buildLocationBackground(
 }
 
 export function createInitialSceneState(config?: StageWorkConfig | null): StageSceneState {
-  const soleLocation = config ? getSingleDefaultLocation(config.locations) : null;
+  const defaultLocation = config ? getDefaultLocation(config.locations) : null;
   return {
-    background: soleLocation ? buildLocationBackground(soleLocation, null) : null,
+    background: defaultLocation ? buildLocationBackground(defaultLocation, null) : null,
     slots: { left: null, center: null, right: null },
     comm: null,
     cutscene: null,
@@ -472,8 +472,8 @@ function applyDirective(
     const matched = config.locations.find(
       loc => loc.name.trim().toLowerCase() === locName.toLowerCase(),
     );
-    const soleLocation = getSingleDefaultLocation(config.locations);
-    const targetLocation = matched ?? soleLocation;
+    const defaultLocation = getDefaultLocation(config.locations);
+    const targetLocation = matched ?? defaultLocation;
     if (targetLocation) {
       state.background = buildLocationBackground(targetLocation, period);
     } else {

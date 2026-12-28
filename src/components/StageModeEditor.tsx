@@ -5,6 +5,7 @@ import {
   clampOffsetY,
   clampScale,
   DEFAULT_STAGE_UI,
+  getDefaultLocation,
   isValidExternalImageUrl,
   normalizeStageConfig,
   resolveCharacterImageUrl,
@@ -107,7 +108,9 @@ function CharacterScaleComparison({
   const comparePeer = peers.find(c => c.id === compareId) ?? null;
   const activeUrl = resolveCharacterImageUrl(character, previewEmotion);
   const peerUrl = comparePeer ? resolveCharacterImageUrl(comparePeer, '') : '';
-  const rawSampleBg = locations.map(l => resolveLocationImageUrl(l, 'day')).find(Boolean)
+  const defaultLoc = getDefaultLocation(locations);
+  const rawSampleBg = (defaultLoc ? resolveLocationImageUrl(defaultLoc, 'day') : '')
+    || locations.map(l => resolveLocationImageUrl(l, 'day')).find(Boolean)
     || (ratio === 'portrait' ? STAGE_FALLBACK_ASSETS.bgPortrait : STAGE_FALLBACK_ASSETS.bgLandscape);
   const sampleBg = useCachedImageUrl(rawSampleBg);
 
@@ -260,6 +263,8 @@ export default function StageModeEditor({ config, onChange }: Props) {
   const stage = normalizeStageConfig(config);
   const [subTab, setSubTab] = useState<SubTab>('general');
   const [previewEmotions, setPreviewEmotions] = useState<Record<string, string>>({});
+  const [expandedLocationIds, setExpandedLocationIds] = useState<Record<string, boolean>>({});
+  const [showLocationPreviews, setShowLocationPreviews] = useState(true);
 
   function update(patch: Partial<StageWorkConfig>) {
     onChange({ ...stage, ...patch });
@@ -373,11 +378,13 @@ export default function StageModeEditor({ config, onChange }: Props) {
       id: crypto.randomUUID(),
       name: '',
       description: '',
+      is_default: false,
       day_image_url: '',
       night_image_url: '',
       day_portrait_url: '',
       night_portrait_url: '',
     };
+    setExpandedLocationIds(prev => ({ ...prev, [next.id]: true }));
     update({ locations: [...stage.locations, next] });
   }
 
@@ -388,7 +395,48 @@ export default function StageModeEditor({ config, onChange }: Props) {
   }
 
   function removeLocation(id: string) {
+    setExpandedLocationIds(prev => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     update({ locations: stage.locations.filter(loc => loc.id !== id) });
+  }
+
+  function moveLocation(fromIndex: number, toIndex: number) {
+    if (toIndex < 0 || toIndex >= stage.locations.length || fromIndex === toIndex) return;
+    const next = [...stage.locations];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    update({ locations: next });
+  }
+
+  function toggleDefaultLocation(id: string) {
+    const target = stage.locations.find(loc => loc.id === id);
+    if (!target) return;
+    const nextDefault = !target.is_default;
+    update({
+      locations: stage.locations.map(loc => ({
+        ...loc,
+        is_default: nextDefault ? loc.id === id : false,
+      })),
+    });
+  }
+
+  const allLocationsCollapsed = stage.locations.length > 0 && stage.locations.every(loc => !expandedLocationIds[loc.id]);
+
+  function toggleLocationCollapsed(id: string) {
+    setExpandedLocationIds(prev => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  function toggleAllLocations() {
+    const nextExpanded = allLocationsCollapsed;
+    setExpandedLocationIds(prev => {
+      const next = { ...prev };
+      for (const loc of stage.locations) next[loc.id] = nextExpanded;
+      return next;
+    });
   }
 
   function addCutscene() {
@@ -434,7 +482,9 @@ export default function StageModeEditor({ config, onChange }: Props) {
   const sampleCharImg = (firstChar && isValidExternalImageUrl(resolveCharacterImageUrl(firstChar, '')))
     ? resolveCharacterImageUrl(firstChar, '')
     : STAGE_FALLBACK_ASSETS.char2;
-  const rawSampleBgImg = stage.locations.map(l => resolveLocationImageUrl(l, 'day')).find(Boolean)
+  const defaultLoc = getDefaultLocation(stage.locations);
+  const rawSampleBgImg = (defaultLoc ? resolveLocationImageUrl(defaultLoc, 'day') : '')
+    || stage.locations.map(l => resolveLocationImageUrl(l, 'day')).find(Boolean)
     || STAGE_FALLBACK_ASSETS.bgLandscape;
   const sampleBgImg = useCachedImageUrl(rawSampleBgImg);
 
@@ -1059,20 +1109,40 @@ export default function StageModeEditor({ config, onChange }: Props) {
       {/* 3. 장소 탭 */}
       {subTab === 'locations' && (
         <div className="flex flex-col gap-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
               <p className="text-xs text-slate-300">장소별로 낮·밤 배경 또는 단일 시간대 배경의 가로형·세로형 이미지를 등록해요.</p>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                장소를 <strong>1개만</strong> 등록하면 별도 태그 없이도 기본 배경으로 자동 고정됩니다. 가로형·세로형 중 하나만 넣어도 반대 비율 화면에서는 여백을 자연스럽게 블러 처리합니다.
+                <strong>기본 설정</strong>한 장소는 시작 화면과 배경 태그가 없거나 일치하지 않을 때 폴백으로 사용돼요. 장소를 <strong>1개만</strong> 등록하면 별도 설정 없이도 기본 배경으로 자동 고정됩니다.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={addLocation}
-              className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white"
-            >
-              + 장소 추가
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {stage.locations.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowLocationPreviews(prev => !prev)}
+                  className="inline-flex min-h-8 items-center justify-center rounded-lg bg-surface px-2.5 py-1.5 text-xs text-slate-300 hover:bg-surface2"
+                >
+                  {showLocationPreviews ? '미리보기 접기' : '미리보기 펼치기'}
+                </button>
+              )}
+              {stage.locations.length > 1 && (
+                <button
+                  type="button"
+                  onClick={toggleAllLocations}
+                  className="inline-flex min-h-8 items-center justify-center rounded-lg bg-surface px-2.5 py-1.5 text-xs text-slate-300 hover:bg-surface2"
+                >
+                  {allLocationsCollapsed ? '모두 펼치기' : '모두 접기'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={addLocation}
+                className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                + 장소 추가
+              </button>
+            </div>
           </div>
 
           {stage.locations.length === 0 && (
@@ -1081,141 +1151,255 @@ export default function StageModeEditor({ config, onChange }: Props) {
             </div>
           )}
 
-          {stage.locations.map((loc, idx) => (
-            <section key={loc.id} className="flex flex-col gap-3 rounded-xl bg-surface p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-white">{loc.name.trim() || `장소 ${idx + 1}`}</span>
-                  {stage.locations.length === 1 && (
-                    <span className="rounded bg-brand/15 px-1.5 py-0.5 text-[10px] font-medium text-brand">
-                      기본 배경 (단일 장소 자동 적용)
-                    </span>
-                  )}
-                </div>
-                <button type="button" onClick={() => removeLocation(loc.id)} className="shrink-0 text-xs text-red-400 hover:underline">
-                  삭제
-                </button>
-              </div>
+          {stage.locations.map((loc, idx) => {
+            const collapsed = !expandedLocationIds[loc.id];
+            const isSoleLocation = stage.locations.length === 1;
+            const isEffectiveDefault = isSoleLocation || loc.is_default === true;
+            const thumbUrl = [loc.day_image_url, loc.night_image_url, loc.day_portrait_url, loc.night_portrait_url]
+              .map(u => u.trim())
+              .find(u => isValidExternalImageUrl(u)) ?? '';
+            const imageSlotCount = loc.single_period
+              ? [loc.day_image_url, loc.day_portrait_url].filter(u => u.trim()).length
+              : [loc.day_image_url, loc.day_portrait_url, loc.night_image_url, loc.night_portrait_url].filter(u => u.trim()).length;
+            const totalSlots = loc.single_period ? 2 : 4;
+            const locLabel = loc.name.trim() || `장소 ${idx + 1}`;
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">장소 이름 *</label>
-                  <input
-                    value={loc.name}
-                    onChange={e => patchLocation(loc.id, { name: e.target.value })}
-                    placeholder="예: 연구 기지"
-                    className="w-full rounded-lg bg-surface2 px-3 py-2 text-sm text-white outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">설명 (선택 · AI 참고용)</label>
-                  <input
-                    value={loc.description}
-                    onChange={e => patchLocation(loc.id, { description: e.target.value })}
-                    placeholder="예: 지휘 본부 복도 및 브리핑실"
-                    className="w-full rounded-lg bg-surface2 px-3 py-2 text-sm text-white outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 rounded-lg bg-surface2/50 px-3 py-2">
-                <div>
-                  <span className="text-xs font-medium text-slate-200">단일 시간대 사용 (낮·밤 구분 없음)</span>
-                  <p className="text-[11px] text-slate-400">켜면 낮·밤 구분 없이 하나의 배경 이미지만 사용해요.</p>
-                </div>
-                <Toggle
-                  checked={loc.single_period === true}
-                  onChange={single_period => patchLocation(loc.id, { single_period })}
-                  aria-label={`${loc.name || `장소 ${idx + 1}`} 단일 시간대 사용`}
-                />
-              </div>
-
-              {loc.single_period ? (
-                /* 단일 시간대 배경 (가로형 / 세로형) */
-                <div className="space-y-2 rounded-xl border border-surface2 p-3">
-                  <span className="text-xs font-medium text-slate-200">배경 이미지 (단일 시간대)</span>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
-                      <input
-                        value={loc.day_image_url}
-                        onChange={e => patchLocation(loc.id, { day_image_url: e.target.value })}
-                        placeholder="https://example.com/bg_wide.jpg"
-                        className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
-                      />
-                      <ImagePreviewBox url={loc.day_image_url} alt={`${loc.name || '장소'} 가로형`} emptyLabel="가로형 미리보기" />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
-                      <input
-                        value={loc.day_portrait_url}
-                        onChange={e => patchLocation(loc.id, { day_portrait_url: e.target.value })}
-                        placeholder="https://example.com/bg_tall.jpg"
-                        className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
-                      />
-                      <ImagePreviewBox url={loc.day_portrait_url} alt={`${loc.name || '장소'} 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="세로형 미리보기" />
-                    </div>
+            return (
+              <section
+                key={loc.id}
+                className={`flex flex-col gap-3 rounded-xl bg-surface p-3 sm:p-4 ${
+                  isEffectiveDefault ? 'ring-1 ring-brand/40' : ''
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+                    <button
+                      type="button"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface2 text-slate-300 hover:bg-slate-500/20"
+                      aria-expanded={!collapsed}
+                      aria-label={collapsed ? `${locLabel} 펼치기` : `${locLabel} 접기`}
+                      title={collapsed ? '장소 펼치기' : '장소 접기'}
+                      onClick={() => toggleLocationCollapsed(loc.id)}
+                    >
+                      <InterfaceIcon name={collapsed ? 'down' : 'up'} />
+                    </button>
+                    <span className="truncate text-sm font-semibold text-white">{locLabel}</span>
+                    {isSoleLocation ? (
+                      <span className="rounded bg-brand/15 px-1.5 py-0.5 text-[10px] font-medium text-brand">
+                        ★ 기본 배경 (단일 자동)
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-pressed={loc.is_default === true}
+                        onClick={() => toggleDefaultLocation(loc.id)}
+                        title={loc.is_default ? '기본 장소 해제' : '기본 장소로 설정 (시작 화면 및 태그 폴백)'}
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                          loc.is_default
+                            ? 'bg-brand/20 text-brand ring-1 ring-brand/50'
+                            : 'bg-surface2 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <span aria-hidden="true">{loc.is_default ? '★' : '☆'}</span>
+                        <span>{loc.is_default ? '기본 장소' : '기본 설정'}</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label={`${locLabel} 위로 이동`}
+                      title="위로 이동"
+                      disabled={idx === 0}
+                      onClick={() => moveLocation(idx, idx - 1)}
+                      className="inline-flex min-h-8 items-center justify-center rounded-lg bg-surface2 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-500/20 disabled:opacity-40"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`${locLabel} 아래로 이동`}
+                      title="아래로 이동"
+                      disabled={idx === stage.locations.length - 1}
+                      onClick={() => moveLocation(idx, idx + 1)}
+                      className="inline-flex min-h-8 items-center justify-center rounded-lg bg-surface2 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-500/20 disabled:opacity-40"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeLocation(loc.id)}
+                      className="inline-flex min-h-8 items-center justify-center rounded-lg bg-surface2 px-2.5 py-1.5 text-xs text-red-400 hover:bg-red-500/15"
+                    >
+                      삭제
+                    </button>
                   </div>
                 </div>
-              ) : (
-                <>
-                  {/* 낮 배경 (가로형 / 세로형) */}
-                  <div className="space-y-2 rounded-xl border border-surface2 p-3">
-                    <span className="text-xs font-medium text-amber-200/90">☀ 낮 배경</span>
+
+                {collapsed ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleLocationCollapsed(loc.id)}
+                    className="flex w-full items-center gap-3 rounded-lg bg-surface2/50 px-3 py-2 text-left transition-colors hover:bg-surface2"
+                  >
+                    {thumbUrl ? (
+                      <div className="h-9 w-16 shrink-0 overflow-hidden rounded border border-white/10 bg-surface">
+                        <CachedImage
+                          src={thumbUrl}
+                          alt={locLabel}
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex h-9 w-16 shrink-0 items-center justify-center rounded border border-dashed border-white/10 bg-surface text-[10px] text-slate-500">
+                        미등록
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs text-slate-300">
+                        {loc.description.trim() || '설명 없음 · 눌러서 펼치기'}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {loc.single_period ? '단일 시간대' : '낮 · 밤'} · 이미지 {imageSlotCount}/{totalSlots}
+                      </p>
+                    </div>
+                  </button>
+                ) : (
+                  <>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
+                      <div>
+                        <label className="mb-1 block text-xs text-slate-400">장소 이름 *</label>
                         <input
-                          value={loc.day_image_url}
-                          onChange={e => patchLocation(loc.id, { day_image_url: e.target.value })}
-                          placeholder="https://example.com/base_day_wide.jpg"
-                          className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                          value={loc.name}
+                          onChange={e => patchLocation(loc.id, { name: e.target.value })}
+                          placeholder="예: 연구 기지"
+                          className="w-full rounded-lg bg-surface2 px-3 py-2 text-sm text-white outline-none"
                         />
-                        <ImagePreviewBox url={loc.day_image_url} alt={`${loc.name || '장소'} 낮 가로형`} emptyLabel="낮 가로형 미리보기" />
                       </div>
-                      <div className="space-y-2">
-                        <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
+                      <div>
+                        <label className="mb-1 block text-xs text-slate-400">설명 (선택 · AI 참고용)</label>
                         <input
-                          value={loc.day_portrait_url}
-                          onChange={e => patchLocation(loc.id, { day_portrait_url: e.target.value })}
-                          placeholder="https://example.com/base_day_tall.jpg"
-                          className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                          value={loc.description}
+                          onChange={e => patchLocation(loc.id, { description: e.target.value })}
+                          placeholder="예: 지휘 본부 복도 및 브리핑실"
+                          className="w-full rounded-lg bg-surface2 px-3 py-2 text-sm text-white outline-none"
                         />
-                        <ImagePreviewBox url={loc.day_portrait_url} alt={`${loc.name || '장소'} 낮 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="낮 세로형 미리보기" />
                       </div>
                     </div>
-                  </div>
 
-                  {/* 밤 배경 (가로형 / 세로형) */}
-                  <div className="space-y-2 rounded-xl border border-surface2 p-3">
-                    <span className="text-xs font-medium text-sky-200/90">🌙 밤 배경</span>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="space-y-2">
-                        <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
-                        <input
-                          value={loc.night_image_url}
-                          onChange={e => patchLocation(loc.id, { night_image_url: e.target.value })}
-                          placeholder="https://example.com/base_night_wide.jpg"
-                          className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
-                        />
-                        <ImagePreviewBox url={loc.night_image_url} alt={`${loc.name || '장소'} 밤 가로형`} emptyLabel="밤 가로형 미리보기" />
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-surface2/50 px-3 py-2">
+                      <div>
+                        <span className="text-xs font-medium text-slate-200">단일 시간대 사용 (낮·밤 구분 없음)</span>
+                        <p className="text-[11px] text-slate-400">켜면 낮·밤 구분 없이 하나의 배경 이미지만 사용해요.</p>
                       </div>
-                      <div className="space-y-2">
-                        <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
-                        <input
-                          value={loc.night_portrait_url}
-                          onChange={e => patchLocation(loc.id, { night_portrait_url: e.target.value })}
-                          placeholder="https://example.com/base_night_tall.jpg"
-                          className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
-                        />
-                        <ImagePreviewBox url={loc.night_portrait_url} alt={`${loc.name || '장소'} 밤 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="밤 세로형 미리보기" />
-                      </div>
+                      <Toggle
+                        checked={loc.single_period === true}
+                        onChange={single_period => patchLocation(loc.id, { single_period })}
+                        aria-label={`${locLabel} 단일 시간대 사용`}
+                      />
                     </div>
-                  </div>
-                </>
-              )}
-            </section>
-          ))}
+
+                    {loc.single_period ? (
+                      /* 단일 시간대 배경 (가로형 / 세로형) */
+                      <div className="space-y-2 rounded-xl border border-surface2 p-3">
+                        <span className="text-xs font-medium text-slate-200">배경 이미지 (단일 시간대)</span>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div className="space-y-2">
+                            <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
+                            <input
+                              value={loc.day_image_url}
+                              onChange={e => patchLocation(loc.id, { day_image_url: e.target.value })}
+                              placeholder="https://example.com/bg_wide.jpg"
+                              className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                            />
+                            {showLocationPreviews && (
+                              <ImagePreviewBox url={loc.day_image_url} alt={`${loc.name || '장소'} 가로형`} emptyLabel="가로형 미리보기" />
+                            )}
+                          </div>
+                          <div className="space-y-2">
+                            <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
+                            <input
+                              value={loc.day_portrait_url}
+                              onChange={e => patchLocation(loc.id, { day_portrait_url: e.target.value })}
+                              placeholder="https://example.com/bg_tall.jpg"
+                              className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                            />
+                            {showLocationPreviews && (
+                              <ImagePreviewBox url={loc.day_portrait_url} alt={`${loc.name || '장소'} 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="세로형 미리보기" />
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {/* 낮 배경 (가로형 / 세로형) */}
+                        <div className="space-y-2 rounded-xl border border-surface2 p-3">
+                          <span className="text-xs font-medium text-amber-200/90">☀ 낮 배경</span>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="space-y-2">
+                              <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
+                              <input
+                                value={loc.day_image_url}
+                                onChange={e => patchLocation(loc.id, { day_image_url: e.target.value })}
+                                placeholder="https://example.com/base_day_wide.jpg"
+                                className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                              />
+                              {showLocationPreviews && (
+                                <ImagePreviewBox url={loc.day_image_url} alt={`${loc.name || '장소'} 낮 가로형`} emptyLabel="낮 가로형 미리보기" />
+                              )}
+                            </div>
+                            <div className="space-y-2">
+                              <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
+                              <input
+                                value={loc.day_portrait_url}
+                                onChange={e => patchLocation(loc.id, { day_portrait_url: e.target.value })}
+                                placeholder="https://example.com/base_day_tall.jpg"
+                                className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                              />
+                              {showLocationPreviews && (
+                                <ImagePreviewBox url={loc.day_portrait_url} alt={`${loc.name || '장소'} 낮 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="낮 세로형 미리보기" />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 밤 배경 (가로형 / 세로형) */}
+                        <div className="space-y-2 rounded-xl border border-surface2 p-3">
+                          <span className="text-xs font-medium text-sky-200/90">🌙 밤 배경</span>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="space-y-2">
+                              <label className="block text-[11px] text-slate-400">가로형 이미지 (PC · 가로 화면)</label>
+                              <input
+                                value={loc.night_image_url}
+                                onChange={e => patchLocation(loc.id, { night_image_url: e.target.value })}
+                                placeholder="https://example.com/base_night_wide.jpg"
+                                className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                              />
+                              {showLocationPreviews && (
+                                <ImagePreviewBox url={loc.night_image_url} alt={`${loc.name || '장소'} 밤 가로형`} emptyLabel="밤 가로형 미리보기" />
+                              )}
+                            </div>
+                            <div className="space-y-2">
+                              <label className="block text-[11px] text-slate-400">세로형 이미지 (모바일 · 세로 화면)</label>
+                              <input
+                                value={loc.night_portrait_url}
+                                onChange={e => patchLocation(loc.id, { night_portrait_url: e.target.value })}
+                                placeholder="https://example.com/base_night_tall.jpg"
+                                className="w-full rounded-lg bg-surface2 px-3 py-2 text-xs text-white outline-none"
+                              />
+                              {showLocationPreviews && (
+                                <ImagePreviewBox url={loc.night_portrait_url} alt={`${loc.name || '장소'} 밤 세로형`} aspectClass="aspect-[9/14] max-w-[140px]" emptyLabel="밤 세로형 미리보기" />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
 

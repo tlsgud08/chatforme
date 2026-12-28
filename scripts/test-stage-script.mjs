@@ -448,7 +448,51 @@ NODE 04: COMPROMISED
   const twFull = mod.sliceMarkdownForTypewriter('*지문* "대사"', 99);
   assert.equal(twFull.text, '*지문* "대사"');
 
-  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, emotes, particles, typewriter & export tests passed.');
+  // Default location start background, unmatched bg fallback, and catalog annotation
+  const multiLocStage = mod.normalizeStageConfig({
+    enabled: true,
+    locations: [
+      {
+        id: 'loc-street',
+        name: '번화가',
+        description: '도시 중심가',
+        day_image_url: 'https://cdn.test/street_day.jpg',
+        night_image_url: 'https://cdn.test/street_night.jpg',
+      },
+      {
+        id: 'loc-cafe',
+        name: '카페',
+        description: '아지트',
+        is_default: true,
+        day_image_url: 'https://cdn.test/cafe_day.jpg',
+        night_image_url: 'https://cdn.test/cafe_night.jpg',
+      },
+    ],
+  });
+  const initWithDefault = mod.createInitialSceneState(multiLocStage);
+  assert.equal(initWithDefault.background?.locationName, '카페', 'initial scene uses explicit default location');
+  assert.equal(initWithDefault.background?.imageUrl, 'https://cdn.test/cafe_day.jpg');
+
+  const parsedNoBg = mod.parseStageMessage(
+    { id: 'm-default-1', role: 'assistant', content: '*아무 배경 태그 없이 시작한다.*', generation_status: 'complete' },
+    multiLocStage,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(parsedNoBg.beats[0].state.background?.locationName, '카페', 'no bg tag keeps default location');
+
+  const parsedUnknownBg = mod.parseStageMessage(
+    { id: 'm-default-2', role: 'assistant', content: '{{bg::미등록장소:밤}}\n*밤이 되었다.*', generation_status: 'complete' },
+    multiLocStage,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(parsedUnknownBg.beats[0].state.background?.locationName, '카페', 'unmatched bg tag falls back to default location');
+  assert.equal(parsedUnknownBg.beats[0].state.background?.imageUrl, 'https://cdn.test/cafe_night.jpg', 'fallback respects requested period');
+
+  const catalogWithDefault = mod.stageAssetCatalogPrompt(multiLocStage);
+  assert.ok(catalogWithDefault.includes('- 카페 [낮/밤] (기본 배경)'), 'catalog marks explicit default location');
+  assert.ok(!catalogWithDefault.includes('- 번화가 [낮/밤] (기본 배경)'), 'non-default location not marked default');
+
+  console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, emotes, particles, typewriter, default location & export tests passed.');
 } finally {
   unlinkSync(tempFile);
 }
