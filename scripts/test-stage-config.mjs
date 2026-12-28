@@ -312,6 +312,12 @@ try {
   assert.equal(tunedChars[0].emote_offset_x, 12);
   assert.equal(tunedChars[0].emote_offset_y, 18);
 
+  // Standing render scale: slider 100 stays stored as 100 but renders at 93%.
+  assert.equal(mod.STAGE_STANDING_BASE_SCALE, 0.93);
+  assert.equal(mod.stageStandingRenderScale(100), 0.93);
+  assert.equal(mod.stageStandingRenderScale(150), 1.395);
+  assert.equal(mod.clampScale(100), 100, 'stored scale value unchanged');
+
   console.log('Stage config & prompt scoping tests passed.');
 } finally {
   unlinkSync(tempFile);
