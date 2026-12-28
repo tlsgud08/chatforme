@@ -124,7 +124,8 @@ try {
   assert.equal(parsedLegacy.beats[1].kind, 'dialogue');
   assert.equal(parsedLegacy.beats[1].speaker, '루시');
   assert.equal(parsedLegacy.beats[1].text, '에에~? 자고 온다고? 당연히 괜찮고말고!', 'outer quotes stripped cleanly');
-  assert.equal(parsedLegacy.beats[1].state.slots.center?.characterId, 'lucy', 'first speaker auto-staged at center');
+  assert.equal(parsedLegacy.beats[1].state.slots.left?.characterId, 'lucy', 'first speaker auto-staged in left slot (centered visually when solo)');
+  assert.equal(parsedLegacy.beats[1].state.slots.center, null, 'center slot is deprecated');
   assert.ok(!parsedLegacy.beats.some(b => b.text.includes('igx.kr')), 'markdown ![](...) images ignored in Stage Mode');
 
   // When 나탈리 speaks, 루시 shifts left and 나탈리 enters right
@@ -274,16 +275,17 @@ NODE 04: COMPROMISED
   );
   assert.equal(parsedFallback.beats.length, 3);
   assert.equal(parsedFallback.beats[0].state.background?.imageUrl, 'https://cdn.test/base_day.jpg', 'sole location auto-seeds as default background');
-  const npcCardSlot = parsedFallback.beats[0].state.slots.center;
-  assert.equal(npcCardSlot?.displayStyle, 'card', 'unregistered speaker with preceding markdown image displays as card');
+  const npcCardSlot = parsedFallback.beats[0].state.cards.left;
+  assert.equal(npcCardSlot?.displayStyle, 'card', 'unregistered speaker with preceding markdown image displays as card in independent cards slot');
   assert.equal(npcCardSlot?.imageUrl, 'https://igx.kr/u/npc/1');
 
-  const guardSlot = parsedFallback.beats[1].state.slots.right;
+  const guardSlot = parsedFallback.beats[1].state.slots.left;
   assert.equal(guardSlot?.displayStyle, 'standing', 'unregistered speaker without image uses standing fallback silhouette');
   assert.ok(
     [mod.STAGE_FALLBACK_ASSETS.char1, mod.STAGE_FALLBACK_ASSETS.char2].includes(guardSlot?.imageUrl),
     'unregistered speaker without image gets built-in cowboy-shot silhouette',
   );
+  assert.equal(parsedFallback.beats[1].state.cards.left?.characterId, npcCardSlot?.characterId, 'standing entry does not evict independent fallback card');
 
   const flippedLucy = parsedFallback.beats[2].state.slots.right;
   assert.equal(flippedLucy?.characterId, 'lucy');
@@ -301,12 +303,19 @@ NODE 04: COMPROMISED
         auto_flip: true,
         facing: 'right',
       },
+      {
+        id: 'natalie',
+        name: '나탈리',
+        default_image_url: 'https://cdn.test/natalie_base.png',
+        auto_flip: true,
+        facing: 'left',
+      },
     ],
   });
   const convoWithPersona = mod.parseStageConversation(
     [
       { id: 'u1', role: 'user', content: '안녕 루시!', generation_status: 'complete', is_hidden: false, is_active_variant: true },
-      { id: 'a1', role: 'assistant', content: '**루시** | "반가워!"', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'a1', role: 'assistant', content: '**루시** | "반가워!"\n\n**나탈리** | "나도 왔어!"', generation_status: 'complete', is_hidden: false, is_active_variant: true },
     ],
     autoFlipConfig,
     'paragraph',
@@ -322,11 +331,42 @@ NODE 04: COMPROMISED
       },
     },
   );
-  assert.equal(convoWithPersona.allBeats[0].state.slots.center?.characterId, '__persona__', 'persona standing image enters on user turn');
-  assert.equal(convoWithPersona.allBeats[1].state.slots.left?.characterId, '__persona__', 'persona shifts left when NPC enters');
-  assert.equal(convoWithPersona.allBeats[1].state.slots.left?.flip, true, 'left-facing persona auto-flips on left slot to face center');
-  assert.equal(convoWithPersona.allBeats[1].state.slots.right?.characterId, 'lucy');
-  assert.equal(convoWithPersona.allBeats[1].state.slots.right?.flip, true, 'right-facing NPC auto-flips on right slot to face center');
+  assert.equal(convoWithPersona.allBeats[0].state.slots.left?.characterId, '__persona__', 'persona standing image enters on user turn');
+  assert.equal(convoWithPersona.allBeats[0].state.slots.left?.flip, true, 'left-facing persona auto-flips on left slot to face center');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.left?.characterId, 'lucy', 'NPC stages cleanly on assistant turn');
+  assert.equal(convoWithPersona.allBeats[2].state.slots.right?.characterId, 'natalie');
+  assert.equal(convoWithPersona.allBeats[2].state.slots.right?.flip, false, 'left-facing NPC stays unflipped on right slot');
+
+  // 6d. @center deprecation + independent max-2 standings & max-2 fallback cards
+  const twoPlusTwoSample = `{{char::루시:기본@center}}
+**루시** | "중앙 태그는 자동 배치돼!"
+
+![](https://igx.kr/u/npc/a)
+**행인A** | "첫 번째 배너"
+
+![](https://igx.kr/u/npc/b)
+**행인B** | "두 번째 배너"
+
+**나탈리** | "두 번째 스탠딩"
+
+![](https://igx.kr/u/npc/c)
+**행인C** | "세 번째 배너는 가장 오래된 배너만 교체"
+
+**시프티** | "세 번째 스탠딩은 가장 오래된 스탠딩만 교체"`;
+
+  const parsedTwoPlusTwo = mod.parseStageMessage(
+    { id: 'm-2p2', role: 'assistant', content: twoPlusTwoSample, generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(parsedTwoPlusTwo.beats[0].state.slots.center, null, '@center is ignored');
+  assert.equal(parsedTwoPlusTwo.beats[0].state.slots.left?.characterId, 'lucy', '@center falls back to left slot');
+  const last2p2 = parsedTwoPlusTwo.beats[parsedTwoPlusTwo.beats.length - 1].state;
+  assert.equal(last2p2.slots.center, null, 'center slot remains empty');
+  assert.equal(last2p2.slots.left?.characterId, 'shifty', '3rd standing evicts oldest standing (lucy)');
+  assert.equal(last2p2.slots.right?.characterId, 'natalie', 'more recent standing remains');
+  assert.equal(last2p2.cards.left?.name, '행인C', '3rd banner evicts oldest banner (행인A) without touching standings');
+  assert.equal(last2p2.cards.right?.name, '행인B', 'more recent banner remains');
 
   // 7. Standard chat mode amber tag highlighting (remarkStageTag)
   const tree = mod.fromMarkdown('{{bg::연구 기지:밤}} 대사 `{{char::코드안}}`\n\n```\n{{fx::shake}}\n```');
@@ -358,7 +398,7 @@ NODE 04: COMPROMISED
   const rulesOn = mod.buildStageDirectionRules(affConfig);
   assert.ok(!rulesOff.includes('{{aff::'), 'affinity rule omitted when affinity_enabled is false');
   assert.ok(rulesOn.includes('{{aff::'), 'affinity rule appended when affinity_enabled is true');
-  assert.ok(!rulesOff.includes('금지'), 'markdown image ban removed from Stage direction rules');
+  assert.ok(rulesOff.includes('`center` 사용 금지'), 'direction rules explicitly forbid @center');
 
   const catalogWithDesc = mod.stageAssetCatalogPrompt(affConfig);
   assert.ok(catalogWithDesc.includes('사용 가능 상태:'), 'catalog uses state label');
@@ -414,9 +454,9 @@ NODE 04: COMPROMISED
   );
   assert.equal(parsedEp.beats.length, 3);
   assert.deepEqual(parsedEp.beats[0].state.filters, ['rain', 'fog']);
-  assert.equal(parsedEp.beats[0].state.slots.center?.emote, 'heart', 'pending emote attaches when speaker auto-stages');
+  assert.equal(parsedEp.beats[0].state.slots.left?.emote, 'heart', 'pending emote attaches when speaker auto-stages');
   assert.deepEqual(parsedEp.beats[1].state.filters, ['fog', 'snow'], 'snow cleanly replaces conflicting rain while keeping fog');
-  assert.equal(parsedEp.beats[1].state.slots.center?.emote, null, 'emote clears automatically on next beat');
+  assert.equal(parsedEp.beats[1].state.slots.left?.emote, null, 'emote clears automatically on next beat');
   assert.deepEqual(parsedEp.beats[2].state.filters, [], 'fx::clear clears atmospheric particles');
   assert.equal(mod.stripStageDirectives('{{emote::루시:heart}}\n**루시** | "안녕!"'), '**루시** | "안녕!"');
 

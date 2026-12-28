@@ -173,24 +173,28 @@ export function CharacterScaleComparison({
         </div>
 
         {/* Standing figures */}
-        <div className={`relative flex h-full w-full items-end justify-center ${ratio === 'portrait' ? 'pb-[9%]' : 'gap-2 px-3 pt-4'}`}>
+        <div className={`relative flex h-full w-full items-end justify-center ${ratio === 'portrait' ? '' : 'gap-2 px-3 pt-4'}`}>
           {comparePeer ? (
-            <div className={`relative flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[25%] h-[78%] w-[82%] -translate-x-1/2' : 'h-[86%] w-[44%]'}`}>
-              <CachedImage
-                src={isValidExternalImageUrl(peerUrl) ? peerUrl : STAGE_FALLBACK_ASSETS.char2}
-                alt={comparePeer.name || '비교 인물'}
-                className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-75 brightness-75 ${comparePeer.bottom_fade ? 'is-bottom-fade' : ''} ${breathingEnabled ? 'is-breathing' : ''}`}
-                style={{
-                  '--stage-scale': peerScale / 100,
-                  '--stage-offset-x': `${-peerEdge}%`,
-                  '--stage-offset-y': `${peerOffsetY}%`,
-                  '--stage-flip': peerFlipped ? -1 : 1,
-                  '--stage-breathe-delay': '-1.7s',
-                } as CSSProperties}
-              />
+            <div className={`flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[25%] h-[78%] w-[82%] -translate-x-1/2' : 'relative h-[86%] w-[44%]'}`}>
+              <div
+                className={`stage-breathe-wrap ${breathingEnabled ? 'is-breathing' : ''}`}
+                style={{ '--stage-breathe-delay': '-1.7s' } as CSSProperties}
+              >
+                <CachedImage
+                  src={isValidExternalImageUrl(peerUrl) ? peerUrl : STAGE_FALLBACK_ASSETS.char2}
+                  alt={comparePeer.name || '비교 인물'}
+                  className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-75 brightness-75 ${comparePeer.bottom_fade ? 'is-bottom-fade' : ''}`}
+                  style={{
+                    '--stage-scale': peerScale / 100,
+                    '--stage-offset-x': `${-peerEdge}%`,
+                    '--stage-offset-y': `${peerOffsetY}%`,
+                    '--stage-flip': peerFlipped ? -1 : 1,
+                  } as CSSProperties}
+                />
+              </div>
             </div>
           ) : (
-            <div className={`relative flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[25%] h-[78%] w-[78%] -translate-x-1/2' : 'h-[86%] w-[40%]'}`}>
+            <div className={`flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[25%] h-[78%] w-[78%] -translate-x-1/2' : 'relative h-[86%] w-[40%]'}`}>
               <CachedImage
                 src={STAGE_FALLBACK_ASSETS.char1}
                 alt="기준 실루엣"
@@ -200,19 +204,23 @@ export function CharacterScaleComparison({
             </div>
           )}
 
-          <div className={`relative flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[75%] h-[78%] w-[82%] -translate-x-1/2' : 'h-[86%] w-[48%]'}`}>
-            <CachedImage
-              src={isValidExternalImageUrl(activeUrl) ? activeUrl : STAGE_FALLBACK_ASSETS.char2}
-              alt={character.name || '현재 인물'}
-              className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${character.bottom_fade ? 'is-bottom-fade' : ''} ${breathingEnabled ? 'is-breathing' : ''}`}
-              style={{
-                '--stage-scale': activeScale / 100,
-                '--stage-offset-x': `${activeEdge}%`,
-                '--stage-offset-y': `${activeOffsetY}%`,
-                '--stage-flip': charFlipped ? -1 : 1,
-                '--stage-breathe-delay': '0s',
-              } as CSSProperties}
-            />
+          <div className={`flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[75%] h-[78%] w-[82%] -translate-x-1/2' : 'relative h-[86%] w-[48%]'}`}>
+            <div
+              className={`stage-breathe-wrap ${breathingEnabled ? 'is-breathing' : ''}`}
+              style={{ '--stage-breathe-delay': '0s' } as CSSProperties}
+            >
+              <CachedImage
+                src={isValidExternalImageUrl(activeUrl) ? activeUrl : STAGE_FALLBACK_ASSETS.char2}
+                alt={character.name || '현재 인물'}
+                className={`stage-standing-figure max-h-full max-w-full object-contain object-bottom ${character.bottom_fade ? 'is-bottom-fade' : ''}`}
+                style={{
+                  '--stage-scale': activeScale / 100,
+                  '--stage-offset-x': `${activeEdge}%`,
+                  '--stage-offset-y': `${activeOffsetY}%`,
+                  '--stage-flip': charFlipped ? -1 : 1,
+                } as CSSProperties}
+              />
+            </div>
             {showEmotePreview && (
               <StageEmoteBadge
                 emote="heart"

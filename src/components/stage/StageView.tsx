@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUp, Bug, ChevronDown, ChevronUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight, X } from 'lucide-react';
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
-import { getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
+import { getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { DEFAULT_STAGE_PORTRAIT_LAYOUT, fetchStageLayoutSettings, stageLayoutSettingsQueryKey, stageLayoutSettingsStaleTime, stagePortraitLayoutCssVars } from '@/lib/stageLayoutSettings';
-import { buildLocationBackground, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
+import { buildLocationBackground, buildPersonaStageSlot, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
 import { sliceMarkdownForTypewriter, STAGE_TYPEWRITER_CHAR_MS } from '@/lib/stageTypewriter';
 import CachedImage from '../CachedImage';
@@ -61,6 +61,7 @@ interface Props {
   disableMutedEmphasis?: boolean;
   emotesEnabled?: boolean;
   typewriterEnabled?: boolean;
+  pcPriorityVisible?: boolean;
 }
 
 interface StageDebugOverride {
@@ -151,6 +152,8 @@ function CrossfadeStandingImg({
   style,
   dimmed = false,
   silhouette = false,
+  breathing = false,
+  breatheDelay = '0s',
 }: {
   src: string;
   alt: string;
@@ -158,6 +161,8 @@ function CrossfadeStandingImg({
   style: CSSProperties;
   dimmed?: boolean;
   silhouette?: boolean;
+  breathing?: boolean;
+  breatheDelay?: string;
 }) {
   const prevSrcRef = useRef(src);
   const [ghostSrc, setGhostSrc] = useState<string | null>(null);
@@ -172,7 +177,10 @@ function CrossfadeStandingImg({
   }, [src]);
 
   return (
-    <div className={`stage-img-stack ${dimmed ? 'is-dimmed' : ''} ${silhouette ? 'is-silhouette' : ''}`}>
+    <div
+      className={`stage-img-stack ${breathing ? 'is-breathing' : ''} ${dimmed ? 'is-dimmed' : ''} ${silhouette ? 'is-silhouette' : ''}`}
+      style={{ '--slot-breathe-delay': breatheDelay } as CSSProperties}
+    >
       {ghostSrc && (
         <CachedImage
           src={ghostSrc}
@@ -256,9 +264,9 @@ function renderStandingEntry(
   const effectiveOffsetY = usePortraitTransform ? slot.portraitOffsetY : slot.offsetY;
   const effectiveEdge = usePortraitTransform ? slot.portraitEdgeOffset : slot.edgeOffset;
   const effectiveOffsetX = position === 'left' ? -effectiveEdge : position === 'right' ? effectiveEdge : 0;
+  const isBreathing = !isExiting && breathingEnabled && !slot.closeup;
   const imgClassName = [
     'stage-slot-img',
-    !isExiting && breathingEnabled && !slot.closeup ? 'is-breathing' : '',
     slot.closeup ? 'is-closeup' : '',
     slot.silhouette ? 'is-silhouette' : '',
     slot.bottomFade ? 'is-bottom-fade' : '',
@@ -268,7 +276,6 @@ function renderStandingEntry(
     '--slot-offset-x': `${effectiveOffsetX}%`,
     '--slot-offset-y': `${effectiveOffsetY}%`,
     '--slot-flip': flipValue,
-    '--slot-breathe-delay': SLOT_BREATHE_DELAYS[position],
   } as CSSProperties;
 
   return (
@@ -289,6 +296,8 @@ function renderStandingEntry(
             style={imgStyle}
             dimmed={isDimmed}
             silhouette={slot.silhouette}
+            breathing={isBreathing}
+            breatheDelay={SLOT_BREATHE_DELAYS[position]}
           />
           {emotesEnabled && !isExiting && slot.emote && (
             <StageEmoteBadge
@@ -310,7 +319,6 @@ function renderCardEntry(
   activeSpeakerId: string | null,
   emotesEnabled: boolean,
   hasBothCards: boolean,
-  showComm: boolean,
   beatId: string,
   emoteKey: string,
   exitingKey?: string,
@@ -323,17 +331,16 @@ function renderCardEntry(
   const isDimmed = !isExiting && hasActiveSpeaker && !isSpeaking && !slot.silhouette;
   const motionClass = !isExiting && slot.motion && ['hop', 'shiver', 'nod'].includes(slot.motion) ? `motion-${slot.motion}` : '';
   const flipValue = slot.flip ? -1 : 1;
-  const edgeClass = align === 'left' ? 'edge-right' : align === 'right' ? 'edge-left' : 'edge-both';
+  const edgeClass = align === 'left' ? 'edge-right' : 'edge-left';
   const presenceClass = isExiting ? `exit-${side}` : `enter-${side}`;
   const emoteAnchor: 'left' | 'right' = align === 'right' ? 'left' : 'right';
   const isStaggered = align === 'right' && hasBothCards;
-  const hasCommOverlap = align === 'left' && showComm;
 
   return (
     <div
       key={exitingKey ?? `card:${slot.characterId}`}
       aria-hidden={isExiting || undefined}
-      className={`stage-card-item align-${align} ${isSolo ? 'is-solo' : ''} ${isStaggered ? 'is-staggered' : ''} ${hasCommOverlap ? 'has-comm' : ''} ${isSpeaking ? 'is-speaking' : ''} ${isExiting ? 'is-exiting' : ''}`}
+      className={`stage-card-item align-${align} ${isSolo ? 'is-solo' : ''} ${isStaggered ? 'is-staggered' : ''} ${isSpeaking ? 'is-speaking' : ''} ${isExiting ? 'is-exiting' : ''}`}
     >
       <div className={`stage-card-presence ${presenceClass}`}>
         <div
@@ -404,7 +411,8 @@ export default function StageView({
   debugMode = false,
   disableMutedEmphasis = false,
   emotesEnabled = true,
-  typewriterEnabled = false,
+  typewriterEnabled = true,
+  pcPriorityVisible = false,
 }: Props) {
   const config = useMemo(() => normalizeStageConfig(stageConfig), [stageConfig]);
 
@@ -637,6 +645,10 @@ export default function StageView({
         left: applySlotMod(baseState.slots.left),
         center: applySlotMod(baseState.slots.center),
         right: applySlotMod(baseState.slots.right),
+      },
+      cards: {
+        left: applySlotMod(baseState.cards?.left ?? null),
+        right: applySlotMod(baseState.cards?.right ?? null),
       },
     };
   }, [baseState, config.characters, config.cutscenes, config.locations, debugMode, debugOverride]);
@@ -925,21 +937,135 @@ export default function StageView({
     return () => window.clearTimeout(timer);
   }, [locationKey, currentState.background?.locationName, currentState.background?.period]);
 
+  const fallbackPersonaSlot = useMemo(
+    () => buildPersonaStageSlot({ name: personaName, stageImage: personaStageImage ?? null }),
+    [personaName, personaStageImage],
+  );
+
   const activeStageEntries = useMemo<ActiveStageEntry[]>(() => {
-    const { left, center, right } = currentState.slots;
-    const entries: ActiveStageEntry[] = [];
-    if (left && isValidStageImageUrl(left.imageUrl)) {
-      entries.push({ position: 'left', align: 'left', isSolo: !right && !center, side: 'left', slot: left });
+    const withPosFlip = (slot: StageSlotCharacter, pos: StageSlotPosition): StageSlotCharacter => {
+      const auto = shouldAutoFlipForPosition({ auto_flip: slot.autoFlip, facing: slot.facing }, pos);
+      const nextFlip = auto !== slot.manualFlip;
+      return nextFlip === slot.flip ? slot : { ...slot, flip: nextFlip };
+    };
+
+    // 1. Standing slots (max 2, independent of fallback banners)
+    const rawSlots = [currentState.slots.left, currentState.slots.center, currentState.slots.right]
+      .filter((s): s is StageSlotCharacter => !!s && s.displayStyle !== 'card' && isValidStageImageUrl(s.imageUrl));
+    const slotPersona = rawSlots.find(s => s.characterId === '__persona__') ?? null;
+    const personaSlot = slotPersona ?? (fallbackPersonaSlot && isValidStageImageUrl(fallbackPersonaSlot.imageUrl) ? fallbackPersonaSlot : null);
+    const npcStandings = rawSlots.filter(s => s.characterId !== '__persona__').slice(0, 2);
+    const isPcSpeaking = currentState.activeSpeakerId === '__persona__';
+
+    const standingEntries: ActiveStageEntry[] = [];
+    const pushStanding = (position: StageSlotPosition, slot: StageSlotCharacter, isSolo: boolean) => {
+      const side: 'left' | 'right' = position === 'right' ? 'right' : 'left';
+      standingEntries.push({
+        position,
+        align: position,
+        isSolo,
+        side,
+        slot: withPosFlip(slot, position),
+      });
+    };
+
+    if (pcPriorityVisible && personaSlot) {
+      if (npcStandings.length === 0) {
+        // PC priority ON + 0 NPCs -> PC alone on left.
+        pushStanding('left', personaSlot, true);
+      } else if (npcStandings.length === 1) {
+        // PC priority ON + 1 NPC -> PC on left, NPC on right.
+        pushStanding('left', personaSlot, false);
+        pushStanding('right', npcStandings[0], false);
+      } else if (isPcSpeaking) {
+        // Max 2 rule when PC speaks: PC on left + more recently spoken NPC on right.
+        const keepNpc = npcStandings[0].lastSpokenSeq >= npcStandings[1].lastSpokenSeq
+          ? npcStandings[0]
+          : npcStandings[1];
+        pushStanding('left', personaSlot, false);
+        pushStanding('right', keepNpc, false);
+      } else {
+        // Max 2 rule: 2 active NPCs displace PC.
+        pushStanding('left', npcStandings[0], false);
+        pushStanding('right', npcStandings[1], false);
+      }
+    } else if (isPcSpeaking && personaSlot) {
+      if (npcStandings.length === 0) {
+        pushStanding('center', personaSlot, true);
+      } else if (npcStandings.length === 1) {
+        pushStanding('left', personaSlot, false);
+        pushStanding('right', npcStandings[0], false);
+      } else {
+        const keepNpc = npcStandings[0].lastSpokenSeq >= npcStandings[1].lastSpokenSeq
+          ? npcStandings[0]
+          : npcStandings[1];
+        pushStanding('left', personaSlot, false);
+        pushStanding('right', keepNpc, false);
+      }
+    } else if (npcStandings.length === 1) {
+      // PC priority OFF + 1 NPC -> center.
+      pushStanding('center', npcStandings[0], true);
+    } else if (npcStandings.length >= 2) {
+      pushStanding('left', npcStandings[0], false);
+      pushStanding('right', npcStandings[1], false);
     }
-    if (center && isValidStageImageUrl(center.imageUrl)) {
-      const solo = !left && !right;
-      entries.push({ position: 'center', align: solo ? 'left' : 'center', isSolo: solo, side: 'left', slot: center });
+
+    // 2. Fallback card banners (max 2, always anchored strictly to left/right edge, independent of standings)
+    const cardLeft = currentState.cards?.left && isValidStageImageUrl(currentState.cards.left.imageUrl)
+      ? currentState.cards.left
+      : null;
+    const cardRight = currentState.cards?.right && isValidStageImageUrl(currentState.cards.right.imageUrl)
+      ? currentState.cards.right
+      : null;
+
+    const cardEntries: ActiveStageEntry[] = [];
+    if (showComm) {
+      // Comm occupies top-left: shift left banner to right (evicting any existing right banner unless right is speaking).
+      let chosenRight: StageSlotCharacter | null = null;
+      if (cardLeft && cardRight) {
+        if (cardRight.characterId === currentState.activeSpeakerId) {
+          chosenRight = cardRight;
+        } else if (cardLeft.characterId === currentState.activeSpeakerId) {
+          chosenRight = cardLeft;
+        } else {
+          chosenRight = cardRight.lastSpokenSeq > cardLeft.lastSpokenSeq ? cardRight : cardLeft;
+        }
+      } else {
+        chosenRight = cardLeft ?? cardRight;
+      }
+      if (chosenRight) {
+        cardEntries.push({
+          position: 'right',
+          align: 'right',
+          isSolo: true,
+          side: 'right',
+          slot: withPosFlip(chosenRight, 'right'),
+        });
+      }
+    } else {
+      const soloCard = (cardLeft ? 1 : 0) + (cardRight ? 1 : 0) === 1;
+      if (cardLeft) {
+        cardEntries.push({
+          position: 'left',
+          align: 'left',
+          isSolo: soloCard,
+          side: 'left',
+          slot: withPosFlip(cardLeft, 'left'),
+        });
+      }
+      if (cardRight) {
+        cardEntries.push({
+          position: 'right',
+          align: 'right',
+          isSolo: soloCard,
+          side: 'right',
+          slot: withPosFlip(cardRight, 'right'),
+        });
+      }
     }
-    if (right && isValidStageImageUrl(right.imageUrl)) {
-      entries.push({ position: 'right', align: 'right', isSolo: !left && !center, side: 'right', slot: right });
-    }
-    return entries;
-  }, [currentState.slots]);
+
+    return [...standingEntries, ...cardEntries];
+  }, [currentState.slots, currentState.cards, currentState.activeSpeakerId, fallbackPersonaSlot, pcPriorityVisible, showComm]);
 
   // Track exiting characters so they slide cleanly off their side edge before unmounting.
   useEffect(() => {
@@ -1093,10 +1219,10 @@ export default function StageView({
               {(activeCardEntries.length > 0 || exitingCardEntries.length > 0) && (
                 <div className="stage-card-layer">
                   {exitingCardEntries.map(entry =>
-                    renderCardEntry(entry, currentState.activeSpeakerId, emotesEnabled, hasBothCards, showComm, motionKey, emoteKey, entry.exitKey),
+                    renderCardEntry(entry, currentState.activeSpeakerId, emotesEnabled, hasBothCards, motionKey, emoteKey, entry.exitKey),
                   )}
                   {activeCardEntries.map(entry =>
-                    renderCardEntry(entry, currentState.activeSpeakerId, emotesEnabled, hasBothCards, showComm, motionKey, emoteKey),
+                    renderCardEntry(entry, currentState.activeSpeakerId, emotesEnabled, hasBothCards, motionKey, emoteKey),
                   )}
                 </div>
               )}

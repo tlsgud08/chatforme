@@ -91,6 +91,7 @@ export interface StageCutsceneState {
 export interface StageSceneState {
   background: StageBackgroundState | null;
   slots: Record<StageSlotPosition, StageSlotCharacter | null>;
+  cards: Record<'left' | 'right', StageSlotCharacter | null>;
   comm: StageCommState | null;
   cutscene: StageCutsceneState | null;
   activeSpeakerId: string | null;
@@ -158,6 +159,7 @@ export function createInitialSceneState(config?: StageWorkConfig | null): StageS
   return {
     background: defaultLocation ? buildLocationBackground(defaultLocation, null) : null,
     slots: { left: null, center: null, right: null },
+    cards: { left: null, right: null },
     comm: null,
     cutscene: null,
     activeSpeakerId: null,
@@ -176,6 +178,10 @@ function cloneSceneState(state: StageSceneState): StageSceneState {
       left: state.slots.left ? { ...state.slots.left } : null,
       center: state.slots.center ? { ...state.slots.center } : null,
       right: state.slots.right ? { ...state.slots.right } : null,
+    },
+    cards: {
+      left: state.cards?.left ? { ...state.cards.left } : null,
+      right: state.cards?.right ? { ...state.cards.right } : null,
     },
     comm: state.comm ? { ...state.comm } : null,
     cutscene: state.cutscene ? { ...state.cutscene } : null,
@@ -199,6 +205,16 @@ function clearTransientEffects(state: StageSceneState): void {
     }
     if (slot.emote) {
       slot.emote = null;
+    }
+  }
+  for (const side of ['left', 'right'] as const) {
+    const card = state.cards[side];
+    if (!card) continue;
+    if (card.motion === 'hop' || card.motion === 'shiver' || card.motion === 'nod') {
+      card.motion = null;
+    }
+    if (card.emote) {
+      card.emote = null;
     }
   }
 }
@@ -292,11 +308,11 @@ function fallbackColorForName(name: string): string {
   return STAGE_SPEAKER_PALETTE[hash % STAGE_SPEAKER_PALETTE.length];
 }
 
-function normalizePosition(raw: string | undefined): StageSlotPosition | null {
+function normalizePosition(raw: string | undefined): 'left' | 'right' | null {
   const key = (raw ?? '').trim().toLowerCase();
   if (key === 'left' || key === '좌' || key === '왼쪽') return 'left';
-  if (key === 'center' || key === 'mid' || key === 'middle' || key === '중앙' || key === '가운데') return 'center';
   if (key === 'right' || key === '우' || key === '오른쪽') return 'right';
+  // @center / 중앙 / 가운데 is deprecated & ignored -> falls back to auto left/right placement.
   return null;
 }
 
@@ -387,6 +403,15 @@ function syncSlotsFlip(slots: StageSceneState['slots']): void {
   }
 }
 
+function syncCardsFlip(cards: StageSceneState['cards']): void {
+  for (const side of ['left', 'right'] as const) {
+    const card = cards[side];
+    if (!card) continue;
+    const auto = shouldAutoFlipForPosition({ auto_flip: card.autoFlip, facing: card.facing }, side);
+    card.flip = auto !== card.manualFlip;
+  }
+}
+
 function findSlotOfCharacter(
   slots: StageSceneState['slots'],
   characterId: string,
@@ -397,10 +422,85 @@ function findSlotOfCharacter(
   return null;
 }
 
+function findCardOfCharacter(
+  cards: StageSceneState['cards'],
+  characterId: string,
+): 'left' | 'right' | null {
+  for (const side of ['left', 'right'] as const) {
+    if (cards[side]?.characterId === characterId) return side;
+  }
+  return null;
+}
+
 function removeCharacterFromSlots(slots: StageSceneState['slots'], characterId: string): void {
   for (const pos of ['left', 'center', 'right'] as const) {
     if (slots[pos]?.characterId === characterId) slots[pos] = null;
   }
+}
+
+function removeCharacterFromCards(cards: StageSceneState['cards'], characterId: string): void {
+  for (const side of ['left', 'right'] as const) {
+    if (cards[side]?.characterId === characterId) cards[side] = null;
+  }
+}
+
+function placeStandingSlot(
+  state: StageSceneState,
+  slot: StageSlotCharacter,
+  explicitSide: 'left' | 'right' | null,
+): void {
+  removeCharacterFromCards(state.cards, slot.characterId);
+  state.slots.center = null;
+  const existingPos = findSlotOfCharacter(state.slots, slot.characterId);
+  const existingSide: 'left' | 'right' | null =
+    existingPos === 'left' || existingPos === 'right' ? existingPos : null;
+
+  if (explicitSide) {
+    if (existingSide && existingSide !== explicitSide) {
+      state.slots[existingSide] = null;
+    }
+    state.slots[explicitSide] = slot;
+  } else if (existingSide) {
+    state.slots[existingSide] = slot;
+  } else if (!state.slots.left) {
+    state.slots.left = slot;
+  } else if (!state.slots.right) {
+    state.slots.right = slot;
+  } else {
+    // Max 2 standings: replace the least recently spoken standing.
+    const oldestSide: 'left' | 'right' =
+      state.slots.left.lastSpokenSeq <= state.slots.right.lastSpokenSeq ? 'left' : 'right';
+    state.slots[oldestSide] = slot;
+  }
+  syncSlotsFlip(state.slots);
+}
+
+function placeCardSlot(
+  state: StageSceneState,
+  slot: StageSlotCharacter,
+  explicitSide: 'left' | 'right' | null,
+): void {
+  removeCharacterFromSlots(state.slots, slot.characterId);
+  const existingSide = findCardOfCharacter(state.cards, slot.characterId);
+
+  if (explicitSide) {
+    if (existingSide && existingSide !== explicitSide) {
+      state.cards[existingSide] = null;
+    }
+    state.cards[explicitSide] = slot;
+  } else if (existingSide) {
+    state.cards[existingSide] = slot;
+  } else if (!state.cards.left) {
+    state.cards.left = slot;
+  } else if (!state.cards.right) {
+    state.cards.right = slot;
+  } else {
+    // Max 2 fallback banners: replace the least recently spoken banner.
+    const oldestSide: 'left' | 'right' =
+      state.cards.left.lastSpokenSeq <= state.cards.right.lastSpokenSeq ? 'left' : 'right';
+    state.cards[oldestSide] = slot;
+  }
+  syncCardsFlip(state.cards);
 }
 
 function autoPlaceSpeaker(
@@ -411,24 +511,34 @@ function autoPlaceSpeaker(
   cardFallbackUrl?: string | null,
 ): void {
   const characterId = character?.id ?? `ad-hoc:${speakerName.toLowerCase()}`;
-  // Don't duplicate onto standing stage if currently displayed in the comm inset.
+  // Don't duplicate onto standing/card stage if currently displayed in the comm inset.
   if (state.comm?.characterId === characterId) return;
 
-  const existingPos = findSlotOfCharacter(state.slots, characterId);
-  if (existingPos) {
-    const existing = state.slots[existingPos]!;
+  const existingSlotPos = findSlotOfCharacter(state.slots, characterId);
+  const existingCardSide = findCardOfCharacter(state.cards, characterId);
+  const existing = existingSlotPos
+    ? state.slots[existingSlotPos]
+    : existingCardSide
+      ? state.cards[existingCardSide]
+      : null;
+
+  if (existing) {
     existing.lastSpokenSeq = seq;
     if (state.pendingEmotes[characterId]) {
       existing.emote = state.pendingEmotes[characterId];
       delete state.pendingEmotes[characterId];
     }
-    // Update portrait card if an unregistered speaker has a new inline image above this line.
     const hasRegisteredImg = !!character && !!resolveCharacterImageUrl(character, existing.emotion);
     if (!hasRegisteredImg && cardFallbackUrl && isValidExternalImageUrl(cardFallbackUrl)) {
       existing.imageUrl = cardFallbackUrl.trim();
-      existing.displayStyle = 'card';
+      if (existing.displayStyle !== 'card') {
+        existing.displayStyle = 'card';
+        placeCardSlot(state, existing, existingSlotPos === 'right' ? 'right' : existingSlotPos === 'left' ? 'left' : null);
+        return;
+      }
     }
     syncSlotsFlip(state.slots);
+    syncCardsFlip(state.cards);
     return;
   }
 
@@ -437,29 +547,12 @@ function autoPlaceSpeaker(
     slot.emote = state.pendingEmotes[characterId];
     delete state.pendingEmotes[characterId];
   }
-  const { left, center, right } = state.slots;
 
-  if (!left && !center && !right) {
-    state.slots.center = slot;
-  } else if (!left && center && !right) {
-    // Smooth 1 -> 2 person staging: shift first speaker to left, place new speaker on right.
-    state.slots.left = center;
-    state.slots.center = null;
-    state.slots.right = slot;
-  } else if (!left) {
-    state.slots.left = slot;
-  } else if (!right) {
-    state.slots.right = slot;
-  } else if (!center) {
-    state.slots.center = slot;
+  if (slot.displayStyle === 'card') {
+    placeCardSlot(state, slot, null);
   } else {
-    // All 3 full: replace least recently spoken slot.
-    const oldest = (['left', 'center', 'right'] as const).reduce((acc, pos) =>
-      (state.slots[pos]!.lastSpokenSeq < state.slots[acc]!.lastSpokenSeq ? pos : acc),
-    'left' as StageSlotPosition);
-    state.slots[oldest] = slot;
+    placeStandingSlot(state, slot, null);
   }
-  syncSlotsFlip(state.slots);
 }
 
 const PRECIPITATION_FILTERS = new Set<StagePersistentEffect>(['rain', 'snow', 'petals']);
@@ -576,6 +669,9 @@ function applyDirective(
       for (const pos of ['left', 'center', 'right'] as const) {
         if (state.slots[pos]) state.slots[pos]!.emote = null;
       }
+      for (const side of ['left', 'right'] as const) {
+        if (state.cards[side]) state.cards[side]!.emote = null;
+      }
       return false;
     }
     const sep = value.lastIndexOf(':');
@@ -586,8 +682,11 @@ function applyDirective(
     const matched = findStageCharacterBySpeaker(config.characters, charName);
     const charId = matched?.id ?? `ad-hoc:${charName.toLowerCase()}`;
     const existingPos = findSlotOfCharacter(state.slots, charId);
+    const existingCard = findCardOfCharacter(state.cards, charId);
     if (existingPos && state.slots[existingPos]) {
       state.slots[existingPos]!.emote = emote;
+    } else if (existingCard && state.cards[existingCard]) {
+      state.cards[existingCard]!.emote = emote;
     } else {
       state.pendingEmotes[charId] = emote;
     }
@@ -620,6 +719,7 @@ function applyDirective(
   if (kind === 'char') {
     if (lower === 'off' || lower === 'none' || lower === 'clear') {
       state.slots = { left: null, center: null, right: null };
+      state.cards = { left: null, right: null };
       return true;
     }
     const entries = value.split(',').map(s => s.trim()).filter(Boolean);
@@ -648,7 +748,7 @@ function applyDirective(
         }
       }
 
-      let explicitPos: StageSlotPosition | null = null;
+      let explicitSide: 'left' | 'right' | null = null;
       if (rightPart) {
         const rightTokens = rightPart.split(':').map(s => s.trim()).filter(Boolean);
         for (const tok of rightTokens) {
@@ -659,7 +759,7 @@ function applyDirective(
             motion = tl as StageCharMotion;
           } else {
             const pos = normalizePosition(tok);
-            if (pos) explicitPos = pos;
+            if (pos) explicitSide = pos;
           }
         }
       }
@@ -669,11 +769,17 @@ function applyDirective(
 
       if (isOff) {
         removeCharacterFromSlots(state.slots, charId);
+        removeCharacterFromCards(state.cards, charId);
         continue;
       }
 
       const existingPos = findSlotOfCharacter(state.slots, charId);
-      const prevSlot = existingPos ? state.slots[existingPos] : null;
+      const existingCard = findCardOfCharacter(state.cards, charId);
+      const prevSlot = existingPos
+        ? state.slots[existingPos]
+        : existingCard
+          ? state.cards[existingCard]
+          : null;
       const nextSlot = makeSlotCharacter(matched, charName, emotion, motion, seq, prevSlot);
       if (state.pendingEmotes[charId]) {
         nextSlot.emote = state.pendingEmotes[charId];
@@ -682,28 +788,12 @@ function applyDirective(
         nextSlot.emote = prevSlot.emote;
       }
 
-      if (explicitPos) {
-        if (existingPos && existingPos !== explicitPos) {
-          state.slots[existingPos] = null;
-        }
-        state.slots[explicitPos] = nextSlot;
-      } else if (existingPos) {
-        state.slots[existingPos] = nextSlot;
-      } else if (!state.slots.left && !state.slots.center && !state.slots.right) {
-        state.slots.center = nextSlot;
-      } else if (!state.slots.left && state.slots.center && !state.slots.right) {
-        state.slots.left = state.slots.center;
-        state.slots.center = null;
-        state.slots.right = nextSlot;
-      } else if (!state.slots.right) {
-        state.slots.right = nextSlot;
-      } else if (!state.slots.left) {
-        state.slots.left = nextSlot;
+      if (nextSlot.displayStyle === 'card') {
+        placeCardSlot(state, nextSlot, explicitSide);
       } else {
-        state.slots.center = nextSlot;
+        placeStandingSlot(state, nextSlot, explicitSide);
       }
     }
-    syncSlotsFlip(state.slots);
     return true;
   }
 
@@ -881,6 +971,12 @@ function buildPersonaStageCharacter(persona?: StagePersonaOption | null): StageC
   };
 }
 
+export function buildPersonaStageSlot(persona?: StagePersonaOption | null): StageSlotCharacter | null {
+  const personaChar = buildPersonaStageCharacter(persona);
+  if (!personaChar) return null;
+  return makeSlotCharacter(personaChar, personaChar.name, '기본', null, 0, null);
+}
+
 /**
  * Parse a single assistant (or user) message into sequential StageBeat cuts.
  */
@@ -909,10 +1005,11 @@ export function parseStageMessage(
 
   if (message.role === 'user') {
     const cleanText = stripStageDirectives(stripSyncDateTags(stripThemeDirectives(message.content))).trim();
+    const beatState = cloneSceneState(state);
     if (cleanText && personaChar) {
-      autoPlaceSpeaker(state, personaChar, personaChar.name, 1);
-      state.activeSpeakerId = personaChar.id;
-      state.activeSpeakerName = personaChar.name;
+      autoPlaceSpeaker(beatState, personaChar, personaChar.name, 1);
+      beatState.activeSpeakerId = personaChar.id;
+      beatState.activeSpeakerName = personaChar.name;
     }
     const beats: StageBeat[] = cleanText
       ? [{
@@ -925,7 +1022,7 @@ export function parseStageMessage(
           characterId: personaChar ? personaChar.id : null,
           text: cleanText,
           rawEndOffset: message.content.length,
-          state: cloneSceneState(state),
+          state: beatState,
         }]
       : [];
     return { messageId: message.id, beats, statusBlock: null, endState: state };

@@ -13,6 +13,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import MessageContent from '@/components/MessageContent';
 import { useRoomChatWrap } from '@/lib/chatWrapPreference';
 import { useMobileChatMediaWide } from '@/hooks/useMobileChatMediaWide';
+import { useStageDisplayPrefs } from '@/hooks/useStageDisplayPrefs';
 import Spoiler from '@/components/Spoiler';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
@@ -334,21 +335,10 @@ export default function ChatPage() {
   const [showCacheTokens, setShowCacheTokens] = useState(() => localStorage.getItem('inuchat.showCacheTokens') === '1');
   const { readable: readableWrap } = useRoomChatWrap(user?.id, sessionId);
   const mobileMediaWide = useMobileChatMediaWide();
+  const stageDisplayPrefs = useStageDisplayPrefs();
   const [showImages, setShowImages] = useState(() => localStorage.getItem('inuchat.showImages') !== '0');
   const [showOffMode, setShowOffMode] = useState(() => {
     try { return localStorage.getItem('inuchat.showOffMode') === '1'; }
-    catch { return false; }
-  });
-  const [stageDisableMutedEmphasis, setStageDisableMutedEmphasis] = useState(() => {
-    try { return localStorage.getItem('inuchat.stageDisableMutedEmphasis') === '1'; }
-    catch { return false; }
-  });
-  const [stageEmotesEnabled, setStageEmotesEnabled] = useState(() => {
-    try { return localStorage.getItem('inuchat.stageEmotesEnabled') !== '0'; }
-    catch { return true; }
-  });
-  const [stageTypewriterEnabled, setStageTypewriterEnabled] = useState(() => {
-    try { return localStorage.getItem('inuchat.stageTypewriterEnabled') === '1'; }
     catch { return false; }
   });
   const exchange = useUsdKrwRate();
@@ -1629,8 +1619,8 @@ export default function ChatPage() {
 
   const activeStageMode: StageDisplayMode = resolveActiveStageMode(currentSession, work);
   const stageActive = activeStageMode === 'stage';
-  const effectiveStageCutMode: StageCutMode = currentSession.stage_cut_mode ?? work.stage_config?.default_cut_mode ?? 'paragraph';
-  const effectiveStageBreathing = currentSession.stage_breathing_enabled ?? work.stage_config?.breathing_enabled ?? true;
+  const effectiveStageCutMode: StageCutMode = stageDisplayPrefs.prefs.cutMode ?? currentSession.stage_cut_mode ?? work.stage_config?.default_cut_mode ?? 'paragraph';
+  const effectiveStageBreathing = stageDisplayPrefs.prefs.breathingEnabled ?? currentSession.stage_breathing_enabled ?? work.stage_config?.breathing_enabled ?? true;
   const stageDisabledSend = workCombinationSaving || !contextReady || !!editingSavingId || !!deletingMessageId || !!selectingVariantId || summaryGenerating;
 
   return (
@@ -1718,12 +1708,16 @@ export default function ChatPage() {
             onTitleClick={() => navigate(`/works/${work.id}`)}
             onOpenMenu={() => setMenuOpen(true)}
             onExitStage={() => void updateStagePrefs({ stage_mode: 'standard' })}
-            onChangeCutMode={mode => void updateStagePrefs({ stage_cut_mode: mode })}
+            onChangeCutMode={mode => {
+              stageDisplayPrefs.update({ cutMode: mode });
+              void updateStagePrefs({ stage_cut_mode: mode });
+            }}
             showImages={showImages}
             debugMode={debugMode}
-            disableMutedEmphasis={stageDisableMutedEmphasis}
-            emotesEnabled={stageEmotesEnabled}
-            typewriterEnabled={stageTypewriterEnabled}
+            disableMutedEmphasis={stageDisplayPrefs.prefs.disableMutedEmphasis}
+            emotesEnabled={stageDisplayPrefs.prefs.emotesEnabled}
+            typewriterEnabled={stageDisplayPrefs.prefs.typewriterEnabled}
+            pcPriorityVisible={stageDisplayPrefs.prefs.pcPriorityVisible}
           />
         </div>
       ) : (
@@ -1942,24 +1936,23 @@ export default function ChatPage() {
           stageModeEnabled={stageActive}
           onStageModeToggle={(v) => void updateStagePrefs({ stage_mode: v ? 'stage' : 'standard' })}
           stageCutMode={effectiveStageCutMode}
-          onStageCutModeChange={(mode) => void updateStagePrefs({ stage_cut_mode: mode })}
+          onStageCutModeChange={(mode) => {
+            stageDisplayPrefs.update({ cutMode: mode });
+            void updateStagePrefs({ stage_cut_mode: mode });
+          }}
           stageBreathingEnabled={effectiveStageBreathing}
-          onStageBreathingToggle={(v) => void updateStagePrefs({ stage_breathing_enabled: v })}
-          stageDisableMutedEmphasis={stageDisableMutedEmphasis}
-          onStageDisableMutedEmphasisToggle={(v) => {
-            setStageDisableMutedEmphasis(v);
-            try { localStorage.setItem('inuchat.stageDisableMutedEmphasis', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
+          onStageBreathingToggle={(v) => {
+            stageDisplayPrefs.update({ breathingEnabled: v });
+            void updateStagePrefs({ stage_breathing_enabled: v });
           }}
-          stageEmotesEnabled={stageEmotesEnabled}
-          onStageEmotesToggle={(v) => {
-            setStageEmotesEnabled(v);
-            try { localStorage.setItem('inuchat.stageEmotesEnabled', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
-          }}
-          stageTypewriterEnabled={stageTypewriterEnabled}
-          onStageTypewriterToggle={(v) => {
-            setStageTypewriterEnabled(v);
-            try { localStorage.setItem('inuchat.stageTypewriterEnabled', v ? '1' : '0'); } catch { /* Keep the toggle usable when storage is unavailable. */ }
-          }}
+          stageDisableMutedEmphasis={stageDisplayPrefs.prefs.disableMutedEmphasis}
+          onStageDisableMutedEmphasisToggle={(v) => stageDisplayPrefs.update({ disableMutedEmphasis: v })}
+          stageEmotesEnabled={stageDisplayPrefs.prefs.emotesEnabled}
+          onStageEmotesToggle={(v) => stageDisplayPrefs.update({ emotesEnabled: v })}
+          stageTypewriterEnabled={stageDisplayPrefs.prefs.typewriterEnabled}
+          onStageTypewriterToggle={(v) => stageDisplayPrefs.update({ typewriterEnabled: v })}
+          stagePcPriorityVisible={stageDisplayPrefs.prefs.pcPriorityVisible}
+          onStagePcPriorityVisibleToggle={(v) => stageDisplayPrefs.update({ pcPriorityVisible: v })}
           mobileChatMediaWide={mobileMediaWide.enabled}
           mobileChatMediaWideBusy={mobileMediaWide.busy}
           onMobileChatMediaWideToggle={mobileMediaWide.save}

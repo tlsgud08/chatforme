@@ -73,6 +73,8 @@ interface Props {
   onStageEmotesToggle?: (v: boolean) => void;
   stageTypewriterEnabled?: boolean;
   onStageTypewriterToggle?: (v: boolean) => void;
+  stagePcPriorityVisible?: boolean;
+  onStagePcPriorityVisibleToggle?: (v: boolean) => void;
   mobileChatMediaWide?: boolean;
   mobileChatMediaWideBusy?: boolean;
   onMobileChatMediaWideToggle?: (v: boolean) => void;
@@ -113,7 +115,8 @@ export default function SessionMenu({
   stageBreathingEnabled = true, onStageBreathingToggle,
   stageDisableMutedEmphasis = false, onStageDisableMutedEmphasisToggle,
   stageEmotesEnabled = true, onStageEmotesToggle,
-  stageTypewriterEnabled = false, onStageTypewriterToggle,
+  stageTypewriterEnabled = true, onStageTypewriterToggle,
+  stagePcPriorityVisible = false, onStagePcPriorityVisibleToggle,
   mobileChatMediaWide = false, mobileChatMediaWideBusy = false, onMobileChatMediaWideToggle,
   sessionModel, onModelChange, sessionReasoning, onReasoningChange,
   errorLog, onClearErrors, onExportConversation, exportingConversation,
@@ -536,6 +539,12 @@ export default function SessionMenu({
               <label className="inu-switch-row inu-tall">
                 <span>타자기 텍스트 효과<small>대사와 지문이 한 글자씩 출력됩니다 (탭하면 즉시 전체 표시)</small></span>
                 <Toggle aria-label="타자기 텍스트 효과" checked={stageTypewriterEnabled} onChange={onStageTypewriterToggle} />
+              </label>
+            )}
+            {onStagePcPriorityVisibleToggle && (
+              <label className="inu-switch-row inu-tall">
+                <span>PC 이미지 우선 표시<small>켜면 페르소나 스탠딩을 왼쪽에 우선 배치합니다 (끄면 PC 턴에만 등장, 1명 등장 시 중앙)</small></span>
+                <Toggle aria-label="PC 이미지 우선 표시" checked={stagePcPriorityVisible} onChange={onStagePcPriorityVisibleToggle} />
               </label>
             )}
           </section>
