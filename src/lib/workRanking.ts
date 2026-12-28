@@ -4,6 +4,8 @@ import type { WorkListItem } from './works';
 export type WorkSort = 'latest' | 'messages' | 'sessions' | 'cost';
 export interface WorkRanking { sessions: number; messages: number; dollars?: number; }
 const sortStorageKey = 'inuchat.workSort';
+export const WORK_STATS_CACHE_MS = 30 * 60_000;
+const statsCache = new Map<string, { value: WorkRanking; fetchedAt: number }>();
 export function workSort(value: string | null, creditsEnabled = false): WorkSort {
   return value === 'cost' && creditsEnabled ? 'cost' : value === 'sessions' || value === 'messages' ? value : 'latest';
 }
@@ -16,8 +18,14 @@ export function saveWorkSort(value: WorkSort) {
 export async function fetchWorkRankings(ids: string[], signal?: AbortSignal, includeCredits = false): Promise<Record<string, WorkRanking>> {
   const unique = [...new Set(ids)].sort();
   const result: Record<string, WorkRanking> = {};
-  for (let offset = 0; offset < unique.length; offset += 500) {
-    const batch = unique.slice(offset, offset + 500);
+  const now = Date.now();
+  const stale = unique.filter(id => {
+    const cached = statsCache.get(`${includeCredits}:${id}`);
+    if (cached && now - cached.fetchedAt < WORK_STATS_CACHE_MS) { result[id] = cached.value; return false; }
+    return true;
+  });
+  for (let offset = 0; offset < stale.length; offset += 500) {
+    const batch = stale.slice(offset, offset + 500);
     const request = supabase.rpc('work_catalog_stats', { target_work_ids: batch, include_credits: includeCredits }, { get: true });
     const { data, error } = await (signal ? request.abortSignal(signal) : request);
     if (error) throw error;
@@ -33,6 +41,7 @@ export async function fetchWorkRankings(ids: string[], signal?: AbortSignal, inc
       }
     }
     if (batch.some(id => !result[id])) throw new Error('일부 작품의 정렬 통계를 불러오지 못했습니다.');
+    for (const id of batch) statsCache.set(`${includeCredits}:${id}`, { value: result[id], fetchedAt: Date.now() });
   }
   return result;
 }

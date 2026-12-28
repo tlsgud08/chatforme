@@ -28,12 +28,13 @@ try {
  supabase.rpc=(_name,args)=>{requests++;return Promise.resolve({data:args.target_work_ids.map(work_id=>({work_id,session_count:'2',message_count:'12'})),error:null});};
  assert.deepEqual((await fetchWorkRankings(['a','a','b'])).a,{sessions:2,messages:12});
  assert.equal(requests,1,'batch request rather than one call per work');
+ await fetchWorkRankings(['a','b']);assert.equal(requests,1,'stats are reused from cache within 30 minutes');
  await fetchWorkRankings(Array.from({length:501},(_,i)=>String(i)));assert.equal(requests,3,'large catalogs stay below RPC row limits');
- supabase.rpc=()=>Promise.resolve({data:[],error:null});await assert.rejects(fetchWorkRankings(['a']),/일부/);
- supabase.rpc=()=>Promise.resolve({data:null,error:new Error('offline')});await assert.rejects(fetchWorkRankings(['a']),/offline/);
+ supabase.rpc=()=>Promise.resolve({data:[],error:null});await assert.rejects(fetchWorkRankings(['fresh-empty']),/일부/);
+ supabase.rpc=()=>Promise.resolve({data:null,error:new Error('offline')});await assert.rejects(fetchWorkRankings(['fresh-offline']),/offline/);
  supabase.rpc=(_name,args)=>Promise.resolve({data:args.target_work_ids.map(work_id=>({work_id,session_count:2,message_count:12,total_cost_usd:args.include_credits?'1.25':null})),error:null});
- assert.equal((await fetchWorkRankings(['a'],undefined,true)).a.dollars,1.25);
- assert.equal((await fetchWorkRankings(['a'])).a.dollars,undefined);
+ assert.equal((await fetchWorkRankings(['fresh-credits'],undefined,true))['fresh-credits'].dollars,1.25);
+ assert.equal((await fetchWorkRankings(['fresh-credits']))['fresh-credits'].dollars,undefined);
  supabase.rpc=rpc;
  console.log('Work ranking: descending sessions/messages, newest tie-break, stable source, compact modes, batching and failure handling passed');
 } finally {await server.close();}
