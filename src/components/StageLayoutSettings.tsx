@@ -159,7 +159,7 @@ export default function StageLayoutSettings() {
                   <img
                     src={STAGE_FALLBACK_ASSETS.char2}
                     alt="중앙 인물 미리보기"
-                    className="max-h-full max-w-full object-contain object-bottom"
+                    className="h-full w-auto max-w-none object-contain object-bottom"
                   />
                 </div>
               )}
@@ -178,7 +178,7 @@ export default function StageLayoutSettings() {
                   <img
                     src={STAGE_FALLBACK_ASSETS.char1}
                     alt="좌측 인물 미리보기"
-                    className="max-h-full max-w-full object-contain object-bottom"
+                    className="h-full w-auto max-w-none object-contain object-bottom"
                   />
                 </div>
               )}
@@ -197,7 +197,7 @@ export default function StageLayoutSettings() {
                   <img
                     src={STAGE_FALLBACK_ASSETS.char2}
                     alt="우측 인물 미리보기"
-                    className="max-h-full max-w-full object-contain object-bottom opacity-85"
+                    className="h-full w-auto max-w-none object-contain object-bottom opacity-85"
                   />
                 </div>
               )}

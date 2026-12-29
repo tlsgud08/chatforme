@@ -373,6 +373,25 @@ try {
     'standing layer renders above fallback banner layer',
   );
 
+  // Standing height is absolute: slot width must never shrink a wide image,
+  // otherwise relative sizes change with screen aspect ratio.
+  const slotImgBlock = stageViewCss.match(/^\.stage-slot-img \{([^}]*)\}/m);
+  assert.ok(slotImgBlock, '.stage-slot-img rule exists');
+  assert.match(slotImgBlock[1], /height:\s*100%/);
+  assert.match(slotImgBlock[1], /width:\s*auto/);
+  assert.match(slotImgBlock[1], /max-width:\s*none/);
+  assert.doesNotMatch(slotImgBlock[1], /max-height:\s*100%/);
+  for (const previewFile of [
+    '../src/components/StageLayoutSettings.tsx',
+    '../src/components/StageModeEditor.tsx',
+    '../src/components/StageCharactersEditor.tsx',
+    '../src/components/PersonaStageImageEditor.tsx',
+  ]) {
+    const preview = readFileSync(new URL(previewFile, import.meta.url), 'utf8');
+    assert.ok(!preview.includes('max-h-full max-w-full object-contain'), `${previewFile} preview uses height-absolute standing images`);
+    assert.ok(preview.includes('max-w-none'), `${previewFile} preview does not cap standing width`);
+  }
+
   // Editor layout preview must use the same order (standing z-10 > banner).
   const layoutSettings = readFileSync(new URL('../src/components/StageLayoutSettings.tsx', import.meta.url), 'utf8');
   const previewBanner = layoutSettings.match(/Upper fallback card banner layer[\s\S]*?z-\[(\d+)\]/);

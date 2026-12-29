@@ -473,8 +473,9 @@
 }
 
 .stage-slot-img {
-  max-height: 100%;
-  max-width: 100%;
+  height: 100%;
+  width: auto;
+  max-width: none;
   object-fit: contain;
   object-position: center bottom;
   transform-origin: center bottom;

@@ -187,7 +187,7 @@ export function CharacterScaleComparison({
                 <CachedImage
                   src={isValidExternalImageUrl(peerUrl) ? peerUrl : STAGE_FALLBACK_ASSETS.char2}
                   alt={comparePeer.name || '비교 인물'}
-                  className="stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-75 brightness-75"
+                  className="stage-standing-figure h-full w-auto max-w-none object-contain object-bottom opacity-75 brightness-75"
                   style={{
                     ...stageStandingFadeMaskStyle(comparePeer),
                     '--stage-scale': stageStandingRenderScale(peerScale),
@@ -203,7 +203,7 @@ export function CharacterScaleComparison({
               <CachedImage
                 src={STAGE_FALLBACK_ASSETS.char1}
                 alt="기준 실루엣"
-                className="stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-65"
+                className="stage-standing-figure h-full w-auto max-w-none object-contain object-bottom opacity-65"
                 style={{ '--stage-scale': 1, '--stage-offset-x': '0%', '--stage-offset-y': '0%', '--stage-flip': 1 } as CSSProperties}
               />
             </div>
@@ -217,7 +217,7 @@ export function CharacterScaleComparison({
               <CachedImage
                 src={isValidExternalImageUrl(activeUrl) ? activeUrl : STAGE_FALLBACK_ASSETS.char2}
                 alt={character.name || '현재 인물'}
-                className="stage-standing-figure max-h-full max-w-full object-contain object-bottom"
+                className="stage-standing-figure h-full w-auto max-w-none object-contain object-bottom"
                 style={{
                   ...stageStandingFadeMaskStyle(character),
                   '--stage-scale': stageStandingRenderScale(activeScale),

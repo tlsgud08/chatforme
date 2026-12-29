@@ -206,7 +206,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                   <CachedImage
                     src={STAGE_FALLBACK_ASSETS.char1}
                     alt="기준 실루엣"
-                    className="stage-standing-figure max-h-full max-w-full object-contain object-bottom opacity-60"
+                    className="stage-standing-figure h-full w-auto max-w-none object-contain object-bottom opacity-60"
                     style={{ '--stage-scale': 1, '--stage-offset-y': '0%', '--stage-flip': 1 } as CSSProperties}
                   />
                 </div>
@@ -214,7 +214,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                   <CachedImage
                     src={validUrl || STAGE_FALLBACK_ASSETS.char2}
                     alt={displayName}
-                    className="stage-standing-figure max-h-full max-w-full object-contain object-bottom"
+                    className="stage-standing-figure h-full w-auto max-w-none object-contain object-bottom"
                     style={{
                       ...stageStandingFadeMaskStyle(cfg),
                       '--stage-scale': stageStandingRenderScale(cfg.scale),
