@@ -364,7 +364,7 @@ NODE 04: COMPROMISED
   const lucyCard = [lucyBeat.state.cards.left, lucyBeat.state.cards.right].find(c => c?.name === '루시');
   assert.equal(lucyCard?.displayStyle, 'card', 'Lucy fallback banner placed in independent card slot despite 2 standings');
   assert.equal(lucyCard?.imageUrl, 'https://igx.kr/u/crc/j/c');
-  assert.ok(lucyBeat.state.slots.left && lucyBeat.state.slots.right, 'both standings remain on stage');
+  assert.ok(!lucyBeat.state.slots.left && !lucyBeat.state.slots.right, 'standings from previous turn hidden when only banner character appears');
   const lucyLast = lucyParsed.allBeats[lucyParsed.allBeats.length - 1];
   assert.ok([lucyLast.state.cards.left, lucyLast.state.cards.right].some(c => c?.name === '루시'), 'Lucy banner persists across sentence-cut dialogue beats');
 
@@ -392,6 +392,31 @@ NODE 04: COMPROMISED
   const lucyRestored = [lucyReturn.state.cards.left, lucyReturn.state.cards.right].find(c => c?.name === '루시');
   assert.equal(lucyRestored?.displayStyle, 'card', 'banner restored when Lucy speaks again');
   assert.equal(lucyRestored?.imageUrl, 'https://igx.kr/u/crc/j/c', 'restored banner keeps its image');
+
+  // 6c-4. Regression: standing must not linger into a turn where its
+  // character does not appear; consecutive appearances keep it on stage,
+  // and reappearance restores its original side.
+  const standingTurns = mod.parseStageConversation(
+    [
+      { id: 's0', role: 'assistant', content: '**앨리스** | "왔어."\n\n**나탈리** | "왔네."', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 's1', role: 'assistant', content: '**앨리스** | "계속 있어."\n\n*나탈리는 조용히 지켜봤다.*', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 's2', role: 'assistant', content: lucyScene, generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 's3', role: 'assistant', content: '**나탈리** | "다시 왔어."', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 's4', role: 'assistant', content: '{{char::앨리스:off}}\n**루시** | "앨리스는 갔어."', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 's5', role: 'assistant', content: '**앨리스** | "돌아왔어."', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+    ],
+    lucyConfig,
+    'sentence',
+  );
+  const sBeats = (id) => standingTurns.allBeats.filter(b => b.messageId === id);
+  const slotNames = (state) => [state.slots.left?.name, state.slots.right?.name].filter(Boolean);
+  assert.deepEqual(slotNames(sBeats('s0').at(-1).state), ['앨리스', '나탈리'], 'both standings on stage in appearance turn');
+  assert.deepEqual(slotNames(sBeats('s1').at(-1).state), ['앨리스'], 'only reappearing standing stays; narration mention does not restore');
+  assert.deepEqual(slotNames(sBeats('s2').at(-1).state), [], 'no standing lingers in banner-only turn');
+  assert.ok(sBeats('s2').some(b => [b.state.cards.left, b.state.cards.right].some(c => c?.name === '루시')), 'banner still shows in banner-only turn');
+  assert.equal(sBeats('s3').at(-1).state.slots.right?.name, '나탈리', 'reappearing standing restored to original right side');
+  assert.deepEqual(slotNames(sBeats('s4').at(-1).state), [], 'explicit off removes standing');
+  assert.equal(sBeats('s5').at(-1).state.slots.left?.name, '앨리스', 'standing speaks again after off as new placement');
 
   // 6d. @center deprecation + independent max-2 standings & max-2 fallback cards
   const twoPlusTwoSample = `{{char::루시:기본@center}}
