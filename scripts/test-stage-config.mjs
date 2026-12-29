@@ -393,8 +393,8 @@ try {
   }
 
   // Editor layout preview must use the same order (standing z-10 > banner).
-  const layoutSettings = readFileSync(new URL('../src/components/StageLayoutSettings.tsx', import.meta.url), 'utf8');
-  const previewBanner = layoutSettings.match(/Upper fallback card banner layer[\s\S]*?z-\[(\d+)\]/);
+  const layoutSettingsSrc = readFileSync(new URL('../src/components/StageLayoutSettings.tsx', import.meta.url), 'utf8');
+  const previewBanner = layoutSettingsSrc.match(/Upper fallback card banner layer[\s\S]*?z-\[(\d+)\]/);
   assert.ok(previewBanner, 'preview banner layer declares z-index');
   assert.ok(Number(previewBanner[1]) < 10, 'preview banner renders behind standings (z-10)');
 
@@ -432,7 +432,14 @@ try {
   const virtualPreview = readFileSync(new URL('../src/components/StageVirtualPreview.tsx', import.meta.url), 'utf8');
   assert.ok(virtualPreview.includes('stageVirtualOrientation'), 'orientation derived from virtual size');
   assert.ok(virtualPreview.includes('size.width >= 768'), 'landscape rule matches StageView media query');
-  assert.ok(virtualPreview.includes("'88%'") && virtualPreview.includes("'78%'"), 'slot heights match StageView');
+  assert.ok(virtualPreview.includes('--stage-${p}-multi-height') && virtualPreview.includes("'88%'") && virtualPreview.includes("'78%'"), 'slot heights use operator layout vars with StageView defaults');
+  assert.ok(virtualPreview.includes('StagePreviewChrome') && virtualPreview.includes('stage-dialogue-body') && virtualPreview.includes('stage-composer-dock'), 'preview includes real dialogue + composer chrome');
+  assert.ok(virtualPreview.includes('stageLayoutCssVars'), 'preview applies operator layout settings');
+  const layoutLib = readFileSync(new URL('../src/lib/stageLayoutSettings.ts', import.meta.url), 'utf8');
+  assert.ok(layoutLib.includes('DEFAULT_STAGE_LANDSCAPE_LAYOUT') && layoutLib.includes('obj.landscape'), 'landscape layout stored nested in existing jsonb, no migration');
+  assert.ok(layoutSettingsSrc.includes('가로형 (PC)') && layoutSettingsSrc.includes('세로형 (모바일)'), 'operator settings expose portrait and landscape tabs');
+  const stageCss = readFileSync(new URL('../src/components/stage/StageView.css', import.meta.url), 'utf8');
+  assert.ok(stageCss.includes('--stage-l-multi-height') && stageCss.includes('--stage-l-banner-width'), 'landscape stage uses operator layout vars');
   assert.ok(virtualPreview.includes('미리보기 가로 크기') && virtualPreview.includes('미리보기 세로 크기'), 'width/height sliders below preview');
   const personaEditor = readFileSync(new URL('../src/components/PersonaStageImageEditor.tsx', import.meta.url), 'utf8');
   for (const [name, src] of [['characters', charactersEditor], ['persona', personaEditor]]) {
