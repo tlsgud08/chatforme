@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { STAGE_FALLBACK_ASSETS } from '@/lib/stageConfig';
+import { STAGE_FALLBACK_ASSETS, STAGE_LANDSCAPE_PERCENT } from '@/lib/stageConfig';
 import {
   DEFAULT_STAGE_LAYOUT_SETTINGS,
   fetchStageLayoutSettings,
@@ -86,6 +86,7 @@ export default function StageLayoutSettings() {
   function resetDefaults() {
     setDraft(prev => ({
       ...(prev ?? baseline),
+      landscapePercent: DEFAULT_STAGE_LAYOUT_SETTINGS.landscapePercent,
       [orientation]: { ...DEFAULT_STAGE_LAYOUT_SETTINGS[orientation] },
     }));
     if (!mutation.isIdle) mutation.reset();
@@ -115,6 +116,25 @@ export default function StageLayoutSettings() {
           기본값 복원
         </button>
       </div>
+
+      <label className="mt-4 block text-xs">
+        가로형 전환 기준 · 너비가 높이의 {settings.landscapePercent}% 이상일 때
+        <input
+          type="range"
+          className="mt-2 block w-full accent-brand"
+          min={STAGE_LANDSCAPE_PERCENT.min}
+          max={STAGE_LANDSCAPE_PERCENT.max}
+          value={settings.landscapePercent}
+          disabled={unavailable}
+          onChange={event => {
+            setDraft({ ...settings, landscapePercent: event.currentTarget.valueAsNumber });
+            if (!mutation.isIdle) mutation.reset();
+          }}
+        />
+        <span className="text-slate-400">
+          기본 {STAGE_LANDSCAPE_PERCENT.default}% · 100%는 정사각형입니다. 값을 낮추면 세로로 더 긴 화면에서도 가로형이 적용돼요.
+        </span>
+      </label>
 
       <div className="mt-3 flex gap-1 text-xs">
         {([['portrait', '세로형 (모바일)'], ['landscape', '가로형 (PC)']] as const).map(([key, label]) => (

@@ -19,7 +19,7 @@ import StageVirtualPreview, {
   StagePreviewChrome,
   initialStageVirtualSize,
   stagePreviewSlotStyle,
-  stageVirtualOrientation,
+  useStageVirtualOrientation,
   type StageVirtualSize,
 } from './StageVirtualPreview';
 import './StageModeEditor.css';
@@ -33,7 +33,7 @@ interface Props {
 export default function PersonaStageImageEditor({ value, personaName, onChange }: Props) {
   const cfg = normalizePersonaStageImage(value);
   const [virtualSize, setVirtualSize] = useState<StageVirtualSize>(() => initialStageVirtualSize());
-  const ratio = stageVirtualOrientation(virtualSize);
+  const ratio = useStageVirtualOrientation(virtualSize);
 
   function patch(change: Partial<PersonaStageImageConfig>) {
     onChange({ ...cfg, ...change });
@@ -189,7 +189,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
               style={dialoguePreviewStyle}
               backgroundImage={`url(${sampleBg})`}
             >
-                <div style={stagePreviewSlotStyle('left', virtualSize)}>
+                <div style={stagePreviewSlotStyle('left', ratio)}>
                   <CachedImage
                     src={STAGE_FALLBACK_ASSETS.char1}
                     alt="기준 실루엣"
@@ -197,7 +197,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                     style={{ '--stage-scale': 1, '--stage-offset-y': '0%', '--stage-flip': 1 } as CSSProperties}
                   />
                 </div>
-                <div style={stagePreviewSlotStyle('right', virtualSize)}>
+                <div style={stagePreviewSlotStyle('right', ratio)}>
                   <CachedImage
                     src={validUrl || STAGE_FALLBACK_ASSETS.char2}
                     alt={displayName}
