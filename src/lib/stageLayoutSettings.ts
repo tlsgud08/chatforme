@@ -210,6 +210,6 @@ export async function saveStageLayoutSettings(
     .eq('id', 1)
     .select('portrait_layout')
     .single();
-  if (error || !data) throw error ?? new Error('스테이지 세로 레이아웃 설정을 저장하지 못했습니다.');
+  if (error || !data) throw error ?? new Error('시네마 세로 레이아웃 설정을 저장하지 못했습니다.');
   return normalizeStageLayoutSettings(data.portrait_layout);
 }

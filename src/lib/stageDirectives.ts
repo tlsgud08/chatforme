@@ -32,7 +32,7 @@ export function resolveWorkMainPrompt(
   return work.main_prompt ?? '';
 }
 
-export const DEFAULT_STAGE_DIRECTION_RULES = `현재 세션은 **스테이지 모드(비주얼 노벨 연출)**로 표시됩니다.
+export const DEFAULT_STAGE_DIRECTION_RULES = `현재 세션은 **시네마 모드(비주얼 노벨 연출)**로 표시됩니다.
 장면의 배경, 등장인물, 상태(표정·복장 등), 통신창, 특수 컷신과 화면 연출을 아래 제어 태그로 지시하세요.
 
 [대화·서술 형식]

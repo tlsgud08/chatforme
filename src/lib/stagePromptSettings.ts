@@ -37,7 +37,7 @@ export async function saveStagePromptSettings(
     .eq('id', 1)
     .select('direction_rules,affinity_rule')
     .single();
-  if (error || !data) throw error ?? new Error('스테이지 모드 프롬프트 설정을 저장하지 못했습니다.');
+  if (error || !data) throw error ?? new Error('시네마 모드 프롬프트 설정을 저장하지 못했습니다.');
   return {
     direction_rules: typeof data.direction_rules === 'string' ? data.direction_rules : '',
     affinity_rule: typeof data.affinity_rule === 'string' ? data.affinity_rule : '',

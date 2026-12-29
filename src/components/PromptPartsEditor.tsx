@@ -432,7 +432,7 @@ export default function PromptPartsEditor({
         <span className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
           <span className="text-amber-300/90">일반 {text.length.toLocaleString()}자</span>
           <span className="text-slate-600">·</span>
-          <span className="text-sky-300/90">스테이지 {stageText.length.toLocaleString()}자</span>
+          <span className="text-sky-300/90">시네마 {stageText.length.toLocaleString()}자</span>
         </span>
       ) : counter(text, 32000)}
     </div>

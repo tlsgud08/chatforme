@@ -54,11 +54,11 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
   return (
     <div className="space-y-2.5 rounded-lg border border-surface2 bg-surface2/25 px-3 py-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-slate-200">스테이지 모드 이미지 사용</span>
+        <span className="text-xs font-medium text-slate-200">시네마 모드 이미지 사용</span>
         <Toggle
           checked={cfg.enabled}
           onChange={enabled => patch({ enabled })}
-          aria-label="스테이지 모드 이미지 사용"
+          aria-label="시네마 모드 이미지 사용"
         />
       </div>
 

@@ -1359,7 +1359,7 @@ export default function StageView({
               onClick={() => setDebugOpen(v => !v)}
               className={`stage-hud-btn is-debug ${debugOpen ? 'is-active' : ''}`}
               aria-pressed={debugOpen}
-              aria-label="스테이지 디버그 메뉴"
+              aria-label="시네마 디버그 메뉴"
             >
               <Bug size={13} />
               <span className="hidden sm:inline">DEBUG</span>
@@ -1416,13 +1416,13 @@ export default function StageView({
       {debugMode && debugOpen && !hideUi && (
         <aside
           className="stage-debug-panel"
-          aria-label="스테이지 디버그 메뉴"
+          aria-label="시네마 디버그 메뉴"
           onClick={e => e.stopPropagation()}
         >
           <div className="flex items-center justify-between border-b border-yellow-400/20 px-3 py-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-yellow-300">
               <Bug size={13} />
-              스테이지 디버그
+              시네마 디버그
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -1832,7 +1832,7 @@ export default function StageView({
                   }
                 }}
                 rows={1}
-                aria-label="스테이지 메시지 입력"
+                aria-label="시네마 메시지 입력"
                 placeholder="메시지 입력"
                 className="max-h-28 flex-1 resize-none rounded-2xl bg-white/10 px-3.5 py-2 text-sm text-white placeholder-slate-400 outline-none focus:ring-1 focus:ring-brand/70"
               />
@@ -1867,7 +1867,7 @@ export default function StageView({
           className="stage-blur-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label="스테이지 대화 로그"
+          aria-label="시네마 대화 로그"
           onClick={e => e.stopPropagation()}
         >
           <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">

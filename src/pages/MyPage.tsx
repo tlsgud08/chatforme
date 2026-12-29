@@ -398,7 +398,7 @@ export default function MyPage() {
                   <div className="flex items-center gap-1.5">
                     <p className="font-semibold text-white">{p.name}</p>
                     {p.is_default && <span className="rounded bg-brand/20 px-1.5 py-0.5 text-[10px] text-brand">기본</span>}
-                    {p.stage_image?.enabled && <span className="rounded bg-brand/15 px-1.5 py-0.5 text-[10px] text-brand">스테이지</span>}
+                    {p.stage_image?.enabled && <span className="rounded bg-brand/15 px-1.5 py-0.5 text-[10px] text-brand">시네마</span>}
                   </div>
                   <p className="mt-0.5 line-clamp-2 text-xs text-slate-400">{p.description}</p>
                 </div>

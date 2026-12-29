@@ -477,8 +477,8 @@ try {
   assert.equal(mod.stageStandingLayerZIndex(3, { speaking: true }), 6, 'default speaking order preserved');
   const layerAt = charactersEditor.indexOf('레이어 우선순위 (0~8, 높을수록 앞)');
   const facingAt = charactersEditor.indexOf('이미지 기본 방향');
-  const bottomFadeAt = charactersEditor.indexOf('하단부 페이드');
-  assert.ok(facingAt < layerAt && layerAt < bottomFadeAt, 'layer input below basic facing, above bottom fade');
+  const bottomFadeAt = charactersEditor.indexOf('>하단부 페이드</span>');
+  assert.ok(facingAt >= 0 && facingAt < layerAt && layerAt < bottomFadeAt, 'layer input below basic facing, above bottom fade');
   assert.ok(charactersEditor.includes('inputMode="numeric"') && charactersEditor.includes('maxLength={1}'), 'small text input for layer priority');
   const stageViewSrc = readFileSync(new URL('../src/components/stage/StageView.tsx', import.meta.url), 'utf8');
   assert.ok(stageViewSrc.includes('stageStandingLayerZIndex(slot.layerPriority'), 'real stage applies layer priority');

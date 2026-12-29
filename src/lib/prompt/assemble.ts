@@ -47,8 +47,8 @@ export function assemblePrompt(input: AssembleInput): AssembledPrompt {
     if (input.themeCatalog?.trim()) coreParts.push(section('Available Work Themes', input.themeCatalog));
   }
   if (input.stageModeEnabled) {
-    if (input.stagePrompt?.trim()) coreParts.push(section('Stage Mode Rules', input.stagePrompt));
-    if (input.stageCatalog?.trim()) coreParts.push(section('Stage Mode Assets', input.stageCatalog));
+    if (input.stagePrompt?.trim()) coreParts.push(section('Cinema Mode Rules', input.stagePrompt));
+    if (input.stageCatalog?.trim()) coreParts.push(section('Cinema Mode Assets', input.stageCatalog));
   }
 
   const outgoing = (text: string) => {

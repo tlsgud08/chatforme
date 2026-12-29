@@ -481,7 +481,7 @@ export default function WorkEditorPage() {
         {([
           ['basic', '기본정보'],
           ['prompt', '메인 프롬프트'],
-          ['stage', '스테이지 모드'],
+          ['stage', '시네마 모드'],
           ['start', '시작 설정'],
           ['keywords', '키워드북'],
           ['extensions', '플러그인'],
@@ -624,7 +624,7 @@ export default function WorkEditorPage() {
           />
         )}
 
-        {/* 스테이지 모드 탭 */}
+        {/* 시네마 모드 탭 */}
         {tab === 'stage' && (
           <StageModeEditor
             config={work.stage_config}

@@ -1638,12 +1638,12 @@ export default function ChatPage() {
         <button
           type="button"
           onClick={() => void updateStagePrefs({ stage_mode: 'stage' })}
-          aria-label="스테이지 모드로 전환"
-          title="스테이지 모드로 보기"
+          aria-label="시네마 모드로 전환"
+          title="시네마 모드로 보기"
           className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface2/80 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-surface2 hover:text-white"
         >
           <InterfaceIcon name="stage" />
-          <span className="hidden sm:inline">스테이지</span>
+          <span className="hidden sm:inline">시네마</span>
         </button>
         <button disabled={!contextReady} onClick={() => setMenuOpen(true)} aria-label="세션 메뉴 열기" className="px-2 text-xl text-slate-300"><InterfaceIcon name="menu" /></button>
       </header>

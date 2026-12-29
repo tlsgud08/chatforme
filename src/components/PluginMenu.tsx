@@ -280,15 +280,15 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
         <div className="mt-4 rounded-xl border border-surface2 bg-surface/50 p-3">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold text-slate-200">스테이지 모드 인물 이미지 등록</p>
+              <p className="text-xs font-semibold text-slate-200">시네마 모드 인물 이미지 등록</p>
               <p className="mt-0.5 text-[11px] text-slate-400">
-                인물을 추가하는 플러그인이라면 켜서 스테이지 모드용 스탠딩·표정 이미지를 함께 등록할 수 있어요.
+                인물을 추가하는 플러그인이라면 켜서 시네마 모드용 스탠딩·표정 이미지를 함께 등록할 수 있어요.
               </p>
             </div>
             <Toggle
               checked={draft.stage_characters_enabled}
               onChange={(stage_characters_enabled) => setDraft((prev) => ({ ...prev, stage_characters_enabled }))}
-              aria-label="스테이지 모드 인물 이미지 등록"
+              aria-label="시네마 모드 인물 이미지 등록"
             />
           </div>
           {draft.stage_characters_enabled && (

@@ -243,7 +243,7 @@ export default function StageVirtualPreview({
         </div>
       </div>
       <p className="text-[11px] text-slate-500">
-        {size.width}×{size.height} 실제 스테이지 영역 기준 · {orientation === 'landscape' ? '가로형 규칙 적용 중' : '세로형 규칙 적용 중'}
+        {size.width}×{size.height} 실제 시네마 모드 화면 기준 · {orientation === 'landscape' ? '가로형 규칙 적용 중' : '세로형 규칙 적용 중'}
       </p>
     </div>
   );

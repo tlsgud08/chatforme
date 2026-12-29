@@ -101,7 +101,7 @@ export default function StageLayoutSettings() {
     <form className="rounded-lg border border-brand/30 p-4" onSubmit={handleSubmit}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="font-semibold">스테이지 모드 레이아웃</h3>
+          <h3 className="font-semibold">시네마 모드 레이아웃</h3>
           <p className="mt-1 text-xs text-slate-400">
             세로(모바일)·가로(PC) 화면에서 좌/우/중앙 인물 등장 위치·크기와 폴백 배너 위치를 전역으로 조정해요.
           </p>
@@ -320,7 +320,7 @@ export default function StageLayoutSettings() {
               disabled={unavailable || !changed}
               className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
             >
-              {mutation.isPending ? '저장 중…' : '스테이지 레이아웃 저장'}
+              {mutation.isPending ? '저장 중…' : '시네마 레이아웃 저장'}
             </button>
             {query.isPending && <span role="status" className="text-xs text-slate-400">설정을 불러오는 중…</span>}
             {query.isError && (
@@ -335,7 +335,7 @@ export default function StageLayoutSettings() {
             )}
             {mutation.isSuccess && (
               <span role="status" className="text-xs text-emerald-300">
-                스테이지 레이아웃을 저장했습니다.
+                시네마 레이아웃을 저장했습니다.
               </span>
             )}
           </div>
