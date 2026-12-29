@@ -1214,10 +1214,18 @@ export function parseStageMessage(
   const streaming = options?.streaming ?? message.generation_status === 'streaming';
   const state = options?.initialState ? cloneSceneState(options.initialState) : createInitialSceneState(config);
   clearTransientEffects(state);
-  // Fallback banners are per-turn: hide last turn's banners until their
-  // character appears again in this message.
-  hideCardsFromPreviousTurn(state);
-  hideSlotsFromPreviousTurn(state);
+  // Fallback banners/standings are per-turn: hide last turn's characters
+  // until they appear again in this message. A user turn with a persona
+  // image is the exception: the persona is treated like any other
+  // character joining the current scene, so the characters already on
+  // stage stay standing alongside it under the same slot rules (max 2
+  // standings / 2 banners, oldest replaced and remembered) instead of
+  // all folding away when the persona appears.
+  const personaJoinsScene = message.role === 'user' && !!personaChar;
+  if (!personaJoinsScene) {
+    hideCardsFromPreviousTurn(state);
+    hideSlotsFromPreviousTurn(state);
+  }
   state.pendingCharModifiers = {};
 
   if (message.role === 'user') {
@@ -1244,11 +1252,23 @@ export function parseStageMessage(
     }
     if (segments.length === 0 && cleanText) segments.push({ kind: 'user', text: cleanText, raw: cleanText });
 
+    if (personaChar) {
+      // Place the persona into the shared scene state (not just each beat)
+      // so it occupies a normal slot: existing characters keep their
+      // sides, a full stage replaces and remembers the least recent standing,
+      // and the next turn hides/restores the persona like anyone else.
+      const seq = Math.max(
+        0,
+        ...(['left', 'center', 'right'] as const).map(pos => state.slots[pos]?.lastSpokenSeq ?? 0),
+        ...(['left', 'right'] as const).map(side => state.cards[side]?.lastSpokenSeq ?? 0),
+      ) + 1;
+      autoPlaceSpeaker(state, personaChar, personaChar.name, seq);
+    }
+
     let searchFrom = 0;
     const beats: StageBeat[] = segments.map((segment, beatIndex) => {
       const beatState = cloneSceneState(state);
       if (personaChar) {
-        autoPlaceSpeaker(beatState, personaChar, personaChar.name, 1);
         if (segment.kind === 'user') {
           beatState.activeSpeakerId = personaChar.id;
           beatState.activeSpeakerName = personaChar.name;
