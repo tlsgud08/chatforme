@@ -5,7 +5,7 @@ import ModernPageHeading from '@/components/ModernPageHeading';
 import type { InterfaceIconName } from '@/components/InterfaceIcon';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
-import { loadApiKeys, saveApiKeys, type ApiKeys } from '@/lib/apiKeys';
+import { API_KEYS_STORAGE_KEY, deleteApiKeys, loadApiKeysState, saveApiKeys, type ApiKeys } from '@/lib/apiKeys';
 import type { ReasoningSelection } from '@/lib/llm/types';
 import { discoverOpenRouterModels } from '@/lib/llm/modelDiscovery';
 import { loadDefaultReasoning, modelsFor, normalizeReasoning, saveDefaultReasoning, toOpenRouterModel } from '@/lib/modelPreferences';
@@ -26,7 +26,11 @@ import ImageCacheSettings from '@/components/ImageCacheSettings';
 
 export default function SettingsPage() {
   const { user, signOut, isAdmin, canManageSettings } = useAuth();
-  const [keys, setKeys] = useState<ApiKeys>(loadApiKeys());
+  const [initialApiKeys] = useState(loadApiKeysState);
+  const [keys, setKeys] = useState<ApiKeys>(initialApiKeys.keys);
+  const [apiKeyNotice, setApiKeyNotice] = useState(
+    initialApiKeys.corrupted ? '저장된 API 키 데이터를 읽을 수 없습니다. 키를 다시 입력해 주세요.' : '',
+  );
   const [profile, setProfile] = useState<Profile | null>(null);
   const [savedMsg, setSavedMsg] = useState('');
   const v2 = useV2();
@@ -84,9 +88,60 @@ export default function SettingsPage() {
     setSummaryReasoning(normalizeReasoning(profile.summary_reasoning, 'openrouter', profile.summary_model || model));
   }, [profile?.id]);
 
+  // 다른 탭에서 키가 바뀌면 이 화면도 새 저장값을 반영한다.
+  // 빈 상태로 열려 있던 탭이 기존 키를 덮어쓰는 일을 막기 위해서다.
+  useEffect(() => {
+    function onStorage(event: StorageEvent) {
+      if (event.key !== API_KEYS_STORAGE_KEY) return;
+      const state = loadApiKeysState();
+      setKeys(state.keys);
+      setApiKeyNotice(
+        state.corrupted
+          ? '저장된 API 키 데이터를 읽을 수 없습니다. 키를 다시 입력해 주세요.'
+          : '다른 탭에서 바뀐 API 키를 반영했습니다.',
+      );
+    }
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  function handleApiKeyChange(value: string) {
+    setKeys({ openrouter: value });
+    if (!value.trim()) {
+      // 입력칸을 비우는 것만으로는 저장된 키를 삭제하지 않는다.
+      setApiKeyNotice('입력칸을 비워도 저장된 키는 삭제되지 않습니다. 삭제는 아래 삭제 버튼으로 하세요.');
+      return;
+    }
+    const ok = saveApiKeys({ openrouter: value });
+    setApiKeyNotice(
+      ok
+        ? '이 브라우저/앱에 자동 저장됐습니다.'
+        : 'API 키를 저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.',
+    );
+  }
+
   function saveKeys() {
-    saveApiKeys(keys);
-    flash('API 키를 저장했습니다.');
+    if (!keys.openrouter.trim()) {
+      flash('먼저 OpenRouter API 키를 입력하세요.');
+      return;
+    }
+    if (saveApiKeys(keys)) {
+      setApiKeyNotice('이 브라우저/앱에 자동 저장됐습니다.');
+      flash('API 키를 저장했습니다.');
+    } else {
+      setApiKeyNotice('API 키를 저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.');
+      flash('API 키 저장에 실패했습니다.');
+    }
+  }
+
+  function removeKeys() {
+    if (deleteApiKeys()) {
+      setKeys({ openrouter: '' });
+      setApiKeyNotice('저장된 API 키를 삭제했습니다.');
+      flash('API 키를 삭제했습니다.');
+    } else {
+      flash('API 키 삭제에 실패했습니다.');
+    }
   }
 
   async function checkAccessibleModels() {
@@ -272,7 +327,9 @@ export default function SettingsPage() {
       <section data-settings-section="api">
         <h2 className="mb-1 font-semibold text-white">OpenRouter API 키</h2>
         <p className="mb-3 text-xs text-slate-500">
-          키는 이 기기 브라우저에만 저장되며 서버로 전송되지 않습니다.
+          키는 현재 주소({typeof window !== 'undefined' ? window.location.origin : ''})의 이 브라우저/앱에만
+          저장되며 서버로 전송되지 않습니다. 다른 기기·앱·주소와는 공유되지 않으니, 홈 화면 앱과
+          브라우저 탭에서는 각각 입력해야 합니다.
         </p>
         <div className="flex flex-col gap-3">
               <div className="rounded-lg border border-brand/40 bg-brand/5 p-3">
@@ -294,13 +351,21 @@ export default function SettingsPage() {
                 <input
                   type="password"
                   value={keys.openrouter}
-                  onChange={(e) => setKeys({ openrouter: e.target.value })}
+                  onChange={(e) => handleApiKeyChange(e.target.value)}
                   placeholder="OpenRouter API 키 입력"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   className="w-full rounded-lg bg-surface px-4 py-3 text-sm outline-none"
                 />
+                {apiKeyNotice && <p className="mt-2 text-[11px] text-slate-400">{apiKeyNotice}</p>}
               </div>
           <button onClick={saveKeys} className="rounded-lg bg-brand py-2.5 text-sm font-semibold text-white">
             API 키 저장
+          </button>
+          <button type="button" onClick={removeKeys} className="rounded-lg bg-surface2 py-2.5 text-sm font-semibold text-white">
+            저장된 API 키 삭제
           </button>
           <button type="button" disabled={checkingModels} onClick={() => void checkAccessibleModels()} className="rounded-lg bg-surface2 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
             {checkingModels ? '접근 가능한 모델 확인 중…' : 'API 계정의 모델 접근 확인'}
