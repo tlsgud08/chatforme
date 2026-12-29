@@ -706,3 +706,16 @@ export function resolveLocationBackground(
 function normalizeSpeakerKey(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLowerCase();
 }
+
+export const STAGE_LANDSCAPE_PERCENT = { min: 50, max: 150, default: 90 } as const;
+
+export function normalizeLandscapePercent(value: unknown): number {
+  const { min, max } = STAGE_LANDSCAPE_PERCENT;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(min, Math.min(max, Math.round(value)))
+    : STAGE_LANDSCAPE_PERCENT.default;
+}
+
+export function stageOrientation(width: number, height: number, percent: number) {
+  return width * 100 >= height * percent ? 'landscape' : 'portrait';
+}

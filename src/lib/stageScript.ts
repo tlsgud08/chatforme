@@ -349,6 +349,10 @@ function normalizePeriod(raw: string | undefined): 'day' | 'night' | null {
   return null;
 }
 
+export function buildStagePreviewSlot(character: StageCharacter): StageSlotCharacter {
+  return makeSlotCharacter(character, '인물', '기본', null, 0);
+}
+
 function makeSlotCharacter(
   character: StageCharacter | null,
   fallbackName: string,

@@ -25,6 +25,15 @@ writeFileSync(tempFile, bundle.outputFiles[0].text, 'utf8');
 try {
   const mod = await import(pathToFileURL(tempFile).href);
 
+  assert.equal(mod.normalizeLandscapePercent(undefined), 90);
+  assert.equal(mod.normalizeLandscapePercent(NaN), 90);
+  assert.equal(mod.normalizeLandscapePercent(10), 50);
+  assert.equal(mod.normalizeLandscapePercent(200), 150);
+  assert.equal(mod.stageOrientation(449, 500, 90), 'portrait');
+  assert.equal(mod.stageOrientation(450, 500, 90), 'landscape');
+  assert.equal(mod.stageOrientation(450, 500, 100), 'portrait');
+  assert.equal(mod.stageOrientation(500, 500, 100), 'landscape');
+
   // 1. Default & normalization
   const def = mod.createDefaultStageConfig();
   assert.equal(def.enabled, false);
@@ -430,8 +439,8 @@ try {
   // and derive the landscape/portrait editing target from that size, using
   // the real StageView slot geometry instead of fixed aspect ratios.
   const virtualPreview = readFileSync(new URL('../src/components/StageVirtualPreview.tsx', import.meta.url), 'utf8');
-  assert.ok(virtualPreview.includes('stageVirtualOrientation'), 'orientation derived from virtual size');
-  assert.ok(virtualPreview.includes('size.width >= 768'), 'landscape rule matches StageView media query');
+  assert.ok(virtualPreview.includes('useStageVirtualOrientation'), 'orientation derived from virtual size');
+  assert.ok(virtualPreview.includes('stageOrientation(size.width, size.height,'), 'preview uses shared orientation rule');
   assert.ok(virtualPreview.includes('--stage-${p}-multi-height') && virtualPreview.includes("'88%'") && virtualPreview.includes("'78%'"), 'slot heights use operator layout vars with StageView defaults');
   assert.ok(virtualPreview.includes('StagePreviewChrome') && virtualPreview.includes('stage-dialogue-body') && virtualPreview.includes('stage-composer-dock'), 'preview includes real dialogue + composer chrome');
   // StageView.css .stage-topbar/.stage-bottom-dock are position:relative for

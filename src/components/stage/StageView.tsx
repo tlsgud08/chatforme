@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUp, Bug, ChevronDown, ChevronUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight, X } from 'lucide-react';
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
-import { getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, stageStandingFadeMaskStyle, stageStandingLayerZIndex, stageStandingRenderScale, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
+import { stageOrientation, getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, stageStandingFadeMaskStyle, stageStandingLayerZIndex, stageStandingRenderScale, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { DEFAULT_STAGE_LAYOUT_SETTINGS, fetchStageLayoutSettings, stageLayoutCssVars, stageLayoutSettingsQueryKey, stageLayoutSettingsStaleTime } from '@/lib/stageLayoutSettings';
-import { buildLocationBackground, buildPersonaStageSlot, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
+import { buildStagePreviewSlot, buildLocationBackground, buildPersonaStageSlot, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
 import { sliceMarkdownForTypewriter, STAGE_TYPEWRITER_CHAR_MS } from '@/lib/stageTypewriter';
 import CachedImage from '../CachedImage';
@@ -75,6 +75,7 @@ interface StageDebugOverride {
   charSilhouette: boolean;
   charFlip: boolean;
   commTest: boolean;
+  characterId: string | null;
   cutsceneId: string | null;
   locationOverride: { locationId: string; period: 'day' | 'night' } | null;
 }
@@ -100,6 +101,7 @@ const EMPTY_DEBUG_OVERRIDE: StageDebugOverride = {
   charSilhouette: false,
   charFlip: false,
   commTest: false,
+  characterId: null,
   cutsceneId: null,
   locationOverride: null,
 };
@@ -472,8 +474,15 @@ export default function StageView({
   const [statusOpen, setStatusOpen] = useState(false);
   const [interruptBusy, setInterruptBusy] = useState(false);
   const [exitingEntries, setExitingEntries] = useState<ExitingStageEntry[]>([]);
+  const { data: layoutSettings = DEFAULT_STAGE_LAYOUT_SETTINGS } = useQuery({
+    queryKey: stageLayoutSettingsQueryKey,
+    queryFn: fetchStageLayoutSettings,
+    staleTime: stageLayoutSettingsStaleTime,
+  });
+
+  const { landscapePercent } = layoutSettings;
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>(() =>
-    typeof window !== 'undefined' && window.innerWidth >= window.innerHeight ? 'landscape' : 'portrait',
+    typeof window !== 'undefined' ? stageOrientation(window.innerWidth, window.innerHeight, landscapePercent) : 'portrait',
   );
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -500,14 +509,14 @@ export default function StageView({
     const sync = () => {
       const { width, height } = el.getBoundingClientRect();
       if (width > 0 && height > 0) {
-        setOrientation(width >= height ? 'landscape' : 'portrait');
+        setOrientation(stageOrientation(width, height, landscapePercent));
       }
     };
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [landscapePercent]);
 
   // Preserve current beat when older messages are prepended, and clamp safely on deletes/rerolls.
   useEffect(() => {
@@ -599,6 +608,7 @@ export default function StageView({
         emote: debugOverride.charEmote ? debugOverride.charEmote.emote : slot.emote,
         closeup: debugOverride.charCloseup ? true : slot.closeup,
         silhouette: debugOverride.charSilhouette ? true : slot.silhouette,
+        manualFlip: debugOverride.charFlip ? !slot.manualFlip : slot.manualFlip,
         flip: debugOverride.charFlip ? !slot.flip : slot.flip,
       };
     };
@@ -619,7 +629,9 @@ export default function StageView({
       }
     }
 
-    let cutscene = baseState.cutscene;
+    const character = config.characters.find(c => c.id === debugOverride.characterId);
+    const preview = character ? buildStagePreviewSlot(character) : null;
+    let cutscene = preview ? null : baseState.cutscene;
     if (debugOverride.cutsceneId) {
       const cg = config.cutscenes.find(c => c.id === debugOverride.cutsceneId);
       if (cg && cg.image_url.trim()) {
@@ -647,12 +659,13 @@ export default function StageView({
       comm,
       filters,
       instantEffects,
-      slots: {
+      activeSpeakerId: preview?.characterId ?? baseState.activeSpeakerId,
+      slots: preview ? { left: null, center: applySlotMod(preview), right: null } : {
         left: applySlotMod(baseState.slots.left),
         center: applySlotMod(baseState.slots.center),
         right: applySlotMod(baseState.slots.right),
       },
-      cards: {
+      cards: preview ? { left: null, right: null } : {
         left: applySlotMod(baseState.cards?.left ?? null),
         right: applySlotMod(baseState.cards?.right ?? null),
       },
@@ -847,12 +860,6 @@ export default function StageView({
     }
     onSend();
   }
-
-  const { data: layoutSettings = DEFAULT_STAGE_LAYOUT_SETTINGS } = useQuery({
-    queryKey: stageLayoutSettingsQueryKey,
-    queryFn: fetchStageLayoutSettings,
-    staleTime: stageLayoutSettingsStaleTime,
-  });
 
   const portraitLayoutVars = useMemo(
     () => stageLayoutCssVars(layoutSettings),
@@ -1621,7 +1628,33 @@ export default function StageView({
               </div>
             )}
 
-            {/* 5. Registered Cutscenes */}
+            {config.characters.length > 0 && (
+              <div>
+                <p className="mb-1.5 font-semibold text-slate-300">인물 미리보기</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {config.characters.map((character, index) => {
+                    const active = debugOverride.characterId === character.id;
+                    return (
+                      <button
+                        key={character.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setDebugOverride(p => ({
+                          ...p,
+                          characterId: active ? null : character.id,
+                          cutsceneId: null,
+                        }))}
+                        className={`rounded-md border px-2 py-1 ${active ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
+                      >
+                        {character.name.trim() || character.full_name.trim() || character.aliases?.[0] || `인물 ${index + 1}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Registered Cutscenes */}
             {config.cutscenes.length > 0 && (
               <div>
                 <p className="mb-1.5 font-semibold text-slate-300">특수 컷신(CG)</p>
@@ -1632,7 +1665,7 @@ export default function StageView({
                       <button
                         key={cg.id}
                         type="button"
-                        onClick={() => setDebugOverride(p => ({ ...p, cutsceneId: active ? null : cg.id }))}
+                        onClick={() => setDebugOverride(p => ({ ...p, characterId: null, cutsceneId: active ? null : cg.id }))}
                         className={`rounded-md border px-2 py-1 ${active ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
                       >
                         {cg.name || '컷신'}

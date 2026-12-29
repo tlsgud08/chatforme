@@ -92,6 +92,12 @@ try {
     ],
   });
 
+  const preview = mod.buildStagePreviewSlot(stageConfig.characters[0]);
+  assert.equal(preview.characterId, 'lucy');
+  assert.equal(preview.imageUrl, 'https://cdn.test/lucy_base.png');
+  assert.equal(preview.scale, 92);
+  assert.equal(preview.displayStyle, 'standing');
+
   // 1. Real-world inuchat sample (legacy message without any Stage tags)
   const realSample = `*루시는 앨리스의 외박 선언을 듣자마자 입꼬리를 끌어올렸다.*
 
