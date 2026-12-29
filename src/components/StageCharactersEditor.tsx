@@ -11,6 +11,7 @@ import {
   DEFAULT_STAGE_UI,
   getDefaultLocation,
   isValidExternalImageUrl,
+  moveStageListItem,
   resolveCharacterImageUrl,
   resolveCharacterScale,
   resolveLocationImageUrl,
@@ -270,6 +271,10 @@ export default function StageCharactersEditor({
   const [previewEmotions, setPreviewEmotions] = useState<Record<string, string>>({});
   const [previewRatios, setPreviewRatios] = useState<Record<string, 'landscape' | 'portrait'>>({});
   const [emotePreviews, setEmotePreviews] = useState<Record<string, boolean>>({});
+  // Collapse state is editor-only UI state (like locations / prompt blocks):
+  // it is never written into the saved stage config.
+  const [expandedCharacterIds, setExpandedCharacterIds] = useState<Record<string, boolean>>({});
+  const [expandedEmotionIds, setExpandedEmotionIds] = useState<Record<string, boolean>>({});
 
   function addCharacter() {
     const next: StageCharacter = {
@@ -295,7 +300,39 @@ export default function StageCharactersEditor({
       emote_offset_y: 0,
       emotions: [],
     };
+    setExpandedCharacterIds(prev => ({ ...prev, [next.id]: true }));
     onChange([...characters, next]);
+  }
+
+  function toggleCharacterCollapsed(id: string) {
+    setExpandedCharacterIds(prev => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  const allCharactersCollapsed = characters.length > 0 && characters.every(ch => !expandedCharacterIds[ch.id]);
+
+  function toggleAllCharacters() {
+    const nextExpanded = allCharactersCollapsed;
+    setExpandedCharacterIds(prev => {
+      const next = { ...prev };
+      for (const ch of characters) next[ch.id] = nextExpanded;
+      return next;
+    });
+  }
+
+  function moveCharacter(fromIndex: number, toIndex: number) {
+    onChange(moveStageListItem(characters, fromIndex, toIndex));
+  }
+
+  function toggleEmotionCollapsed(id: string) {
+    setExpandedEmotionIds(prev => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  function moveEmotion(charId: string, fromIndex: number, toIndex: number) {
+    onChange(
+      characters.map(ch =>
+        ch.id === charId ? { ...ch, emotions: moveStageListItem(ch.emotions, fromIndex, toIndex) } : ch,
+      ),
+    );
   }
 
   function patchCharacter(id: string, change: Partial<StageCharacter>) {
@@ -331,15 +368,21 @@ export default function StageCharactersEditor({
   }
 
   function removeCharacter(id: string) {
+    setExpandedCharacterIds(prev => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     onChange(characters.filter(ch => ch.id !== id));
   }
 
   function addEmotion(charId: string) {
+    const nextEmotion = { id: crypto.randomUUID(), name: '', image_url: '' };
+    setExpandedEmotionIds(prev => ({ ...prev, [nextEmotion.id]: true }));
     onChange(
       characters.map(ch =>
-        ch.id === charId
-          ? { ...ch, emotions: [...ch.emotions, { id: crypto.randomUUID(), name: '', image_url: '' }] }
-          : ch,
+        ch.id === charId ? { ...ch, emotions: [...ch.emotions, nextEmotion] } : ch,
       ),
     );
   }
@@ -368,6 +411,12 @@ export default function StageCharactersEditor({
   }
 
   function removeEmotion(charId: string, emoId: string) {
+    setExpandedEmotionIds(prev => {
+      if (!(emoId in prev)) return prev;
+      const next = { ...prev };
+      delete next[emoId];
+      return next;
+    });
     onChange(
       characters.map(ch =>
         ch.id === charId
@@ -388,13 +437,24 @@ export default function StageCharactersEditor({
             연출 태그가 없어도 인물이 등록돼 있으면 기본 이미지가 자동으로 나옵니다. 카우보이 샷(무릎~허벅지 위 구도) 투명 PNG/WebP 링크를 권장해요.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={addCharacter}
-          className="shrink-0 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white"
-        >
-          + 인물 추가
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {characters.length > 1 && (
+            <button
+              type="button"
+              onClick={toggleAllCharacters}
+              className="rounded-lg bg-surface px-2.5 py-1.5 text-xs text-slate-300 hover:bg-surface2"
+            >
+              {allCharactersCollapsed ? '모두 펼치기' : '모두 접기'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={addCharacter}
+            className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white"
+          >
+            + 인물 추가
+          </button>
+        </div>
       </div>
 
       {characters.length === 0 && (
@@ -406,26 +466,88 @@ export default function StageCharactersEditor({
       {characters.map((ch, idx) => {
         const activeEmotion = previewEmotions[ch.id] ?? '';
         const aliasPreview = ch.aliases.map(a => a.trim()).filter(Boolean);
+        const collapsed = !expandedCharacterIds[ch.id];
+        const charLabel = ch.name.trim() || `인물 ${idx + 1}`;
+        const thumbUrl = [ch.default_image_url, ...ch.emotions.map(em => em.image_url)]
+          .map(u => u.trim())
+          .find(u => isValidExternalImageUrl(u)) ?? '';
         return (
           <section key={ch.id} className="flex flex-col gap-3 rounded-xl bg-surface p-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface2 text-slate-300 hover:bg-slate-500/20"
+                  aria-expanded={!collapsed}
+                  aria-label={collapsed ? `${charLabel} 펼치기` : `${charLabel} 접기`}
+                  title={collapsed ? '인물 펼치기' : '인물 접기'}
+                  onClick={() => toggleCharacterCollapsed(ch.id)}
+                >
+                  <InterfaceIcon name={collapsed ? 'down' : 'up'} />
+                </button>
                 <span className="h-3.5 w-1 shrink-0 rounded-full" style={{ backgroundColor: resolveStageColorCss(ch.color) }} />
-                <span className="text-sm font-semibold text-white">
-                  {ch.name.trim() || `인물 ${idx + 1}`}
-                </span>
+                <span className="text-sm font-semibold text-white">{charLabel}</span>
                 {aliasPreview.length > 0 && (
                   <span className="truncate text-xs text-slate-400">({aliasPreview.join(', ')})</span>
                 )}
               </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  aria-label={`${charLabel} 위로 이동`}
+                  title="위로 이동"
+                  disabled={idx === 0}
+                  onClick={() => moveCharacter(idx, idx - 1)}
+                  className="inline-flex min-h-8 items-center justify-center rounded-lg bg-surface2 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-500/20 disabled:opacity-40"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  aria-label={`${charLabel} 아래로 이동`}
+                  title="아래로 이동"
+                  disabled={idx === characters.length - 1}
+                  onClick={() => moveCharacter(idx, idx + 1)}
+                  className="inline-flex min-h-8 items-center justify-center rounded-lg bg-surface2 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-500/20 disabled:opacity-40"
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeCharacter(ch.id)}
+                  className="inline-flex min-h-8 items-center justify-center rounded-lg bg-surface2 px-2.5 py-1.5 text-xs text-red-400 hover:bg-red-500/15"
+                >
+                  삭제
+                </button>
+              </div>
+            </div>
+
+            {collapsed ? (
               <button
                 type="button"
-                onClick={() => removeCharacter(ch.id)}
-                className="shrink-0 text-xs text-red-400 hover:underline"
+                onClick={() => toggleCharacterCollapsed(ch.id)}
+                className="flex w-full items-center gap-3 rounded-lg bg-surface2/50 px-3 py-2 text-left transition-colors hover:bg-surface2"
               >
-                삭제
+                {thumbUrl ? (
+                  <div className="h-12 w-10 shrink-0 overflow-hidden rounded border border-white/10 bg-surface">
+                    <CachedImage src={thumbUrl} alt={charLabel} className="h-full w-full object-cover object-top" />
+                  </div>
+                ) : (
+                  <div className="flex h-12 w-10 shrink-0 items-center justify-center rounded border border-dashed border-white/10 bg-surface text-[10px] text-slate-500">
+                    미등록
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs text-slate-300">
+                    {ch.emotions.map(em => em.name.trim()).filter(Boolean).join(' · ') || '상태 슬롯 없음 · 눌러서 펼치기'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    상태 {ch.emotions.length}개 · 크기 {ch.scale}%
+                  </p>
+                </div>
               </button>
-            </div>
+            ) : (
+            <>
 
             <div>
               <label className="mb-1 block text-xs text-slate-400">대표 이름 *</label>
@@ -809,12 +931,66 @@ export default function StageCharactersEditor({
                 <p className="text-[11px] text-slate-500">상태 슬롯을 추가하면 표정·복장·전투 상태 등 상황별 스탠딩을 전환할 수 있어요.</p>
               ) : (
                 <div className="space-y-2">
-                  {ch.emotions.map(em => {
+                  {ch.emotions.map((em, emoIdx) => {
                     const isPreviewing = activeEmotion === em.name && !!em.name.trim();
                     const effectiveScale = typeof em.scale === 'number' ? em.scale : ch.scale;
                     const hasCustomScale = typeof em.scale === 'number';
+                    const emoCollapsed = !expandedEmotionIds[em.id];
+                    const emoLabel = em.name.trim() || `상태 ${emoIdx + 1}`;
+                    const emoThumb = isValidExternalImageUrl(em.image_url.trim()) ? em.image_url.trim() : '';
                     return (
                       <div key={em.id} className="flex flex-col gap-2 rounded-lg bg-surface2/50 p-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-surface text-slate-300 hover:bg-slate-500/20"
+                            aria-expanded={!emoCollapsed}
+                            aria-label={emoCollapsed ? `${emoLabel} 펼치기` : `${emoLabel} 접기`}
+                            title={emoCollapsed ? '상태 펼치기' : '상태 접기'}
+                            onClick={() => toggleEmotionCollapsed(em.id)}
+                          >
+                            <InterfaceIcon name={emoCollapsed ? 'down' : 'up'} />
+                          </button>
+                          {emoThumb ? (
+                            <div className="h-9 w-8 shrink-0 overflow-hidden rounded border border-white/10 bg-surface">
+                              <CachedImage src={emoThumb} alt={emoLabel} className="h-full w-full object-cover object-top" />
+                            </div>
+                          ) : (
+                            <div className="flex h-9 w-8 shrink-0 items-center justify-center rounded border border-dashed border-white/10 bg-surface text-[9px] text-slate-500">
+                              미등록
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => toggleEmotionCollapsed(em.id)}
+                            className="min-w-0 flex-1 truncate text-left text-xs font-medium text-slate-200"
+                          >
+                            {emoLabel}
+                            <span className="ml-1.5 text-[11px] font-normal text-slate-500">크기 {effectiveScale}%</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`${emoLabel} 위로 이동`}
+                            title="위로 이동"
+                            disabled={emoIdx === 0}
+                            onClick={() => moveEmotion(ch.id, emoIdx, emoIdx - 1)}
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-surface text-xs text-slate-200 hover:bg-slate-500/20 disabled:opacity-40"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`${emoLabel} 아래로 이동`}
+                            title="아래로 이동"
+                            disabled={emoIdx === ch.emotions.length - 1}
+                            onClick={() => moveEmotion(ch.id, emoIdx, emoIdx + 1)}
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-surface text-xs text-slate-200 hover:bg-slate-500/20 disabled:opacity-40"
+                          >
+                            ↓
+                          </button>
+                        </div>
+                        {!emoCollapsed && (
+                        <>
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                           <input
                             value={em.name}
@@ -878,12 +1054,16 @@ export default function StageCharactersEditor({
                             </button>
                           )}
                         </div>
+                        </>
+                        )}
                       </div>
                     );
                   })}
                 </div>
               )}
             </div>
+            </>
+            )}
           </section>
         );
       })}

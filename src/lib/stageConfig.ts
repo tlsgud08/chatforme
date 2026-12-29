@@ -244,6 +244,18 @@ export function stageStandingRenderScale(scale: number): number {
   return (clampScale(scale) / 100) * STAGE_STANDING_BASE_SCALE;
 }
 
+/** Move one editor list item (character / emotion slot) to a new index.
+ *  Returns the original array when the move is out of range, so callers can
+ *  pass the result straight to onChange. Order is persisted as array order. */
+export function moveStageListItem<T>(items: T[], fromIndex: number, toIndex: number): T[] {
+  if (fromIndex < 0 || fromIndex >= items.length) return items;
+  if (toIndex < 0 || toIndex >= items.length || fromIndex === toIndex) return items;
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
 export function clampScale(value: unknown): number {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return 100;
