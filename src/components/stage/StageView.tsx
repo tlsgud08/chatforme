@@ -9,6 +9,7 @@ import { buildLocationBackground, buildPersonaStageSlot, parseStageConversation,
 import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
 import { sliceMarkdownForTypewriter, STAGE_TYPEWRITER_CHAR_MS } from '@/lib/stageTypewriter';
 import CachedImage from '../CachedImage';
+import { useStageBackgroundPrefix } from '@/hooks/useStageBackgroundPrefix';
 import MessageContent from '../MessageContent';
 import StatusCodeBlock from '../StatusCodeBlock';
 import InterfaceIcon from '../InterfaceIcon';
@@ -19,6 +20,7 @@ import './StageView.css';
 
 interface Props {
   title: string;
+  sessionId?: string | null;
   personaName?: string | null;
   personaStageImage?: PersonaStageImageConfig | null;
   stageConfig: StageWorkConfig | null | undefined;
@@ -370,6 +372,7 @@ function renderCardEntry(
 
 export default function StageView({
   title,
+  sessionId,
   personaName,
   personaStageImage,
   stageConfig,
@@ -436,12 +439,14 @@ export default function StageView({
     return list;
   }, [messages, sending, streamingContent, liveMessageId]);
 
+  const initialBackground = useStageBackgroundPrefix(sessionId, messages, hasOlderMessages, config);
+
   const parsed = useMemo(
     () => parseStageConversation(effectiveMessages, config, cutMode, {
       name: personaName,
       stageImage: personaStageImage ?? null,
-    }),
-    [effectiveMessages, config, cutMode, personaName, personaStageImage],
+    }, initialBackground !== undefined ? { initialBackground } : undefined),
+    [effectiveMessages, config, cutMode, personaName, personaStageImage, initialBackground],
   );
 
   const beats = parsed.allBeats;

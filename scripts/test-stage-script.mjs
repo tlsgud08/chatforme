@@ -646,6 +646,45 @@ NODE 04: COMPROMISED
   );
   assert.equal(fallbackRules, mod.DEFAULT_STAGE_DIRECTION_RULES);
 
+
+  // Background prefix restore: bg tag before the loaded range seeds the scene
+  const prefixBg = mod.resolveStageBackgroundFromContent('{{bg::연구 기지:밤}}\n*밤의 기지.*', stageConfig);
+  assert.equal(prefixBg?.background?.imageUrl, 'https://cdn.test/base_night.jpg', 'prefix bg resolves location and period');
+  assert.equal(mod.resolveStageBackgroundFromContent('{{bg::keep}}\n*그대로.*', stageConfig), null, 'keep-only message is not decisive');
+  assert.equal(mod.resolveStageBackgroundFromContent('*태그 없음.*', stageConfig), null, 'no bg tag is not decisive');
+  const prefixOff = mod.resolveStageBackgroundFromContent('{{bg::연구 기지}}\n{{bg::off}}', stageConfig);
+  assert.deepEqual(prefixOff, { background: null }, 'last decisive tag wins and off stays explicit');
+  const prefixLast = mod.resolveStageBackgroundFromContent('{{bg::off}}\n{{BG::연구 기지:낮}}', stageConfig);
+  assert.equal(prefixLast?.background?.imageUrl, 'https://cdn.test/base_day.jpg', 'later tag wins, case-insensitive');
+
+  const seeded = mod.parseStageConversation(
+    [{ id: 'bg-seed-1', role: 'assistant', content: '*배경 태그 없는 턴.*', generation_status: 'complete', is_hidden: false, is_active_variant: true }],
+    stageConfig,
+    'paragraph',
+    null,
+    { initialBackground: prefixBg.background },
+  );
+  assert.equal(seeded.allBeats[0].state.background?.imageUrl, 'https://cdn.test/base_night.jpg', 'seeded background shows without loading the tagged turn');
+
+  const seededOff = mod.parseStageConversation(
+    [{ id: 'bg-seed-2', role: 'assistant', content: '*배경 없는 턴.*', generation_status: 'complete', is_hidden: false, is_active_variant: true }],
+    multiLocStage,
+    'paragraph',
+    null,
+    { initialBackground: null },
+  );
+  assert.equal(seededOff.allBeats[0].state.background, null, 'explicit off seed does not fall back to default location');
+
+  const seedOverridden = mod.parseStageConversation(
+    [{ id: 'bg-seed-3', role: 'assistant', content: '{{bg::번화가:밤}}\n*장소가 바뀌었다.*', generation_status: 'complete', is_hidden: false, is_active_variant: true }],
+    multiLocStage,
+    'paragraph',
+    null,
+    { initialBackground: null },
+  );
+  assert.equal(seedOverridden.allBeats[0].state.background?.locationName, '번화가', 'loaded bg tag overrides the prefix seed');
+  assert.equal(seedOverridden.allBeats[0].state.background?.imageUrl, 'https://cdn.test/street_night.jpg');
+
   console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, emotes, particles, typewriter, default location & export tests passed.');
 } finally {
   unlinkSync(tempFile);
