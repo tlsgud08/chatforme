@@ -356,20 +356,23 @@
 }
 
 @media (min-width: 768px) and (orientation: landscape) {
-  .stage-slot,
+  .stage-slot {
+    bottom: var(--stage-l-standing-bottom, 0%);
+    height: var(--stage-l-multi-height, 88%);
+    width: min(var(--stage-l-multi-width, 44%), 520px);
+  }
   .stage-slot.is-solo {
-    bottom: 0;
-    height: 88%;
-    width: min(44%, 520px);
+    height: var(--stage-l-solo-height, 88%);
+    width: min(var(--stage-l-solo-width, 44%), 520px);
   }
   .stage-slot.pos-center {
-    left: 50%;
+    left: var(--stage-l-center-x, 50%);
   }
   .stage-slot.pos-left {
-    left: 28%;
+    left: var(--stage-l-left-x, 28%);
   }
   .stage-slot.pos-right {
-    left: 72%;
+    left: var(--stage-l-right-x, 72%);
   }
 }
 
@@ -562,29 +565,32 @@
     bottom: clamp(212px, 32dvh, 272px);
   }
   .stage-card-item {
-    width: min(38%, 340px);
+    width: min(var(--stage-l-banner-width, 38%), 340px);
   }
   .stage-card-item.align-left {
     left: 2%;
-    top: 8%;
+    top: var(--stage-l-banner-top, 8%);
   }
   .stage-card-item.align-left.is-solo {
-    top: 50%;
+    top: var(--stage-l-banner-solo-top, 50%);
     transform: translateY(-50%);
   }
   .stage-card-item.align-right {
     right: 2%;
     top: auto;
-    bottom: 8%;
+    bottom: var(--stage-l-banner-top, 8%);
+  }
+  .stage-card-item.align-right.is-staggered {
+    bottom: var(--stage-l-banner-stagger-bottom, 8%);
   }
   .stage-card-item.align-right.is-solo {
     bottom: auto;
-    top: 50%;
+    top: var(--stage-l-banner-solo-top, 50%);
     transform: translateY(-50%);
   }
   .stage-card-item.align-center {
     right: 2%;
-    top: 50%;
+    top: var(--stage-l-banner-solo-top, 50%);
     transform: translateY(-50%);
   }
 }
