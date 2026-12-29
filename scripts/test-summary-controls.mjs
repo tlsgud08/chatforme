@@ -35,7 +35,7 @@ const children = Object.fromEntries(['InterfaceIcon', 'SessionMenuFrame', 'Sessi
   'SessionInformationSettings', 'SemiSessionSettings', 'MultichatApiSettings', 'MultichatProgressSettings', 'PersonaDeathSettings',
   'ModernPageHeading', 'InterfacePreferences', 'SelectionLens', 'ThemePreferences', 'AdminSettings', 'SettingsAccessManager', 'ImageCacheSettings'].map(name => [name, name]));
 let auth = { user: { id: 'owner' } };
-const shared = { ...hooks, useRoomChatWrapSettings: () => ({ mode: 'default', global: true }), useQuery: () => ({}), useQueryClient: () => ({}), ...children, supabase, summaryCompletionWarning: () => null, useAuth: () => auth,
+const shared = { ...hooks, usePersonas: () => ({ data: [] }), useRoomChatWrapSettings: () => ({ mode: 'default', global: true }), useQuery: () => ({}), useQueryClient: () => ({}), ...children, supabase, summaryCompletionWarning: () => null, useAuth: () => auth,
   getApiKey: () => '', formatKrw: () => '', normalizeOutputTokens: value => value ?? null, setTimeout: () => 0,
 };
 const Menu = loadComponent('src/components/SessionMenu.tsx', 'SessionMenu', shared);
@@ -72,9 +72,9 @@ assert.equal(writes.at(-1).patch.summary_narrative_target_chars_override,'4000~6
 
 const profile = { id: 'owner', default_model: 'fixture/model', summary_level: 4, summary_allow_omission: false,
   summary_parameters_enabled: true, summary_extra_note: 'EXTRA', summary_source_mode: 'full' };
-state.length = 0; state[1] = profile;
+state.length = 0; state[3] = profile;
 const Settings = loadComponent('src/pages/SettingsPage.tsx', 'SettingsPage', { ...shared,
-  ADMIN_EMAIL: '', loadApiKeys: () => ({ openrouter: '' }), modelsFor: () => ['fixture/model'], loadDefaultReasoning: () => ({}),
+  ADMIN_EMAIL: '', loadApiKeysState: () => ({ keys: { openrouter: '' }, corrupted: false }), modelsFor: () => ['fixture/model'], loadDefaultReasoning: () => ({}),
   loadTurnPriceWarning: () => ({ enabled: false, currency: 'KRW', threshold: 80 }), useUsdKrwRate: () => ({ rate: 1400 }),
   useGlobalChatWrapSettings: () => ({ readable: true }),
   useMobileChatMediaWide: () => ({ enabled: false, busy: false, save() {} }),
