@@ -877,6 +877,8 @@ export default function StageView({
     hasFilter('mono') ? 'fx-mono' : '',
     hasFilter('sepia') ? 'fx-sepia' : '',
     hasFilter('blur') ? 'fx-blur' : '',
+    hasFilter('rain') ? 'fx-rain' : '',
+    hasFilter('embers') ? 'fx-embers' : '',
     hasInstant('shake') ? 'fx-shake' : '',
   ].filter(Boolean).join(' ');
 

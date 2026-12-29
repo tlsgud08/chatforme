@@ -17,25 +17,42 @@ interface Particle {
   hue: number;
 }
 
-const PARTICLE_COUNTS: Record<CanvasParticleType, number> = {
-  rain: 76,
-  snow: 56,
-  petals: 30,
-  embers: 42,
-  sparkle: 36,
-};
+function particleCount(kind: CanvasParticleType, width: number, height: number) {
+  if (kind === 'snow') return 56;
+  if (kind === 'petals') return 30;
+  const area = Math.min(2.6, Math.max(0.65, Math.sqrt(width * height / 360000)));
+  return Math.round(area * (kind === 'rain' ? 124 : kind === 'embers' ? 54 : 40));
+}
+
+// Rasterize the soft haloes once per effect, not once per particle per frame.
+function glowSprite(hue: number) {
+  const sprite = document.createElement('canvas');
+  sprite.width = sprite.height = 64;
+  const ctx = sprite.getContext('2d')!;
+  const glow = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  glow.addColorStop(0, '#fffef6');
+  glow.addColorStop(0.10, `hsl(${hue}, 100%, 87%)`);
+  glow.addColorStop(0.23, `hsla(${hue}, 100%, 68%, 0.62)`);
+  glow.addColorStop(0.53, `hsla(${hue}, 100%, 58%, 0.19)`);
+  glow.addColorStop(1, `hsla(${hue}, 100%, 55%, 0)`);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 64, 64);
+  return sprite;
+}
 
 function spawnParticle(kind: CanvasParticleType, w: number, h: number, scatterY: boolean): Particle {
   const rand = (min: number, max: number) => min + Math.random() * (max - min);
   if (kind === 'rain') {
+    const depth = Math.random() ** 1.6;
+    const speed = 470 + depth * 610;
     return {
       kind,
-      x: rand(-w * 0.1, w * 1.15),
-      y: scatterY ? rand(0, h) : rand(-60, -10),
-      vx: rand(-130, -90),
-      vy: rand(680, 980),
-      size: rand(12, 22),
-      alpha: rand(0.22, 0.5),
+      x: rand(0, w),
+      y: scatterY ? rand(0, h) : 0,
+      vx: -speed * rand(0.12, 0.18),
+      vy: speed,
+      size: (9 + 26 * depth) * rand(0.85, 1.15),
+      alpha: 0.24 + depth * 0.4,
       phase: 0,
       spin: 0,
       spinSpeed: 0,
@@ -74,33 +91,33 @@ function spawnParticle(kind: CanvasParticleType, w: number, h: number, scatterY:
     };
   }
   if (kind === 'embers') {
+    const depth = Math.random();
     return {
       kind,
       x: rand(0, w),
-      y: scatterY ? rand(0, h) : h + rand(6, 36),
-      vx: rand(-22, 22),
-      vy: rand(-95, -40),
-      size: rand(1.6, 3.8),
-      alpha: rand(0.5, 0.92),
+      y: scatterY ? rand(0, h) : h + 12,
+      vx: rand(-12, 22),
+      vy: -rand(54, 90) - 62 * depth,
+      size: 0.8 + depth * 1.8,
+      alpha: rand(0.62, 1),
       phase: rand(0, Math.PI * 2),
-      spin: 0,
-      spinSpeed: rand(1.8, 3.6),
-      hue: rand(14, 42),
+      spin: rand(0, Math.PI * 2),
+      spinSpeed: rand(1.5, 3.4),
+      hue: depth > 0.65 ? 34 : 14,
     };
   }
-  // sparkle
   return {
     kind: 'sparkle',
     x: rand(0, w),
-    y: scatterY ? rand(0, h) : h + rand(4, 24),
-    vx: rand(-12, 12),
-    vy: rand(-22, -7),
-    size: rand(2.2, 5.2),
-    alpha: rand(0.35, 0.85),
+    y: scatterY ? rand(0, h) : h + 20,
+    vx: rand(-8, 8),
+    vy: rand(-28, -9),
+    size: 1.2 + Math.random() ** 2 * 3.7,
+    alpha: rand(0.54, 0.96),
     phase: rand(0, Math.PI * 2),
-    spin: 0,
-    spinSpeed: rand(1.4, 3.0),
-    hue: Math.random() < 0.65 ? 46 : 196,
+    spin: rand(0, Math.PI * 2),
+    spinSpeed: rand(0.85, 2.1),
+    hue: Math.random() < 0.68 ? 46 : 196,
   };
 }
 
@@ -116,32 +133,45 @@ export default function StageParticles({ effects }: Props) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || canvasKinds.length === 0) return;
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      return;
-    }
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let width = 1;
-    let height = 1;
-    const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      width = Math.max(1, rect.width);
-      height = Math.max(1, rect.height);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
+    const glows = new Map<number, HTMLCanvasElement>();
+    function getGlow(hue: number) {
+      if (!glows.has(hue)) glows.set(hue, glowSprite(hue));
+      return glows.get(hue)!;
+    }
 
     const particles: Particle[] = [];
-    for (const kind of canvasKinds) {
-      const count = PARTICLE_COUNTS[kind];
-      for (let i = 0; i < count; i++) {
-        particles.push(spawnParticle(kind, width, height, true));
+    let width = 0;
+    let height = 0;
+    const resize = () => {
+      const w = Math.max(1, canvas.clientWidth);
+      const h = Math.max(1, canvas.clientHeight);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (w === width && h === height && canvas.width === Math.round(w * dpr)) return;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // Keep the current distribution while rotating a phone or toggling the sidebar.
+      const previous = particles.splice(0);
+      for (const kind of canvasKinds) {
+        const existing = previous.filter(p => p.kind === kind);
+        const count = particleCount(kind, w, h);
+        for (let i = 0; i < count; i++) {
+          const p = existing[i];
+          if (p) {
+            p.x *= w / width;
+            p.y *= h / height;
+          }
+          particles.push(p ?? spawnParticle(kind, w, h, true));
+        }
       }
-    }
+      width = w;
+      height = h;
+    };
+    resize();
 
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
     observer?.observe(canvas);
@@ -162,17 +192,27 @@ export default function StageParticles({ effects }: Props) {
           p.spin += dt * p.spinSpeed;
 
           if (p.kind === 'rain') {
-            p.x += p.vx * dt;
+            const vx = p.vx + Math.sin(now * 0.0016) * 20;
+            p.x += vx * dt;
             p.y += p.vy * dt;
-            ctx.strokeStyle = `rgba(196, 224, 255, ${p.alpha})`;
-            ctx.lineWidth = 1.1;
+            if (p.x < -8) p.x += width + 8;
+            const tailX = p.x - vx * p.size / p.vy;
+            const tailY = p.y - p.size;
+            // A brighter, thicker head and a fine trailing streak.
+            ctx.lineWidth = 0.55 + p.size * 0.026;
+            ctx.strokeStyle = `rgba(195, 220, 247, ${p.alpha * 0.58})`;
             ctx.beginPath();
-            ctx.moveTo(p.x, p.y);
-            ctx.lineTo(p.x + p.vx * 0.028, p.y + p.size);
+            ctx.moveTo(tailX, tailY);
+            ctx.lineTo(p.x, p.y);
             ctx.stroke();
-            if (p.y > height + 30 || p.x < -60) {
-              particles[i] = spawnParticle('rain', width, height, false);
+            if (p.size > 18) {
+              ctx.strokeStyle = `rgba(229, 244, 255, ${p.alpha})`;
+              ctx.beginPath();
+              ctx.moveTo((tailX + p.x * 3) / 4, p.y - p.size / 4);
+              ctx.lineTo(p.x, p.y);
+              ctx.stroke();
             }
+            if (p.y > height + p.size) particles[i] = spawnParticle('rain', width, height, false);
           } else if (p.kind === 'snow') {
             p.x += (p.vx + Math.sin(p.phase) * 20) * dt;
             p.y += p.vy * dt;
@@ -199,31 +239,52 @@ export default function StageParticles({ effects }: Props) {
               particles[i] = spawnParticle('petals', width, height, false);
             }
           } else if (p.kind === 'embers') {
-            p.x += (p.vx + Math.sin(p.phase) * 28) * dt;
-            p.y += p.vy * dt;
-            const flicker = 0.55 + 0.45 * Math.sin(p.phase * 2.2);
-            const fadeTop = Math.min(1, Math.max(0, p.y / (height * 0.35)));
-            ctx.fillStyle = `hsla(${p.hue}, 100%, 62%, ${p.alpha * flicker * fadeTop})`;
+            const wind = 30 * Math.sin(now * 0.0018 + p.y * 0.007);
+            const vx = p.vx + wind + 21 * Math.sin(p.phase);
+            p.x += vx * dt;
+            p.y += (p.vy + 14 * Math.cos(p.phase)) * dt;
+            const heat = Math.min(1, Math.max(0, p.y / height) * 1.9);
+            const flicker = 0.76 + 0.16 * Math.sin(p.phase * 3) + 0.08 * Math.cos(p.phase * 7);
+            const r = p.size * (0.5 + 0.5 * heat);
+            const halo = r * 6;
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.globalAlpha = p.alpha * heat * flicker;
+            ctx.drawImage(getGlow(p.hue), -halo, -halo, halo * 2, halo * 2);
+            ctx.rotate(Math.atan2(vx, -p.vy) + 0.35 * Math.sin(p.spin));
+            ctx.fillStyle = heat > 0.78 ? '#fff0a1' : '#ffa346';
             ctx.beginPath();
-            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.ellipse(0, 0, r * 0.64, r * (1.1 + Math.abs(Math.sin(p.spin)) * 1.6), 0, 0, Math.PI * 2);
             ctx.fill();
-            if (p.y < -16) {
+            ctx.restore();
+            if (p.y < -16 || p.x < -20 || p.x > width + 20) {
               particles[i] = spawnParticle('embers', width, height, false);
             }
           } else {
-            // sparkle
-            p.x += (p.vx + Math.cos(p.phase) * 10) * dt;
+            p.x += (p.vx + Math.cos(p.phase) * 9) * dt;
             p.y += p.vy * dt;
-            const pulse = 0.35 + 0.65 * Math.abs(Math.sin(p.phase));
-            const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size * 2.4);
-            grad.addColorStop(0, `hsla(${p.hue}, 100%, 92%, ${p.alpha * pulse})`);
-            grad.addColorStop(0.45, `hsla(${p.hue}, 95%, 74%, ${p.alpha * pulse * 0.45})`);
-            grad.addColorStop(1, `hsla(${p.hue}, 95%, 74%, 0)`);
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.size * 2.4, 0, Math.PI * 2);
-            ctx.fill();
-            if (p.y < -20) {
+            const pulse = (1 + Math.sin(p.phase)) / 2;
+            const radius = p.size * (2.6 + pulse * 2);
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.globalAlpha = p.alpha * (0.26 + 0.74 * pulse);
+            ctx.drawImage(getGlow(p.hue), -radius, -radius, radius * 2, radius * 2);
+            // Only larger motes catch a short four-point glint at peak brightness.
+            if (p.size > 2.4 && pulse > 0.75) {
+              ctx.globalAlpha *= (pulse - 0.75) * 4;
+              ctx.rotate(0.2 * Math.sin(p.spin));
+              ctx.scale(p.size, p.size);
+              ctx.fillStyle = '#fffef5';
+              ctx.beginPath();
+              ctx.moveTo(0, -3);
+              ctx.quadraticCurveTo(0.16, -0.15, 2.1, 0);
+              ctx.quadraticCurveTo(0.16, 0.15, 0, 3);
+              ctx.quadraticCurveTo(-0.16, 0.15, -2.1, 0);
+              ctx.quadraticCurveTo(-0.16, -0.15, 0, -3);
+              ctx.fill();
+            }
+            ctx.restore();
+            if (p.y < -24 || p.x < -24 || p.x > width + 24) {
               particles[i] = spawnParticle('sparkle', width, height, false);
             }
           }
@@ -233,8 +294,15 @@ export default function StageParticles({ effects }: Props) {
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    const syncMotion = () => {
+      window.cancelAnimationFrame(rafId);
+      if (motion.matches) ctx.clearRect(0, 0, width, height);
+      else rafId = window.requestAnimationFrame(tick);
+    };
+    syncMotion();
+    motion.addEventListener('change', syncMotion);
     return () => {
+      motion.removeEventListener('change', syncMotion);
       window.cancelAnimationFrame(rafId);
       observer?.disconnect();
     };
