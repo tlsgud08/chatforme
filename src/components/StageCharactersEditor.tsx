@@ -28,6 +28,12 @@ import InterfaceIcon from './InterfaceIcon';
 import StageEmoteBadge from './stage/StageEmoteBadge';
 import StageNameColorPicker from './StageNameColorPicker';
 import Toggle from './Toggle';
+import StageVirtualPreview, {
+  initialStageVirtualSize,
+  stagePreviewSlotStyle,
+  stageVirtualOrientation,
+  type StageVirtualSize,
+} from './StageVirtualPreview';
 import './StageModeEditor.css';
 
 interface Props {
@@ -45,8 +51,8 @@ export function CharacterScaleComparison({
   breathingEnabled,
   previewEmotion,
   ui,
-  ratio,
-  onRatioChange,
+  virtualSize,
+  onVirtualSizeChange,
   showEmotePreview,
   onToggleEmotePreview,
 }: {
@@ -56,11 +62,12 @@ export function CharacterScaleComparison({
   breathingEnabled: boolean;
   previewEmotion: string;
   ui: StageUiAppearance;
-  ratio: 'landscape' | 'portrait';
-  onRatioChange: (next: 'landscape' | 'portrait') => void;
+  virtualSize: StageVirtualSize;
+  onVirtualSizeChange: (next: StageVirtualSize) => void;
   showEmotePreview: boolean;
   onToggleEmotePreview: () => void;
 }) {
+  const ratio = stageVirtualOrientation(virtualSize);
   const peers = allCharacters.filter(c => c.id !== character.id);
   const [compareId, setCompareId] = useState<string>('__guide__');
 
@@ -133,53 +140,32 @@ export function CharacterScaleComparison({
           >
             ♥ 아이콘
           </button>
-          <div className="flex rounded-lg bg-surface p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => onRatioChange('landscape')}
-              className={`rounded-md px-2 py-1 ${ratio === 'landscape' ? 'bg-brand text-white' : 'text-slate-400'}`}
-            >
-              가로형
-            </button>
-            <button
-              type="button"
-              onClick={() => onRatioChange('portrait')}
-              className={`rounded-md px-2 py-1 ${ratio === 'portrait' ? 'bg-brand text-white' : 'text-slate-400'}`}
-            >
-              세로형
-            </button>
-          </div>
         </div>
       </div>
 
-      <div
-        className={`stage-preview-stage mx-auto w-full ${ratio === 'portrait' ? 'aspect-[9/16] max-w-[240px]' : 'aspect-[16/9]'}`}
-        style={{
-          ...dialoguePreviewStyle,
-          backgroundImage: `linear-gradient(to top, rgba(9,13,22,0.72), rgba(9,13,22,0.22)), url(${sampleBg})`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-        }}
+      <StageVirtualPreview
+        size={virtualSize}
+        onSizeChange={onVirtualSizeChange}
+        style={dialoguePreviewStyle}
+        backgroundImage={`linear-gradient(to top, rgba(9,13,22,0.72), rgba(9,13,22,0.22)), url(${sampleBg})`}
       >
-        <div className="stage-preview-grid" />
 
         {/* Top corner scale pills so they never cover the dialogue box */}
-        <div className="pointer-events-none absolute inset-x-2.5 top-2 z-10 flex items-center justify-between gap-2">
-          <span className="whitespace-nowrap rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-slate-300">
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-center justify-between gap-2">
+          <span className="whitespace-nowrap rounded bg-black/65 px-1.5 py-0.5 text-xs text-slate-300">
             {comparePeer ? `${comparePeer.name || '비교 인물'} (${peerScale}%)` : '기준 100%'}
           </span>
           <span
-            className="whitespace-nowrap rounded bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white"
+            className="whitespace-nowrap rounded bg-black/75 px-2 py-0.5 text-xs font-medium text-white"
             style={{ borderLeft: `3px solid ${charColorCss}` }}
           >
             {character.name || '현재 인물'} ({activeScale}%)
           </span>
         </div>
 
-        {/* Standing figures */}
-        <div className={`relative flex h-full w-full items-end justify-center ${ratio === 'portrait' ? '' : 'gap-2 px-3 pt-4'}`}>
+        {/* Standing figures — real StageView slot geometry at the virtual size */}
           {comparePeer ? (
-            <div className={`flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[25%] h-[78%] w-[82%] -translate-x-1/2' : 'relative h-[86%] w-[44%]'}`}>
+            <div style={stagePreviewSlotStyle('left', virtualSize)}>
               <div
                 className={`stage-breathe-wrap ${breathingEnabled ? 'is-breathing' : ''}`}
                 style={{ '--stage-breathe-delay': '-1.7s' } as CSSProperties}
@@ -199,7 +185,7 @@ export function CharacterScaleComparison({
               </div>
             </div>
           ) : (
-            <div className={`flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[25%] h-[78%] w-[78%] -translate-x-1/2' : 'relative h-[86%] w-[40%]'}`}>
+            <div style={stagePreviewSlotStyle('left', virtualSize)}>
               <CachedImage
                 src={STAGE_FALLBACK_ASSETS.char1}
                 alt="기준 실루엣"
@@ -209,7 +195,7 @@ export function CharacterScaleComparison({
             </div>
           )}
 
-          <div className={`flex items-end justify-center ${ratio === 'portrait' ? 'absolute bottom-[9%] left-[75%] h-[78%] w-[82%] -translate-x-1/2' : 'relative h-[86%] w-[48%]'}`}>
+          <div style={stagePreviewSlotStyle('right', virtualSize)}>
             <div
               className={`stage-breathe-wrap ${breathingEnabled ? 'is-breathing' : ''}`}
               style={{ '--stage-breathe-delay': '0s' } as CSSProperties}
@@ -237,26 +223,25 @@ export function CharacterScaleComparison({
               />
             )}
           </div>
-        </div>
 
         {/* Bottom dialogue box overlay matching actual stage chat box */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
-          <div className={`stage-dialogue-preview is-compact shape-${ui.dialogue_shape}`}>
+          <div className={`stage-dialogue-preview shape-${ui.dialogue_shape}`}>
             <div className="mb-0.5 flex items-center gap-1.5">
               <span
                 className="h-3 w-[2.5px] rounded-full"
                 style={{ backgroundColor: charColorCss }}
               />
-              <span className="truncate text-[11px] font-bold tracking-wide">
+              <span className="truncate text-sm font-bold tracking-wide">
                 {character.name.trim() || '현재 인물'}
               </span>
             </div>
-            <p className="line-clamp-2 text-[10px] leading-snug opacity-90">
+            <p className="line-clamp-2 text-[15px] leading-relaxed opacity-90">
               대사창이 이 높이까지 올라와요. 얼굴과 상체가 잘 보이도록 크기와 위치를 맞춰 보세요.
             </p>
           </div>
         </div>
-      </div>
+      </StageVirtualPreview>
     </div>
   );
 }
@@ -269,7 +254,7 @@ export default function StageCharactersEditor({
   ui = DEFAULT_STAGE_UI,
 }: Props) {
   const [previewEmotions, setPreviewEmotions] = useState<Record<string, string>>({});
-  const [previewRatios, setPreviewRatios] = useState<Record<string, 'landscape' | 'portrait'>>({});
+  const [virtualSize, setVirtualSize] = useState<StageVirtualSize>(() => initialStageVirtualSize());
   const [emotePreviews, setEmotePreviews] = useState<Record<string, boolean>>({});
   // Collapse state is editor-only UI state (like locations / prompt blocks):
   // it is never written into the saved stage config.
@@ -601,85 +586,6 @@ export default function StageCharactersEditor({
               labelPrefix={ch.name || `인물 ${idx + 1}`}
             />
 
-            {/* 위치별 자동 좌우 반전 & 하단부 페이드 */}
-            <div className="flex flex-col gap-2 rounded-lg bg-surface2/50 px-3 py-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <span className="text-xs font-medium text-slate-200">위치별 자동 좌우 반전</span>
-                  <p className="text-[11px] text-slate-400">
-                    좌·우 배치 시 화면 중앙(상대방 쪽)을 바라보도록 자동으로 반전해요.
-                  </p>
-                </div>
-                <Toggle
-                  checked={ch.auto_flip === true}
-                  onChange={auto_flip => patchCharacter(ch.id, { auto_flip, flip: false })}
-                  aria-label={`${ch.name || `인물 ${idx + 1}`} 위치별 자동 좌우 반전`}
-                />
-              </div>
-              {ch.auto_flip && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2">
-                  <span className="text-[11px] text-slate-400">이미지 기본 방향</span>
-                  <div className="flex rounded-lg bg-surface p-0.5 text-[11px]">
-                    {([
-                      ['right', '오른쪽 봄 →'],
-                      ['left', '← 왼쪽 봄'],
-                    ] as const).map(([dir, label]) => (
-                      <button
-                        key={dir}
-                        type="button"
-                        aria-pressed={(ch.facing ?? 'right') === dir}
-                        onClick={() => patchCharacter(ch.id, { facing: dir })}
-                        className={`rounded-md px-2.5 py-1 transition-colors ${
-                          (ch.facing ?? 'right') === dir ? 'bg-brand text-white' : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2">
-                <div>
-                  <span className="text-xs font-medium text-slate-200">하단부 페이드</span>
-                  <p className="text-[11px] text-slate-400">
-                    스탠딩 이미지 아래쪽 경계를 자연스럽게 투명 페이드 처리해요.
-                  </p>
-                </div>
-                <Toggle
-                  checked={ch.bottom_fade === true}
-                  onChange={bottom_fade => patchCharacter(ch.id, { bottom_fade })}
-                  aria-label={`${ch.name || `인물 ${idx + 1}`} 하단부 페이드`}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2 border-t border-white/5 pt-2">
-                {([
-                  ['left_fade', '좌측 페이드'],
-                  ['right_fade', '우측 페이드'],
-                ] as const).map(([key, label]) => (
-                  <div key={key}>
-                    <div className="mb-0.5 flex justify-between text-[11px] text-slate-400">
-                      <span>{label}</span>
-                      <span className="tabular-nums text-slate-200">{ch[key] ?? 0}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={50}
-                      step={1}
-                      value={ch[key] ?? 0}
-                      aria-label={`${ch.name || `인물 ${idx + 1}`} ${label} 영역`}
-                      onChange={e => patchCharacter(ch.id, { [key]: clampSideFade(Number(e.target.value)) })}
-                      className="w-full"
-                    />
-                  </div>
-                ))}
-                <p className="col-span-2 text-[11px] text-slate-400">
-                  넓은 스탠딩 이미지의 좌·우 경계를 지정한 폭만큼만 투명 페이드 처리해요. 0%면 꺼져요.
-                </p>
-              </div>
-            </div>
-
             <div>
               <label className="mb-1 block text-xs text-slate-400">기본 스탠딩 이미지 (외부 URL · 미등록 상태 폴백용)</label>
               <input
@@ -692,7 +598,7 @@ export default function StageCharactersEditor({
 
             {/* 크기 · 위치 조절 (가로/세로 동기화 토글 + 모서리 밀착도 + 감정 아이콘 위치) */}
             {(() => {
-              const ratio = previewRatios[ch.id] ?? 'landscape';
+              const ratio = stageVirtualOrientation(virtualSize);
               const syncOrientation = ch.sync_orientation !== false;
               const editingPortrait = !syncOrientation && ratio === 'portrait';
               const activeScaleVal = editingPortrait ? (ch.portrait_scale ?? ch.scale) : ch.scale;
@@ -731,27 +637,91 @@ export default function StageCharactersEditor({
                       />
                     </div>
 
+              {/* 위치별 자동 좌우 반전 & 하단부 페이드 */}
+              <div className="flex flex-col gap-2 border-t border-white/5 pt-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-medium text-slate-200">위치별 자동 좌우 반전</span>
+                    <p className="text-[11px] text-slate-400">
+                      좌·우 배치 시 화면 중앙(상대방 쪽)을 바라보도록 자동으로 반전해요.
+                    </p>
+                  </div>
+                  <Toggle
+                    checked={ch.auto_flip === true}
+                    onChange={auto_flip => patchCharacter(ch.id, { auto_flip, flip: false })}
+                    aria-label={`${ch.name || `인물 ${idx + 1}`} 위치별 자동 좌우 반전`}
+                  />
+                </div>
+                {ch.auto_flip && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2">
+                    <span className="text-[11px] text-slate-400">이미지 기본 방향</span>
+                    <div className="flex rounded-lg bg-surface p-0.5 text-[11px]">
+                      {([
+                        ['right', '오른쪽 봄 →'],
+                        ['left', '← 왼쪽 봄'],
+                      ] as const).map(([dir, label]) => (
+                        <button
+                          key={dir}
+                          type="button"
+                          aria-pressed={(ch.facing ?? 'right') === dir}
+                          onClick={() => patchCharacter(ch.id, { facing: dir })}
+                          className={`rounded-md px-2.5 py-1 transition-colors ${
+                            (ch.facing ?? 'right') === dir ? 'bg-brand text-white' : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2">
+                  <div>
+                    <span className="text-xs font-medium text-slate-200">하단부 페이드</span>
+                    <p className="text-[11px] text-slate-400">
+                      스탠딩 이미지 아래쪽 경계를 자연스럽게 투명 페이드 처리해요.
+                    </p>
+                  </div>
+                  <Toggle
+                    checked={ch.bottom_fade === true}
+                    onChange={bottom_fade => patchCharacter(ch.id, { bottom_fade })}
+                    aria-label={`${ch.name || `인물 ${idx + 1}`} 하단부 페이드`}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2 border-t border-white/5 pt-2">
+                  {([
+                    ['left_fade', '좌측 페이드'],
+                    ['right_fade', '우측 페이드'],
+                  ] as const).map(([key, label]) => (
+                    <div key={key}>
+                      <div className="mb-0.5 flex justify-between text-[11px] text-slate-400">
+                        <span>{label}</span>
+                        <span className="tabular-nums text-slate-200">{ch[key] ?? 0}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={50}
+                        step={1}
+                        value={ch[key] ?? 0}
+                        aria-label={`${ch.name || `인물 ${idx + 1}`} ${label} 영역`}
+                        onChange={e => patchCharacter(ch.id, { [key]: clampSideFade(Number(e.target.value)) })}
+                        className="w-full"
+                      />
+                    </div>
+                  ))}
+                  <p className="col-span-2 text-[11px] text-slate-400">
+                    넓은 스탠딩 이미지의 좌·우 경계를 지정한 폭만큼만 투명 페이드 처리해요. 0%면 꺼져요.
+                  </p>
+                </div>
+              </div>
+
                     {!syncOrientation && (
                       <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2 text-[11px]">
-                        <span className="text-slate-400">현재 편집 대상</span>
-                        <div className="flex rounded-lg bg-surface p-0.5">
-                          {([
-                            ['landscape', '가로형 (PC)'],
-                            ['portrait', '세로형 (모바일)'],
-                          ] as const).map(([mode, label]) => (
-                            <button
-                              key={mode}
-                              type="button"
-                              aria-pressed={ratio === mode}
-                              onClick={() => setPreviewRatios(prev => ({ ...prev, [ch.id]: mode }))}
-                              className={`rounded-md px-2.5 py-1 transition-colors ${
-                                ratio === mode ? 'bg-brand text-white' : 'text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
+                        <span className="text-slate-400">현재 편집 대상 (미리보기 크기에서 자동 결정)</span>
+                        <span className="rounded-md bg-brand px-2.5 py-1 font-medium text-white">
+                          {ratio === 'landscape' ? '가로형 (PC)' : '세로형 (모바일)'}
+                        </span>
                       </div>
                     )}
 
@@ -906,8 +876,8 @@ export default function StageCharactersEditor({
                     breathingEnabled={breathingEnabled}
                     previewEmotion={activeEmotion}
                     ui={ui}
-                    ratio={ratio}
-                    onRatioChange={nextRatio => setPreviewRatios(prev => ({ ...prev, [ch.id]: nextRatio }))}
+                    virtualSize={virtualSize}
+                    onVirtualSizeChange={setVirtualSize}
                     showEmotePreview={showEmote}
                     onToggleEmotePreview={() => setEmotePreviews(prev => ({ ...prev, [ch.id]: !prev[ch.id] }))}
                   />
