@@ -2,20 +2,21 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { STAGE_FALLBACK_ASSETS } from '@/lib/stageConfig';
 import {
-  DEFAULT_STAGE_PORTRAIT_LAYOUT,
+  DEFAULT_STAGE_LAYOUT_SETTINGS,
   fetchStageLayoutSettings,
   saveStageLayoutSettings,
   STAGE_PORTRAIT_LAYOUT_RANGES,
   stageLayoutSettingsQueryKey,
   stageLayoutSettingsStaleTime,
-  type StagePortraitLayoutConfig,
+  type StageLayoutConfig,
+  type StageLayoutSettings,
 } from '@/lib/stageLayoutSettings';
 
 type PreviewScene = 'standing_banner' | 'solo' | 'duo' | 'two_banners';
 
 const SLIDER_GROUPS: {
   title: string;
-  items: { key: keyof StagePortraitLayoutConfig; label: string; unit?: string }[];
+  items: { key: keyof StageLayoutConfig; label: string; unit?: string }[];
 }[] = [
   {
     title: '인물 등장 위치',
@@ -27,7 +28,7 @@ const SLIDER_GROUPS: {
     ],
   },
   {
-    title: '인물 크기 (모바일/세로형)',
+    title: '인물 크기',
     items: [
       { key: 'solo_height', label: '단독(1인) 인물 높이', unit: '%' },
       { key: 'solo_width', label: '단독(1인) 인물 최대 폭', unit: '%' },
@@ -48,7 +49,8 @@ const SLIDER_GROUPS: {
 
 export default function StageLayoutSettings() {
   const client = useQueryClient();
-  const [draft, setDraft] = useState<StagePortraitLayoutConfig | null>(null);
+  const [draft, setDraft] = useState<StageLayoutSettings | null>(null);
+  const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait');
   const [previewScene, setPreviewScene] = useState<PreviewScene>('standing_banner');
 
   const query = useQuery({
@@ -66,34 +68,42 @@ export default function StageLayoutSettings() {
     },
   });
 
-  const baseline = query.data ?? DEFAULT_STAGE_PORTRAIT_LAYOUT;
-  const current = draft ?? baseline;
+  const baseline = query.data ?? DEFAULT_STAGE_LAYOUT_SETTINGS;
+  const settings = draft ?? baseline;
+  const current = settings[orientation];
+  const landscape = orientation === 'landscape';
   const unavailable = query.data === undefined || mutation.isPending;
-  const changed = JSON.stringify(current) !== JSON.stringify(baseline);
+  const changed = JSON.stringify(settings) !== JSON.stringify(baseline);
 
-  function updateField(key: keyof StagePortraitLayoutConfig, value: number) {
-    setDraft(prev => ({ ...(prev ?? baseline), [key]: value }));
+  function updateField(key: keyof StageLayoutConfig, value: number) {
+    setDraft(prev => {
+      const base = prev ?? baseline;
+      return { ...base, [orientation]: { ...base[orientation], [key]: value } };
+    });
     if (!mutation.isIdle) mutation.reset();
   }
 
   function resetDefaults() {
-    setDraft({ ...DEFAULT_STAGE_PORTRAIT_LAYOUT });
+    setDraft(prev => ({
+      ...(prev ?? baseline),
+      [orientation]: { ...DEFAULT_STAGE_LAYOUT_SETTINGS[orientation] },
+    }));
     if (!mutation.isIdle) mutation.reset();
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (unavailable || !changed) return;
-    mutation.mutate(current);
+    mutation.mutate(settings);
   }
 
   return (
     <form className="rounded-lg border border-brand/30 p-4" onSubmit={handleSubmit}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="font-semibold">스테이지 모드 세로(모바일) 레이아웃</h3>
+          <h3 className="font-semibold">스테이지 모드 레이아웃</h3>
           <p className="mt-1 text-xs text-slate-400">
-            모바일·세로 화면에서 좌/우/중앙 인물 등장 위치·크기와 상단 폴백 배너 위치를 전역으로 조정해요.
+            세로(모바일)·가로(PC) 화면에서 좌/우/중앙 인물 등장 위치·크기와 폴백 배너 위치를 전역으로 조정해요.
           </p>
         </div>
         <button
@@ -104,6 +114,22 @@ export default function StageLayoutSettings() {
         >
           기본값 복원
         </button>
+      </div>
+
+      <div className="mt-3 flex gap-1 text-xs">
+        {([['portrait', '세로형 (모바일)'], ['landscape', '가로형 (PC)']] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={orientation === key}
+            onClick={() => setOrientation(key)}
+            className={`rounded-md px-2.5 py-1.5 font-medium transition-colors ${
+              orientation === key ? 'bg-brand text-white' : 'bg-surface text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       <fieldset className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[240px_1fr]" disabled={unavailable}>
@@ -130,9 +156,11 @@ export default function StageLayoutSettings() {
           </div>
 
           <div
-            className="relative aspect-[9/16] w-full max-w-[240px] overflow-hidden rounded-2xl border border-white/15 bg-slate-950 shadow-lg"
+            className={`relative w-full overflow-hidden rounded-2xl border border-white/15 bg-slate-950 shadow-lg ${
+              landscape ? 'aspect-[16/9] max-w-[360px]' : 'aspect-[9/16] max-w-[240px]'
+            }`}
             style={{
-              backgroundImage: `linear-gradient(to bottom, rgba(5,8,16,0.5), rgba(5,8,16,0.2) 45%, rgba(5,8,16,0.8)), url(${STAGE_FALLBACK_ASSETS.bgPortrait})`,
+              backgroundImage: `linear-gradient(to bottom, rgba(5,8,16,0.5), rgba(5,8,16,0.2) 45%, rgba(5,8,16,0.8)), url(${landscape ? STAGE_FALLBACK_ASSETS.bgLandscape : STAGE_FALLBACK_ASSETS.bgPortrait})`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
             }}
@@ -208,10 +236,9 @@ export default function StageLayoutSettings() {
               {previewScene === 'standing_banner' && (
                 <div
                   className="absolute right-0 flex aspect-[16/10] items-center justify-center rounded-l-md border border-sky-400/50 bg-sky-500/25 text-[10px] font-semibold text-sky-100 backdrop-blur-sm"
-                  style={{
-                    top: `${current.banner_top}%`,
-                    width: `${current.banner_width}%`,
-                  }}
+                  style={landscape
+                    ? { bottom: `${current.banner_top}%`, width: `${current.banner_width}%` }
+                    : { top: `${current.banner_top}%`, width: `${current.banner_width}%` }}
                 >
                   우측 폴백 배너
                 </div>
@@ -229,10 +256,9 @@ export default function StageLayoutSettings() {
                   </div>
                   <div
                     className="absolute right-0 flex aspect-[16/10] items-center justify-center rounded-l-md border border-amber-400/50 bg-amber-500/25 text-[10px] font-semibold text-amber-100 backdrop-blur-sm"
-                    style={{
-                      top: `${current.banner_right_stagger_top}%`,
-                      width: `${current.banner_width}%`,
-                    }}
+                    style={landscape
+                      ? { bottom: `${current.banner_right_stagger_top}%`, width: `${current.banner_width}%` }
+                      : { top: `${current.banner_right_stagger_top}%`, width: `${current.banner_width}%` }}
                   >
                     우측 배너
                   </div>
@@ -294,7 +320,7 @@ export default function StageLayoutSettings() {
               disabled={unavailable || !changed}
               className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
             >
-              {mutation.isPending ? '저장 중…' : '스테이지 세로 레이아웃 저장'}
+              {mutation.isPending ? '저장 중…' : '스테이지 레이아웃 저장'}
             </button>
             {query.isPending && <span role="status" className="text-xs text-slate-400">설정을 불러오는 중…</span>}
             {query.isError && (
@@ -309,7 +335,7 @@ export default function StageLayoutSettings() {
             )}
             {mutation.isSuccess && (
               <span role="status" className="text-xs text-emerald-300">
-                스테이지 세로 레이아웃을 저장했습니다.
+                스테이지 레이아웃을 저장했습니다.
               </span>
             )}
           </div>

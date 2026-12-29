@@ -50,12 +50,12 @@ export const STAGE_PORTRAIT_LAYOUT_RANGES: Record<keyof StagePortraitLayoutConfi
   standing_bottom: { min: -15, max: 35 },
   solo_height: { min: 45, max: 105 },
   multi_height: { min: 45, max: 105 },
-  solo_width: { min: 55, max: 140 },
-  multi_width: { min: 45, max: 125 },
+  solo_width: { min: 20, max: 140 },
+  multi_width: { min: 20, max: 125 },
   banner_top: { min: 0, max: 55 },
   banner_solo_top: { min: 0, max: 60 },
   banner_right_stagger_top: { min: 0, max: 65 },
-  banner_width: { min: 35, max: 85 },
+  banner_width: { min: 20, max: 85 },
 };
 
 function clampLayoutField(key: keyof StagePortraitLayoutConfig, value: unknown): number {
@@ -101,23 +101,109 @@ export function stagePortraitLayoutCssVars(layout: StagePortraitLayoutConfig): C
   } as CSSProperties;
 }
 
+export type StageLayoutConfig = StagePortraitLayoutConfig;
+
+/** Landscape defaults mirror the previous hard-coded StageView.css
+ * `@media (min-width: 768px) and (orientation: landscape)` rules, so
+ * existing screens look identical until an operator changes them. */
+export const DEFAULT_STAGE_LANDSCAPE_LAYOUT: StageLayoutConfig = {
+  left_x: 28,
+  right_x: 72,
+  center_x: 50,
+  standing_bottom: 0,
+  solo_height: 88,
+  multi_height: 88,
+  solo_width: 44,
+  multi_width: 44,
+  banner_top: 8,
+  banner_solo_top: 50,
+  banner_right_stagger_top: 8,
+  banner_width: 38,
+};
+
+export interface StageLayoutSettings {
+  portrait: StageLayoutConfig;
+  landscape: StageLayoutConfig;
+}
+
+export const DEFAULT_STAGE_LAYOUT_SETTINGS: StageLayoutSettings = {
+  portrait: DEFAULT_STAGE_PORTRAIT_LAYOUT,
+  landscape: DEFAULT_STAGE_LANDSCAPE_LAYOUT,
+};
+
+function normalizeLayoutWithDefaults(
+  raw: unknown,
+  defaults: StageLayoutConfig,
+): StageLayoutConfig {
+  if (!raw || typeof raw !== 'object') return { ...defaults };
+  const obj = raw as Record<string, unknown>;
+  const out = { ...defaults };
+  (Object.keys(defaults) as (keyof StageLayoutConfig)[]).forEach(key => {
+    const num = typeof obj[key] === 'number' ? (obj[key] as number) : Number(obj[key]);
+    if (!Number.isFinite(num)) return;
+    const { min, max } = STAGE_PORTRAIT_LAYOUT_RANGES[key];
+    out[key] = Math.max(min, Math.min(max, Math.round(num)));
+  });
+  return out;
+}
+
+/**
+ * Stored shape (existing `portrait_layout` jsonb column, no migration):
+ * flat portrait fields plus a nested `landscape` object. Older clients
+ * ignore the nested key; rows saved before landscape existed simply
+ * fall back to the landscape defaults.
+ */
+export function normalizeStageLayoutSettings(raw: unknown): StageLayoutSettings {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    portrait: normalizeLayoutWithDefaults(obj, DEFAULT_STAGE_PORTRAIT_LAYOUT),
+    landscape: normalizeLayoutWithDefaults(obj.landscape, DEFAULT_STAGE_LANDSCAPE_LAYOUT),
+  };
+}
+
+export function stageLandscapeLayoutCssVars(layout: StageLayoutConfig): CSSProperties {
+  return {
+    '--stage-l-left-x': `${layout.left_x}%`,
+    '--stage-l-right-x': `${layout.right_x}%`,
+    '--stage-l-center-x': `${layout.center_x}%`,
+    '--stage-l-standing-bottom': `${layout.standing_bottom}%`,
+    '--stage-l-solo-height': `${layout.solo_height}%`,
+    '--stage-l-multi-height': `${layout.multi_height}%`,
+    '--stage-l-solo-width': `${layout.solo_width}%`,
+    '--stage-l-multi-width': `${layout.multi_width}%`,
+    '--stage-l-banner-top': `${layout.banner_top}%`,
+    '--stage-l-banner-solo-top': `${layout.banner_solo_top}%`,
+    '--stage-l-banner-stagger-bottom': `${layout.banner_right_stagger_top}%`,
+    '--stage-l-banner-width': `${layout.banner_width}%`,
+  } as CSSProperties;
+}
+
+export function stageLayoutCssVars(settings: StageLayoutSettings): CSSProperties {
+  return {
+    ...stagePortraitLayoutCssVars(settings.portrait),
+    ...stageLandscapeLayoutCssVars(settings.landscape),
+  } as CSSProperties;
+}
+
 export const stageLayoutSettingsQueryKey = ['stage-layout-settings'] as const;
 export const stageLayoutSettingsStaleTime = 5 * 60_000;
 
-export async function fetchStageLayoutSettings(): Promise<StagePortraitLayoutConfig> {
+export async function fetchStageLayoutSettings(): Promise<StageLayoutSettings> {
   const { data, error } = await supabase
     .from('stage_layout_settings')
     .select('portrait_layout')
     .eq('id', 1)
     .maybeSingle();
   if (error) throw error;
-  return normalizeStagePortraitLayout(data?.portrait_layout);
+  return normalizeStageLayoutSettings(data?.portrait_layout);
 }
 
 export async function saveStageLayoutSettings(
-  next: StagePortraitLayoutConfig,
-): Promise<StagePortraitLayoutConfig> {
-  const normalized = normalizeStagePortraitLayout(next);
+  next: StageLayoutSettings,
+): Promise<StageLayoutSettings> {
+  const portrait = normalizeLayoutWithDefaults(next.portrait, DEFAULT_STAGE_PORTRAIT_LAYOUT);
+  const landscape = normalizeLayoutWithDefaults(next.landscape, DEFAULT_STAGE_LANDSCAPE_LAYOUT);
+  const normalized = { ...portrait, landscape };
   const { data, error } = await supabase
     .from('stage_layout_settings')
     .update({ portrait_layout: normalized, updated_at: new Date().toISOString() })
@@ -125,5 +211,5 @@ export async function saveStageLayoutSettings(
     .select('portrait_layout')
     .single();
   if (error || !data) throw error ?? new Error('스테이지 세로 레이아웃 설정을 저장하지 못했습니다.');
-  return normalizeStagePortraitLayout(data.portrait_layout);
+  return normalizeStageLayoutSettings(data.portrait_layout);
 }

@@ -4,7 +4,7 @@ import { ArrowUp, Bug, ChevronDown, ChevronUp, EyeOff, FastForward, FileText, Pl
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
 import { getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, stageStandingFadeMaskStyle, stageStandingRenderScale, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
-import { DEFAULT_STAGE_PORTRAIT_LAYOUT, fetchStageLayoutSettings, stageLayoutSettingsQueryKey, stageLayoutSettingsStaleTime, stagePortraitLayoutCssVars } from '@/lib/stageLayoutSettings';
+import { DEFAULT_STAGE_LAYOUT_SETTINGS, fetchStageLayoutSettings, stageLayoutCssVars, stageLayoutSettingsQueryKey, stageLayoutSettingsStaleTime } from '@/lib/stageLayoutSettings';
 import { buildLocationBackground, buildPersonaStageSlot, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
 import { sliceMarkdownForTypewriter, STAGE_TYPEWRITER_CHAR_MS } from '@/lib/stageTypewriter';
@@ -847,15 +847,15 @@ export default function StageView({
     onSend();
   }
 
-  const { data: portraitLayout = DEFAULT_STAGE_PORTRAIT_LAYOUT } = useQuery({
+  const { data: layoutSettings = DEFAULT_STAGE_LAYOUT_SETTINGS } = useQuery({
     queryKey: stageLayoutSettingsQueryKey,
     queryFn: fetchStageLayoutSettings,
     staleTime: stageLayoutSettingsStaleTime,
   });
 
   const portraitLayoutVars = useMemo(
-    () => stagePortraitLayoutCssVars(portraitLayout),
-    [portraitLayout],
+    () => stageLayoutCssVars(layoutSettings),
+    [layoutSettings],
   );
 
   const rootStyle: CSSProperties = config.ui.use_theme_colors

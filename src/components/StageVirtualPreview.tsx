@@ -1,4 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  DEFAULT_STAGE_LAYOUT_SETTINGS,
+  fetchStageLayoutSettings,
+  stageLayoutCssVars,
+  stageLayoutSettingsQueryKey,
+  stageLayoutSettingsStaleTime,
+} from '@/lib/stageLayoutSettings';
+import './stage/StageView.css';
 
 export interface StageVirtualSize {
   width: number;
@@ -33,26 +42,89 @@ export function stageVirtualOrientation(size: StageVirtualSize): 'landscape' | '
 }
 
 /**
- * Slot geometry copied from StageView.css `.stage-slot` rules so the
- * preview places standings exactly like the real stage at this size.
+ * Slot geometry copied from StageView.css `.stage-slot` rules, including
+ * the operator portrait/landscape layout variables, so the preview
+ * places standings exactly like the real stage at this size. The vars
+ * themselves are set on the virtual stage root by StageVirtualPreview.
  */
 export function stagePreviewSlotStyle(
   position: 'left' | 'right',
   size: StageVirtualSize,
 ): CSSProperties {
   const landscape = stageVirtualOrientation(size) === 'landscape';
+  const p = landscape ? 'l' : 'p';
   return {
     position: 'absolute',
-    bottom: landscape ? 0 : '9%',
-    left: landscape ? (position === 'left' ? '28%' : '72%') : position === 'left' ? '25%' : '75%',
+    bottom: `var(--stage-${p}-standing-bottom, ${landscape ? '0%' : '9%'})`,
+    left: `var(--stage-${p}-${position}-x, ${landscape ? (position === 'left' ? '28%' : '72%') : position === 'left' ? '25%' : '75%'})`,
     transform: 'translateX(-50%)',
-    height: landscape ? '88%' : '78%',
-    width: landscape ? 'min(44%, 520px)' : 'min(86%, 440px)',
+    height: `var(--stage-${p}-multi-height, ${landscape ? '88%' : '78%'})`,
+    width: landscape
+      ? 'min(var(--stage-l-multi-width, 44%), 520px)'
+      : 'min(var(--stage-p-multi-width, 86%), 440px)',
     display: 'flex',
     alignItems: 'flex-end',
     justifyContent: 'center',
     zIndex: position === 'right' ? 6 : 4,
   };
+}
+
+/**
+ * Real stage chrome replica: top HUD bar, dialogue dock (actual
+ * StageView.css dialogue classes, so min-height/padding match) and the
+ * composer dock below it. Without these the preview dialogue was a thin
+ * strip and standings looked far larger than on the real screen, where
+ * dialogue + composer cover roughly the bottom quarter.
+ */
+export function StagePreviewChrome({
+  size,
+  shape,
+  name,
+  nameColor,
+  text,
+}: {
+  size: StageVirtualSize;
+  shape: string;
+  name: string;
+  nameColor: string;
+  text: string;
+}) {
+  const wide = size.width >= 768;
+  return (
+    <>
+      <header className="stage-topbar pointer-events-none absolute inset-x-0 top-0 z-30">
+        <span className="stage-hud-btn">← 일반</span>
+        <span className="stage-hud-btn">LOG · STATUS</span>
+      </header>
+      <div className="stage-bottom-dock pointer-events-none absolute inset-x-0 bottom-0 z-30">
+        <div className={`stage-dialogue-box shape-${shape}`}>
+          <div className="stage-dialogue-inner">
+            <div className="mb-1.5 flex items-center gap-2">
+              <span className="h-4 w-[3.5px] shrink-0 rounded-full" style={{ backgroundColor: nameColor }} />
+              <span className={`truncate font-bold tracking-wide ${wide ? 'text-base' : 'text-sm'}`}>{name}</span>
+            </div>
+            <div
+              className="stage-dialogue-body"
+              style={{ fontSize: wide ? 16 : 15, lineHeight: wide ? 1.78 : 1.72 }}
+            >
+              {text}
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-[11px]">
+              <span />
+              <span className="text-xs">▼</span>
+            </div>
+          </div>
+        </div>
+        <div className="stage-composer-dock px-3 py-2">
+          <div className="mx-auto flex w-full max-w-[860px] items-end gap-2">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-base font-semibold text-slate-200">/</span>
+            <span className="flex h-9 flex-1 items-center rounded-2xl bg-white/10 px-3.5 text-sm text-slate-400">메시지 입력</span>
+            <span className="flex h-9 shrink-0 items-center justify-center rounded-full bg-brand px-3.5 text-xs font-semibold text-white">계속</span>
+          </div>
+        </div>
+      </div>
+    </>
+  );
 }
 
 /**
@@ -77,6 +149,11 @@ export default function StageVirtualPreview({
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [frameWidth, setFrameWidth] = useState(0);
+  const { data: layoutSettings = DEFAULT_STAGE_LAYOUT_SETTINGS } = useQuery({
+    queryKey: stageLayoutSettingsQueryKey,
+    queryFn: fetchStageLayoutSettings,
+    staleTime: stageLayoutSettingsStaleTime,
+  });
 
   useEffect(() => {
     const el = frameRef.current;
@@ -101,6 +178,7 @@ export default function StageVirtualPreview({
           <div
             className="absolute left-0 top-0"
             style={{
+              ...stageLayoutCssVars(layoutSettings),
               ...style,
               width: size.width,
               height: size.height,
@@ -111,7 +189,7 @@ export default function StageVirtualPreview({
               backgroundPosition: 'center',
             }}
           >
-            <div className="stage-preview-grid" />
+            <div className="stage-bg-vignette" />
             {children}
           </div>
         </div>
@@ -152,7 +230,7 @@ export default function StageVirtualPreview({
         </div>
       </div>
       <p className="text-[11px] text-slate-500">
-        {size.width}×{size.height} 화면 기준 · {orientation === 'landscape' ? '가로형 규칙 적용 중' : '세로형 규칙 적용 중'}
+        {size.width}×{size.height} 실제 스테이지 영역 기준 · {orientation === 'landscape' ? '가로형 규칙 적용 중' : '세로형 규칙 적용 중'}
       </p>
     </div>
   );

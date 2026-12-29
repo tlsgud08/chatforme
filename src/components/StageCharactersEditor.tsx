@@ -29,6 +29,7 @@ import StageEmoteBadge from './stage/StageEmoteBadge';
 import StageNameColorPicker from './StageNameColorPicker';
 import Toggle from './Toggle';
 import StageVirtualPreview, {
+  StagePreviewChrome,
   initialStageVirtualSize,
   stagePreviewSlotStyle,
   stageVirtualOrientation,
@@ -147,7 +148,7 @@ export function CharacterScaleComparison({
         size={virtualSize}
         onSizeChange={onVirtualSizeChange}
         style={dialoguePreviewStyle}
-        backgroundImage={`linear-gradient(to top, rgba(9,13,22,0.72), rgba(9,13,22,0.22)), url(${sampleBg})`}
+        backgroundImage={`url(${sampleBg})`}
       >
 
         {/* Top corner scale pills so they never cover the dialogue box */}
@@ -224,23 +225,13 @@ export function CharacterScaleComparison({
             )}
           </div>
 
-        {/* Bottom dialogue box overlay matching actual stage chat box */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
-          <div className={`stage-dialogue-preview shape-${ui.dialogue_shape}`}>
-            <div className="mb-0.5 flex items-center gap-1.5">
-              <span
-                className="h-3 w-[2.5px] rounded-full"
-                style={{ backgroundColor: charColorCss }}
-              />
-              <span className="truncate text-sm font-bold tracking-wide">
-                {character.name.trim() || '현재 인물'}
-              </span>
-            </div>
-            <p className="line-clamp-2 text-[15px] leading-relaxed opacity-90">
-              대사창이 이 높이까지 올라와요. 얼굴과 상체가 잘 보이도록 크기와 위치를 맞춰 보세요.
-            </p>
-          </div>
-        </div>
+        <StagePreviewChrome
+          size={virtualSize}
+          shape={ui.dialogue_shape}
+          name={character.name.trim() || '현재 인물'}
+          nameColor={charColorCss}
+          text="대사창이 이 높이까지 올라와요. 얼굴과 상체가 잘 보이도록 크기와 위치를 맞춰 보세요."
+        />
       </StageVirtualPreview>
     </div>
   );
