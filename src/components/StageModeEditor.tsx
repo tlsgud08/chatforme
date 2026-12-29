@@ -405,7 +405,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
               <CachedImage
                 src={sampleCharImg}
                 alt={sampleSpeaker}
-                className={`stage-standing-figure pointer-events-none absolute bottom-0 left-1/2 h-[82%] -translate-x-1/2 object-contain object-bottom ${stage.breathing_enabled ? 'is-breathing' : ''}`}
+                className={`stage-standing-figure pointer-events-none absolute bottom-0 left-1/2 h-[82%] w-auto max-w-none -translate-x-1/2 object-contain object-bottom ${stage.breathing_enabled ? 'is-breathing' : ''}`}
                 style={{ ...(firstChar ? stageStandingFadeMaskStyle(firstChar) : undefined), '--stage-scale': 1, '--stage-offset-y': '0%', '--stage-flip': firstChar?.flip ? -1 : 1 } as CSSProperties}
               />
 
