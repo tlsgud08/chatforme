@@ -9,6 +9,7 @@ import {
   resolveCharacterImageUrl,
   resolveCharacterScale,
   resolveLocationImageUrl,
+  clampStageLayerPriority,
   shouldAutoFlipForPosition,
   STAGE_SPEAKER_PALETTE,
   STAGE_THEME_COLOR,
@@ -52,6 +53,7 @@ export interface StageSlotCharacter {
   portraitScale: number;
   portraitOffsetY: number;
   portraitEdgeOffset: number;
+  layerPriority: number;
   bottomFade: boolean;
   leftFade: number;
   rightFade: number;
@@ -398,6 +400,7 @@ function makeSlotCharacter(
     portraitEdgeOffset: character?.sync_orientation === false
       ? (character.portrait_edge_offset ?? character.edge_offset ?? 0)
       : (character?.edge_offset ?? 0),
+    layerPriority: clampStageLayerPriority(character?.layer_priority),
     bottomFade: character?.bottom_fade === true,
     leftFade: character?.left_fade ?? 0,
     rightFade: character?.right_fade ?? 0,

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUp, Bug, ChevronDown, ChevronUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight, X } from 'lucide-react';
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
-import { getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, stageStandingFadeMaskStyle, stageStandingRenderScale, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
+import { getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, stageStandingFadeMaskStyle, stageStandingLayerZIndex, stageStandingRenderScale, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { DEFAULT_STAGE_LAYOUT_SETTINGS, fetchStageLayoutSettings, stageLayoutCssVars, stageLayoutSettingsQueryKey, stageLayoutSettingsStaleTime } from '@/lib/stageLayoutSettings';
 import { buildLocationBackground, buildPersonaStageSlot, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
@@ -285,6 +285,7 @@ function renderStandingEntry(
       key={exitingKey ?? slot.characterId}
       aria-hidden={isExiting || undefined}
       className={`stage-slot pos-${position} ${isSoloStanding ? 'is-solo' : ''} ${isSpeaking ? 'is-speaking' : ''} ${isExiting ? 'is-exiting' : ''}`}
+      style={{ zIndex: stageStandingLayerZIndex(slot.layerPriority, { center: position === 'center', speaking: isSpeaking, exiting: isExiting }) }}
     >
       <div className={`stage-slot-presence ${presenceClass}`}>
         <div

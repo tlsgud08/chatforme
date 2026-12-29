@@ -87,6 +87,8 @@ export interface StageCharacter {
   auto_flip?: boolean;
   /** Default facing direction of the source artwork (default 'right'). */
   facing?: StageCharacterFacing;
+  /** Standing layer priority (0~8, default 3); higher renders in front of other standings, always above fallback banners. */
+  layer_priority?: number;
   /** Softly fade out the lower edge of cowboy-shot standing artwork (default false). */
   bottom_fade?: boolean;
   /** Left-edge fade width as % of image width (0~50, default 0 = off). */
@@ -280,6 +282,33 @@ export function clampEmoteOffsetY(value: unknown): number {
   return Math.max(-25, Math.min(40, Math.round(num)));
 }
 
+/** Default standing layer priority when a character has none stored. */
+export const DEFAULT_STAGE_LAYER_PRIORITY = 3;
+
+/** Standing layer priority (0~8, default 3); higher renders in front. */
+export function clampStageLayerPriority(value: unknown): number {
+  if (value === undefined || value === null || value === '') return DEFAULT_STAGE_LAYER_PRIORITY;
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_STAGE_LAYER_PRIORITY;
+  return Math.max(0, Math.min(8, Math.round(num)));
+}
+
+/**
+ * z-index inside the standing layer for a layer priority. One priority step
+ * outweighs the center/speaking/exiting tie-breakers, so priority strictly
+ * decides order between standings; the standing layer container itself sits
+ * above the fallback banner layer, so every priority stays above banners.
+ * At the default priority this preserves the old order (side 4, center 5,
+ * speaking 6).
+ */
+export function stageStandingLayerZIndex(
+  layerPriority: unknown,
+  options?: { center?: boolean; speaking?: boolean; exiting?: boolean },
+): number {
+  const base = 4 + (clampStageLayerPriority(layerPriority) - DEFAULT_STAGE_LAYER_PRIORITY) * 4;
+  return base + (options?.center ? 1 : 0) + (options?.speaking ? 2 : 0) - (options?.exiting ? 1 : 0);
+}
+
 /** Side fade width as % of image width (0~50, default 0 = off). */
 export function clampSideFade(value: unknown): number {
   const num = typeof value === 'number' ? value : Number(value);
@@ -397,6 +426,7 @@ export function normalizeStageCharacters(raw: unknown): StageCharacter[] {
           : clampOffsetY(item.edge_offset),
         auto_flip: item.auto_flip === true,
         facing: item.facing === 'left' ? 'left' : 'right',
+        layer_priority: clampStageLayerPriority(item.layer_priority),
         bottom_fade: item.bottom_fade === true,
         left_fade: clampSideFade(item.left_fade),
         right_fade: clampSideFade(item.right_fade),
