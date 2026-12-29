@@ -459,6 +459,31 @@ try {
   assert.ok(basicImageAt < syncToggleAt && syncToggleAt < autoFlipAt, 'auto-flip/fade merged below sync toggle');
   assert.ok(charactersEditor.includes('현재 편집 대상 (미리보기 크기에서 자동 결정)'), 'editing target derived, not toggled');
 
+  // Standing layer priority: 0~8, default 3, stored in the existing character
+  // config JSON (no migration). One step outweighs center/speaking tie-breakers,
+  // and the standing layer container keeps every priority above banners.
+  assert.equal(mod.clampStageLayerPriority(undefined), 3);
+  assert.equal(mod.clampStageLayerPriority(''), 3);
+  assert.equal(mod.clampStageLayerPriority('nope'), 3);
+  assert.equal(mod.clampStageLayerPriority(-2), 0);
+  assert.equal(mod.clampStageLayerPriority(99), 8);
+  assert.equal(mod.clampStageLayerPriority('5'), 5);
+  assert.equal(mod.normalizeStageCharacters([{ id: 'a', name: 'A' }])[0].layer_priority, 3, 'missing layer defaults to 3');
+  assert.equal(mod.normalizeStageCharacters([{ id: 'a', name: 'A', layer_priority: 7 }])[0].layer_priority, 7);
+  assert.ok(mod.stageStandingLayerZIndex(4) > mod.stageStandingLayerZIndex(3, { center: true, speaking: true }), 'priority step beats tie-breakers');
+  assert.ok(mod.stageStandingLayerZIndex(0, { speaking: true }) < mod.stageStandingLayerZIndex(1), 'speaking does not jump a priority step');
+  assert.equal(mod.stageStandingLayerZIndex(3), 4, 'default side order preserved');
+  assert.equal(mod.stageStandingLayerZIndex(3, { center: true }), 5, 'default center order preserved');
+  assert.equal(mod.stageStandingLayerZIndex(3, { speaking: true }), 6, 'default speaking order preserved');
+  const layerAt = charactersEditor.indexOf('레이어 우선순위 (0~8, 높을수록 앞)');
+  const facingAt = charactersEditor.indexOf('이미지 기본 방향');
+  const bottomFadeAt = charactersEditor.indexOf('하단부 페이드');
+  assert.ok(facingAt < layerAt && layerAt < bottomFadeAt, 'layer input below basic facing, above bottom fade');
+  assert.ok(charactersEditor.includes('inputMode="numeric"') && charactersEditor.includes('maxLength={1}'), 'small text input for layer priority');
+  const stageViewSrc = readFileSync(new URL('../src/components/stage/StageView.tsx', import.meta.url), 'utf8');
+  assert.ok(stageViewSrc.includes('stageStandingLayerZIndex(slot.layerPriority'), 'real stage applies layer priority');
+  assert.ok(virtualPreview.includes('stageStandingLayerZIndex(layerPriority'), 'preview applies layer priority');
+
   console.log('Stage config & prompt scoping tests passed.');
 } finally {
   unlinkSync(tempFile);

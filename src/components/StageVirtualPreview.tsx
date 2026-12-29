@@ -7,6 +7,7 @@ import {
   stageLayoutSettingsQueryKey,
   stageLayoutSettingsStaleTime,
 } from '@/lib/stageLayoutSettings';
+import { stageStandingLayerZIndex } from '@/lib/stageConfig';
 import './stage/StageView.css';
 
 export interface StageVirtualSize {
@@ -50,6 +51,8 @@ export function stageVirtualOrientation(size: StageVirtualSize): 'landscape' | '
 export function stagePreviewSlotStyle(
   position: 'left' | 'right',
   size: StageVirtualSize,
+  layerPriority?: number,
+  speaking?: boolean,
 ): CSSProperties {
   const landscape = stageVirtualOrientation(size) === 'landscape';
   const p = landscape ? 'l' : 'p';
@@ -65,7 +68,7 @@ export function stagePreviewSlotStyle(
     display: 'flex',
     alignItems: 'flex-end',
     justifyContent: 'center',
-    zIndex: position === 'right' ? 6 : 4,
+    zIndex: stageStandingLayerZIndex(layerPriority, { speaking }),
   };
 }
 

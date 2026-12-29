@@ -4,6 +4,7 @@ import {
   clampEmoteOffsetX,
   clampEmoteOffsetY,
   clampOffsetY,
+  clampStageLayerPriority,
   clampScale,
   clampSideFade,
   stageStandingFadeMaskStyle,
@@ -166,7 +167,7 @@ export function CharacterScaleComparison({
 
         {/* Standing figures — real StageView slot geometry at the virtual size */}
           {comparePeer ? (
-            <div style={stagePreviewSlotStyle('left', virtualSize)}>
+            <div style={stagePreviewSlotStyle('left', virtualSize, comparePeer.layer_priority)}>
               <div
                 className={`stage-breathe-wrap ${breathingEnabled ? 'is-breathing' : ''}`}
                 style={{ '--stage-breathe-delay': '-1.7s' } as CSSProperties}
@@ -196,7 +197,7 @@ export function CharacterScaleComparison({
             </div>
           )}
 
-          <div style={stagePreviewSlotStyle('right', virtualSize)}>
+          <div style={stagePreviewSlotStyle('right', virtualSize, character.layer_priority, true)}>
             <div
               className={`stage-breathe-wrap ${breathingEnabled ? 'is-breathing' : ''}`}
               style={{ '--stage-breathe-delay': '0s' } as CSSProperties}
@@ -269,6 +270,7 @@ export default function StageCharactersEditor({
       portrait_edge_offset: 0,
       auto_flip: false,
       facing: 'right',
+      layer_priority: 3,
       bottom_fade: false,
       left_fade: 0,
       right_fade: 0,
@@ -666,6 +668,26 @@ export default function StageCharactersEditor({
                     </div>
                   </div>
                 )}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2">
+                  <span className="text-[11px] text-slate-400">레이어 우선순위 (0~8, 높을수록 앞)</span>
+                  <div className="flex rounded-lg bg-surface p-0.5 text-[11px]">
+                    <input
+                      key={`${ch.id}:${clampStageLayerPriority(ch.layer_priority)}`}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-8]"
+                      maxLength={1}
+                      defaultValue={clampStageLayerPriority(ch.layer_priority)}
+                      aria-label={`${ch.name || `인물 ${idx + 1}`} 레이어 우선순위`}
+                      onChange={e => {
+                        const raw = e.target.value.trim();
+                        if (/^[0-8]$/.test(raw)) patchCharacter(ch.id, { layer_priority: clampStageLayerPriority(raw) });
+                      }}
+                      onBlur={e => { e.currentTarget.value = String(clampStageLayerPriority(ch.layer_priority)); }}
+                      className="w-10 rounded-md bg-transparent px-2.5 py-1 text-center text-slate-100 outline-none"
+                    />
+                  </div>
+                </div>
                 <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2">
                   <div>
                     <span className="text-xs font-medium text-slate-200">하단부 페이드</span>
