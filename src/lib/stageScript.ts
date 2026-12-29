@@ -661,6 +661,68 @@ function autoPlaceSpeaker(
 
 const PRECIPITATION_FILTERS = new Set<StagePersistentEffect>(['rain', 'snow', 'petals']);
 
+/**
+ * Resolve one {{bg::...}} value. Returns null for keep/empty (no change),
+ * otherwise the background to apply (null background means explicitly off).
+ */
+export function resolveBackgroundDirective(
+  rawValue: string,
+  config: StageWorkConfig,
+): { background: StageBackgroundState | null } | null {
+  const value = rawValue.trim();
+  if (!value) return null;
+  const lower = value.toLowerCase();
+  if (lower === 'keep') return null;
+  if (lower === 'off' || lower === 'none' || lower === 'clear') {
+    return { background: null };
+  }
+  const lastColon = value.lastIndexOf(':');
+  let locName = value;
+  let period: 'day' | 'night' | null = null;
+  if (lastColon > 0) {
+    const maybePeriod = normalizePeriod(value.slice(lastColon + 1));
+    if (maybePeriod) {
+      locName = value.slice(0, lastColon).trim();
+      period = maybePeriod;
+    }
+  }
+  const matched = config.locations.find(
+    loc => loc.name.trim().toLowerCase() === locName.toLowerCase(),
+  );
+  const defaultLocation = getDefaultLocation(config.locations);
+  const targetLocation = matched ?? defaultLocation;
+  if (targetLocation) {
+    return { background: buildLocationBackground(targetLocation, period) };
+  }
+  return {
+    background: {
+      locationName: locName,
+      period,
+      imageUrl: '',
+      landscapeImageUrl: '',
+      portraitImageUrl: '',
+    },
+  };
+}
+
+/**
+ * Last decisive {{bg::...}} in a message, for restoring the background from
+ * messages before the loaded range. Returns null when the message has no
+ * decisive tag (none, or keep only), so callers keep looking further back.
+ */
+export function resolveStageBackgroundFromContent(
+  content: string,
+  rawConfig: StageWorkConfig | null | undefined,
+): { background: StageBackgroundState | null } | null {
+  const config = normalizeStageConfig(rawConfig);
+  let result: { background: StageBackgroundState | null } | null = null;
+  for (const match of content.matchAll(/\{\{bg::([^{}]*)\}\}/gi)) {
+    const resolved = resolveBackgroundDirective(match[1], config);
+    if (resolved) result = resolved;
+  }
+  return result;
+}
+
 function applyDirective(
   state: StageSceneState,
   kind: StageDirectiveKind,
@@ -673,37 +735,8 @@ function applyDirective(
   const lower = value.toLowerCase();
 
   if (kind === 'bg') {
-    if (lower === 'keep') return false;
-    if (lower === 'off' || lower === 'none' || lower === 'clear') {
-      state.background = null;
-      return false;
-    }
-    const lastColon = value.lastIndexOf(':');
-    let locName = value;
-    let period: 'day' | 'night' | null = null;
-    if (lastColon > 0) {
-      const maybePeriod = normalizePeriod(value.slice(lastColon + 1));
-      if (maybePeriod) {
-        locName = value.slice(0, lastColon).trim();
-        period = maybePeriod;
-      }
-    }
-    const matched = config.locations.find(
-      loc => loc.name.trim().toLowerCase() === locName.toLowerCase(),
-    );
-    const defaultLocation = getDefaultLocation(config.locations);
-    const targetLocation = matched ?? defaultLocation;
-    if (targetLocation) {
-      state.background = buildLocationBackground(targetLocation, period);
-    } else {
-      state.background = {
-        locationName: locName,
-        period,
-        imageUrl: '',
-        landscapeImageUrl: '',
-        portraitImageUrl: '',
-      };
-    }
+    const resolved = resolveBackgroundDirective(value, config);
+    if (resolved) state.background = resolved.background;
     return false;
   }
 
@@ -1402,10 +1435,23 @@ export function parseStageConversation(
   rawConfig: StageWorkConfig | null | undefined,
   cutMode?: StageCutMode,
   persona?: StagePersonaOption | null,
+  options?: {
+    /**
+     * Background restored from before the loaded range. Present-but-null
+     * means explicitly off; omitting it keeps the default location.
+     */
+    initialBackground?: StageBackgroundState | null;
+  },
 ): ParsedStageConversation {
   const config = normalizeStageConfig(rawConfig);
   const resolvedCutMode = cutMode ?? config.default_cut_mode;
   let state = createInitialSceneState(config);
+  if (options && 'initialBackground' in options) {
+    state = {
+      ...state,
+      background: options.initialBackground ? { ...options.initialBackground } : null,
+    };
+  }
   let latestStatusBlock: string | null = null;
   const parsedMessages: ParsedStageMessage[] = [];
   const allBeats: StageBeat[] = [];

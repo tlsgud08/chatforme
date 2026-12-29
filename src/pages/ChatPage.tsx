@@ -1672,6 +1672,7 @@ export default function ChatPage() {
         <div className="min-h-0 flex-1">
           <StageView
             title={currentSession.title || work.title}
+            sessionId={sessionId}
             personaName={persona?.name ?? null}
             personaStageImage={persona?.stage_image ?? null}
             stageConfig={effectiveStageConfig}
