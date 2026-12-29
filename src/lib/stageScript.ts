@@ -97,6 +97,9 @@ export interface StageSceneState {
   // Fallback banners from earlier turns, hidden until their character
   // appears again (so the banner image is not lost between turns).
   rememberedCards?: Record<'left' | 'right', StageSlotCharacter | null>;
+  // Standings from earlier turns, hidden until their character appears
+  // again (dialogue or explicit placement), restored to their old side.
+  rememberedSlots?: Record<'left' | 'right', StageSlotCharacter | null>;
   comm: StageCommState | null;
   cutscene: StageCutsceneState | null;
   activeSpeakerId: string | null;
@@ -166,6 +169,7 @@ export function createInitialSceneState(config?: StageWorkConfig | null): StageS
     slots: { left: null, center: null, right: null },
     cards: { left: null, right: null },
     rememberedCards: { left: null, right: null },
+    rememberedSlots: { left: null, right: null },
     comm: null,
     cutscene: null,
     activeSpeakerId: null,
@@ -192,6 +196,10 @@ function cloneSceneState(state: StageSceneState): StageSceneState {
     rememberedCards: {
       left: state.rememberedCards?.left ? { ...state.rememberedCards.left } : null,
       right: state.rememberedCards?.right ? { ...state.rememberedCards.right } : null,
+    },
+    rememberedSlots: {
+      left: state.rememberedSlots?.left ? { ...state.rememberedSlots.left } : null,
+      right: state.rememberedSlots?.right ? { ...state.rememberedSlots.right } : null,
     },
     comm: state.comm ? { ...state.comm } : null,
     cutscene: state.cutscene ? { ...state.cutscene } : null,
@@ -484,6 +492,30 @@ function hideCardsFromPreviousTurn(state: StageSceneState): void {
   }
 }
 
+function rememberedSlotsOf(state: StageSceneState): Record<'left' | 'right', StageSlotCharacter | null> {
+  if (!state.rememberedSlots) state.rememberedSlots = { left: null, right: null };
+  return state.rememberedSlots;
+}
+
+/**
+ * A standing belongs to the turn its character appears in, same as a
+ * fallback banner. At each new message, visible standings move to
+ * rememberedSlots (hidden); they are restored to their old side only if
+ * the same character speaks or is placed again, so a standing never
+ * lingers into a turn where its character is absent.
+ */
+function hideSlotsFromPreviousTurn(state: StageSceneState): void {
+  const remembered = rememberedSlotsOf(state);
+  for (const side of ['left', 'right'] as const) {
+    const slot = state.slots[side];
+    if (!slot) continue;
+    removeCharacterFromCards(remembered, slot.characterId);
+    remembered[side] = slot;
+    state.slots[side] = null;
+  }
+  state.slots.center = null;
+}
+
 function placeStandingSlot(
   state: StageSceneState,
   slot: StageSlotCharacter,
@@ -491,7 +523,11 @@ function placeStandingSlot(
 ): void {
   removeCharacterFromCards(state.cards, slot.characterId);
   removeCharacterFromCards(rememberedCardsOf(state), slot.characterId);
+  removeCharacterFromCards(rememberedSlotsOf(state), slot.characterId);
   state.slots.center = null;
+  const displaced = (['left', 'right'] as const)
+    .map(side => ({ side, occupant: state.slots[side] }))
+    .filter(({ occupant }) => occupant && occupant.characterId !== slot.characterId);
   const existingPos = findSlotOfCharacter(state.slots, slot.characterId);
   const existingSide: 'left' | 'right' | null =
     existingPos === 'left' || existingPos === 'right' ? existingPos : null;
@@ -513,6 +549,13 @@ function placeStandingSlot(
       state.slots.left.lastSpokenSeq <= state.slots.right.lastSpokenSeq ? 'left' : 'right';
     state.slots[oldestSide] = slot;
   }
+  // A standing displaced by replacement is remembered, not lost: it
+  // returns to its old side if it appears again.
+  for (const { side, occupant } of displaced) {
+    if (occupant && !findSlotOfCharacter(state.slots, occupant.characterId)) {
+      rememberedSlotsOf(state)[side] = occupant;
+    }
+  }
   syncSlotsFlip(state.slots);
 }
 
@@ -523,6 +566,7 @@ function placeCardSlot(
 ): void {
   removeCharacterFromSlots(state.slots, slot.characterId);
   removeCharacterFromCards(rememberedCardsOf(state), slot.characterId);
+  removeCharacterFromCards(rememberedSlotsOf(state), slot.characterId);
   const existingSide = findCardOfCharacter(state.cards, slot.characterId);
 
   if (explicitSide) {
@@ -561,19 +605,27 @@ function autoPlaceSpeaker(
   const rememberedSide = !existingSlotPos && !existingCardSide
     ? findCardOfCharacter(rememberedCardsOf(state), characterId)
     : null;
+  const rememberedSlotSide = !existingSlotPos && !existingCardSide && !rememberedSide
+    ? findCardOfCharacter(rememberedSlotsOf(state), characterId)
+    : null;
   const existing = existingSlotPos
     ? state.slots[existingSlotPos]
     : existingCardSide
       ? state.cards[existingCardSide]
       : rememberedSide
         ? rememberedCardsOf(state)[rememberedSide]
-        : null;
+        : rememberedSlotSide
+          ? rememberedSlotsOf(state)[rememberedSlotSide]
+          : null;
 
   if (existing) {
-    // Character reappeared this turn: restore its hidden fallback banner.
+    // Character reappeared this turn: restore its hidden banner/standing.
     if (rememberedSide) {
       removeCharacterFromCards(rememberedCardsOf(state), characterId);
       placeCardSlot(state, existing, rememberedSide);
+    } else if (rememberedSlotSide) {
+      removeCharacterFromCards(rememberedSlotsOf(state), characterId);
+      placeStandingSlot(state, existing, rememberedSlotSide);
     }
     existing.lastSpokenSeq = seq;
     if (state.pendingEmotes[characterId]) {
@@ -773,6 +825,7 @@ function applyDirective(
       state.slots = { left: null, center: null, right: null };
       state.cards = { left: null, right: null };
       state.rememberedCards = { left: null, right: null };
+      state.rememberedSlots = { left: null, right: null };
       return true;
     }
     const entries = value.split(',').map(s => s.trim()).filter(Boolean);
@@ -824,6 +877,7 @@ function applyDirective(
         removeCharacterFromSlots(state.slots, charId);
         removeCharacterFromCards(state.cards, charId);
         removeCharacterFromCards(rememberedCardsOf(state), charId);
+        removeCharacterFromCards(rememberedSlotsOf(state), charId);
         continue;
       }
 
@@ -832,13 +886,18 @@ function applyDirective(
       const rememberedCard = !existingPos && !existingCard
         ? findCardOfCharacter(rememberedCardsOf(state), charId)
         : null;
+      const rememberedSlot = !existingPos && !existingCard && !rememberedCard
+        ? findCardOfCharacter(rememberedSlotsOf(state), charId)
+        : null;
       const prevSlot = existingPos
         ? state.slots[existingPos]
         : existingCard
           ? state.cards[existingCard]
           : rememberedCard
             ? rememberedCardsOf(state)[rememberedCard]
-            : null;
+            : rememberedSlot
+              ? rememberedSlotsOf(state)[rememberedSlot]
+              : null;
       const nextSlot = makeSlotCharacter(matched, charName, emotion, motion, seq, prevSlot);
       if (state.pendingEmotes[charId]) {
         nextSlot.emote = state.pendingEmotes[charId];
@@ -848,9 +907,9 @@ function applyDirective(
       }
 
       if (nextSlot.displayStyle === 'card') {
-        placeCardSlot(state, nextSlot, explicitSide);
+        placeCardSlot(state, nextSlot, explicitSide ?? rememberedCard);
       } else {
-        placeStandingSlot(state, nextSlot, explicitSide);
+        placeStandingSlot(state, nextSlot, explicitSide ?? rememberedSlot);
       }
     }
     return true;
@@ -1066,6 +1125,7 @@ export function parseStageMessage(
   // Fallback banners are per-turn: hide last turn's banners until their
   // character appears again in this message.
   hideCardsFromPreviousTurn(state);
+  hideSlotsFromPreviousTurn(state);
 
   if (message.role === 'user') {
     const cleanText = stripStageDirectives(stripSyncDateTags(stripThemeDirectives(message.content))).trim();
