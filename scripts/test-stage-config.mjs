@@ -434,6 +434,12 @@ try {
   assert.ok(virtualPreview.includes('size.width >= 768'), 'landscape rule matches StageView media query');
   assert.ok(virtualPreview.includes('--stage-${p}-multi-height') && virtualPreview.includes("'88%'") && virtualPreview.includes("'78%'"), 'slot heights use operator layout vars with StageView defaults');
   assert.ok(virtualPreview.includes('StagePreviewChrome') && virtualPreview.includes('stage-dialogue-body') && virtualPreview.includes('stage-composer-dock'), 'preview includes real dialogue + composer chrome');
+  // StageView.css .stage-topbar/.stage-bottom-dock are position:relative for
+  // the real flex-column stage; that overrides Tailwind `absolute` at equal
+  // specificity, so preview chrome must pin absolute positioning inline or
+  // the dialogue/composer render at the top with standings below them.
+  assert.ok(virtualPreview.includes("style={{ position: 'absolute', top: 0"), 'preview topbar pinned absolute inline');
+  assert.ok(virtualPreview.includes("style={{ position: 'absolute', bottom: 0"), 'preview bottom dock pinned absolute inline');
   assert.ok(virtualPreview.includes('stageLayoutCssVars'), 'preview applies operator layout settings');
   const layoutLib = readFileSync(new URL('../src/lib/stageLayoutSettings.ts', import.meta.url), 'utf8');
   assert.ok(layoutLib.includes('DEFAULT_STAGE_LANDSCAPE_LAYOUT') && layoutLib.includes('obj.landscape'), 'landscape layout stored nested in existing jsonb, no migration');
