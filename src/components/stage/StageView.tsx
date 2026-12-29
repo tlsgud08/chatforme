@@ -597,8 +597,21 @@ export default function StageView({
 
   const baseState = currentBeat?.state ?? parsed.latestState;
 
-  const previewLeft = debugMode && config.characters.find(c => c.id === debugOverride.previewSides.left);
-  const previewRight = debugMode && config.characters.find(c => c.id === debugOverride.previewSides.right);
+  const fallbackPersonaSlot = useMemo(
+    () => buildPersonaStageSlot({ name: personaName, stageImage: personaStageImage ?? null }),
+    [personaName, personaStageImage],
+  );
+
+  const { previewSides } = debugOverride;
+  const [previewLeft, previewRight] = useMemo(() => {
+    const resolve = (id: string | null) => {
+      if (!debugMode || !id) return null;
+      if (id === '__persona__') return fallbackPersonaSlot;
+      const character = config.characters.find(c => c.id === id);
+      return character ? buildStagePreviewSlot(character) : null;
+    };
+    return [resolve(previewSides.left), resolve(previewSides.right)];
+  }, [debugMode, previewSides, fallbackPersonaSlot, config.characters]);
   const preview = !!(previewLeft || previewRight);
 
   const currentState: StageSceneState = useMemo(() => {
@@ -663,9 +676,9 @@ export default function StageView({
       instantEffects,
       activeSpeakerId: preview ? null : baseState.activeSpeakerId,
       slots: preview ? {
-        left: previewLeft ? applySlotMod(buildStagePreviewSlot(previewLeft)) : null,
+        left: applySlotMod(previewLeft),
         center: null,
-        right: previewRight ? applySlotMod(buildStagePreviewSlot(previewRight)) : null,
+        right: applySlotMod(previewRight),
       } : {
         left: applySlotMod(baseState.slots.left),
         center: applySlotMod(baseState.slots.center),
@@ -979,11 +992,6 @@ export default function StageView({
     const timer = window.setTimeout(() => setLocationBanner(null), 2600);
     return () => window.clearTimeout(timer);
   }, [locationKey, currentState.background?.locationName, currentState.background?.period]);
-
-  const fallbackPersonaSlot = useMemo(
-    () => buildPersonaStageSlot({ name: personaName, stageImage: personaStageImage ?? null }),
-    [personaName, personaStageImage],
-  );
 
   const activeStageEntries = useMemo<ActiveStageEntry[]>(() => {
     const withPosFlip = (slot: StageSlotCharacter, pos: StageSlotPosition): StageSlotCharacter => {
@@ -1637,41 +1645,49 @@ export default function StageView({
               </div>
             )}
 
-            {config.characters.length > 0 && (
-              <div>
-                <p className="mb-1.5 font-semibold text-slate-300">인물 미리보기</p>
-                <div className="space-y-1.5">
-                  {config.characters.map((character, index) => {
-                    const name = character.name.trim() || character.full_name.trim() || character.aliases?.[0] || `인물 ${index + 1}`;
-                    return (
-                      <div key={character.id} className="flex items-center gap-1.5">
-                        <span className="min-w-0 flex-1 break-words">{name}</span>
-                        {(['left', 'right'] as const).map(side => {
-                          const active = debugOverride.previewSides[side] === character.id;
-                          const label = side === 'left' ? '왼쪽' : '오른쪽';
-                          return (
-                            <button
-                              key={side}
-                              type="button"
-                              aria-label={`${name} ${label}`}
-                              aria-pressed={active}
-                              onClick={() => setDebugOverride(p => ({
-                                ...p,
-                                previewSides: toggleStagePreviewSide(p.previewSides, side, character.id),
-                                cutsceneId: null,
-                              }))}
-                              className={`w-16 shrink-0 rounded-md border py-1.5 ${active ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
-                            >
-                              {label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
-                </div>
+            <div>
+              <p className="mb-1.5 font-semibold text-slate-300">인물 미리보기</p>
+              <div className="space-y-1.5">
+                {[
+                  { id: '__persona__', name: `PC · ${personaName?.trim() || '나'}`, disabled: !fallbackPersonaSlot },
+                  ...config.characters.map((character, index) => ({
+                    id: character.id,
+                    name: character.name.trim() || character.full_name.trim() || character.aliases?.[0] || `인물 ${index + 1}`,
+                    disabled: false,
+                  })),
+                ].map(({ id, name, disabled }) => {
+                  return (
+                    <div key={id} className="flex items-center gap-1.5">
+                      <span className="min-w-0 flex-1 break-words">
+                        {name}
+                        {disabled && <small className="block text-slate-400">페르소나 스테이지 이미지를 설정하고 켜 주세요.</small>}
+                      </span>
+                      {(['left', 'right'] as const).map(side => {
+                        const active = !disabled && previewSides[side] === id;
+                        const label = side === 'left' ? '왼쪽' : '오른쪽';
+                        return (
+                          <button
+                            key={side}
+                            type="button"
+                            aria-label={`${name} ${label}`}
+                            disabled={disabled}
+                            aria-pressed={active}
+                            onClick={() => setDebugOverride(p => ({
+                              ...p,
+                              previewSides: toggleStagePreviewSide(p.previewSides, side, id),
+                              cutsceneId: null,
+                            }))}
+                            className={`w-16 shrink-0 rounded-md border py-1.5 disabled:opacity-40 ${active ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
               </div>
-            )}
+            </div>
 
             {/* Registered Cutscenes */}
             {config.cutscenes.length > 0 && (
