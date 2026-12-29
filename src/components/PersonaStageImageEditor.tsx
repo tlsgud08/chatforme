@@ -15,6 +15,12 @@ import {
 import CachedImage from './CachedImage';
 import StageNameColorPicker from './StageNameColorPicker';
 import Toggle from './Toggle';
+import StageVirtualPreview, {
+  initialStageVirtualSize,
+  stagePreviewSlotStyle,
+  stageVirtualOrientation,
+  type StageVirtualSize,
+} from './StageVirtualPreview';
 import './StageModeEditor.css';
 
 interface Props {
@@ -25,7 +31,8 @@ interface Props {
 
 export default function PersonaStageImageEditor({ value, personaName, onChange }: Props) {
   const cfg = normalizePersonaStageImage(value);
-  const [ratio, setRatio] = useState<'landscape' | 'portrait'>('landscape');
+  const [virtualSize, setVirtualSize] = useState<StageVirtualSize>(() => initialStageVirtualSize());
+  const ratio = stageVirtualOrientation(virtualSize);
 
   function patch(change: Partial<PersonaStageImageConfig>) {
     onChange({ ...cfg, ...change });
@@ -173,36 +180,15 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] text-slate-400">미리보기</span>
-              <div className="flex rounded-md bg-surface p-0.5 text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => setRatio('landscape')}
-                  className={`rounded px-1.5 py-0.5 ${ratio === 'landscape' ? 'bg-brand text-white' : 'text-slate-400'}`}
-                >
-                  가로형
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRatio('portrait')}
-                  className={`rounded px-1.5 py-0.5 ${ratio === 'portrait' ? 'bg-brand text-white' : 'text-slate-400'}`}
-                >
-                  세로형
-                </button>
-              </div>
             </div>
 
-            <div
-              className={`stage-preview-stage mx-auto w-full ${ratio === 'portrait' ? 'aspect-[9/14] max-w-[180px]' : 'aspect-[16/9] max-w-[320px]'}`}
-              style={{
-                ...dialoguePreviewStyle,
-                backgroundImage: `linear-gradient(to top, rgba(9,13,22,0.72), rgba(9,13,22,0.22)), url(${sampleBg})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-              }}
+            <StageVirtualPreview
+              size={virtualSize}
+              onSizeChange={setVirtualSize}
+              style={dialoguePreviewStyle}
+              backgroundImage={`linear-gradient(to top, rgba(9,13,22,0.72), rgba(9,13,22,0.22)), url(${sampleBg})`}
             >
-              <div className="stage-preview-grid" />
-              <div className="relative flex h-full w-full items-end justify-center gap-2 px-3 pt-3">
-                <div className="relative flex h-[86%] w-[40%] items-end justify-center">
+                <div style={stagePreviewSlotStyle('left', virtualSize)}>
                   <CachedImage
                     src={STAGE_FALLBACK_ASSETS.char1}
                     alt="기준 실루엣"
@@ -210,7 +196,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                     style={{ '--stage-scale': 1, '--stage-offset-y': '0%', '--stage-flip': 1 } as CSSProperties}
                   />
                 </div>
-                <div className="relative flex h-[86%] w-[48%] items-end justify-center">
+                <div style={stagePreviewSlotStyle('right', virtualSize)}>
                   <CachedImage
                     src={validUrl || STAGE_FALLBACK_ASSETS.char2}
                     alt={displayName}
@@ -223,19 +209,18 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                     } as CSSProperties}
                   />
                 </div>
-              </div>
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
-                <div className="stage-dialogue-preview is-compact shape-nikke">
+                <div className="stage-dialogue-preview shape-nikke">
                   <div className="mb-0.5 flex items-center gap-1.5">
                     <span className="h-3 w-[2.5px] rounded-full" style={{ backgroundColor: nameColorCss }} />
-                    <span className="truncate text-[10px] font-bold tracking-wide" style={{ color: nameColorCss }}>
+                    <span className="truncate text-sm font-bold tracking-wide" style={{ color: nameColorCss }}>
                       {displayName}
                     </span>
                   </div>
-                  <p className="truncate text-[9px] opacity-85">대사창 위치 미리보기</p>
+                  <p className="truncate text-[15px] opacity-85">대사창 위치 미리보기</p>
                 </div>
               </div>
-            </div>
+            </StageVirtualPreview>
           </div>
         </div>
       )}

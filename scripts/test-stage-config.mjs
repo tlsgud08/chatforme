@@ -425,6 +425,27 @@ try {
   assert.ok(!('expandedCharacterIds' in reorderedConfig) && !('collapsed' in reorderedConfig.characters[0]),
     'collapse state is not part of saved config');
 
+
+  // Virtual-size preview: editors size the preview by width/height sliders
+  // and derive the landscape/portrait editing target from that size, using
+  // the real StageView slot geometry instead of fixed aspect ratios.
+  const virtualPreview = readFileSync(new URL('../src/components/StageVirtualPreview.tsx', import.meta.url), 'utf8');
+  assert.ok(virtualPreview.includes('stageVirtualOrientation'), 'orientation derived from virtual size');
+  assert.ok(virtualPreview.includes('size.width >= 768'), 'landscape rule matches StageView media query');
+  assert.ok(virtualPreview.includes("'88%'") && virtualPreview.includes("'78%'"), 'slot heights match StageView');
+  assert.ok(virtualPreview.includes('미리보기 가로 크기') && virtualPreview.includes('미리보기 세로 크기'), 'width/height sliders below preview');
+  const personaEditor = readFileSync(new URL('../src/components/PersonaStageImageEditor.tsx', import.meta.url), 'utf8');
+  for (const [name, src] of [['characters', charactersEditor], ['persona', personaEditor]]) {
+    assert.ok(src.includes('StageVirtualPreview'), `${name} editor uses virtual preview`);
+    assert.ok(!src.includes('aspect-[16/9]') && !src.includes('aspect-[9/'), `${name} editor has no fixed-ratio preview`);
+  }
+  // Auto-flip/fade block lives inside the sync card, below the sync toggle.
+  const syncToggleAt = charactersEditor.indexOf('가로형 · 세로형 크기/위치 동기화');
+  const autoFlipAt = charactersEditor.indexOf('위치별 자동 좌우 반전');
+  const basicImageAt = charactersEditor.indexOf('기본 스탠딩 이미지');
+  assert.ok(basicImageAt < syncToggleAt && syncToggleAt < autoFlipAt, 'auto-flip/fade merged below sync toggle');
+  assert.ok(charactersEditor.includes('현재 편집 대상 (미리보기 크기에서 자동 결정)'), 'editing target derived, not toggled');
+
   console.log('Stage config & prompt scoping tests passed.');
 } finally {
   unlinkSync(tempFile);
