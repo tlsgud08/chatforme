@@ -379,6 +379,33 @@ try {
   assert.ok(previewBanner, 'preview banner layer declares z-index');
   assert.ok(Number(previewBanner[1]) < 10, 'preview banner renders behind standings (z-10)');
 
+  // Character / emotion-slot reordering: array order is the saved order, and
+  // normalization must preserve it across save/load.
+  const ordered = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  assert.deepEqual(mod.moveStageListItem(ordered, 2, 0).map(x => x.id), ['c', 'a', 'b']);
+  assert.deepEqual(mod.moveStageListItem(ordered, 0, 1).map(x => x.id), ['b', 'a', 'c']);
+  assert.equal(mod.moveStageListItem(ordered, 0, -1), ordered, 'out-of-range move is a no-op');
+  assert.equal(mod.moveStageListItem(ordered, 1, 1), ordered, 'same-index move is a no-op');
+  assert.deepEqual(ordered.map(x => x.id), ['a', 'b', 'c'], 'original array untouched');
+
+  const reorderedConfig = mod.normalizeStageConfig({
+    characters: [
+      { id: 'c2', name: '나탈리', emotions: [{ id: 'e2', name: '웃음', image_url: 'https://example.com/b.png' }, { id: 'e1', name: '기본', image_url: 'https://example.com/a.png' }] },
+      { id: 'c1', name: '루시', emotions: [] },
+    ],
+  });
+  assert.deepEqual(reorderedConfig.characters.map(c => c.id), ['c2', 'c1'], 'character order survives normalization');
+  assert.deepEqual(reorderedConfig.characters[0].emotions.map(e => e.id), ['e2', 'e1'], 'emotion order survives normalization');
+
+  // Collapse state is editor-only: the editor keeps it in useState and the
+  // saved config has no collapse fields.
+  const charactersEditor = readFileSync(new URL('../src/components/StageCharactersEditor.tsx', import.meta.url), 'utf8');
+  assert.ok(charactersEditor.includes('expandedCharacterIds'), 'character collapse state exists');
+  assert.ok(charactersEditor.includes('expandedEmotionIds'), 'emotion collapse state exists');
+  assert.ok(charactersEditor.includes('moveStageListItem'), 'editor reorders via shared helper');
+  assert.ok(!('expandedCharacterIds' in reorderedConfig) && !('collapsed' in reorderedConfig.characters[0]),
+    'collapse state is not part of saved config');
+
   console.log('Stage config & prompt scoping tests passed.');
 } finally {
   unlinkSync(tempFile);
