@@ -868,6 +868,11 @@ export default function StageView({
         '--stage-text': config.ui.text_color,
       } as CSSProperties);
 
+  // Scripted fades can persist in beat snapshots or replay on rewind.
+  // Only manual previews may draw a fade independently of the background.
+  const previewFadeout = debugMode && debugOverride.filters.includes('fadeout')
+    && debugOverride.instant?.name !== 'fadein';
+  const previewInstant = debugMode ? debugOverride.instant?.name : undefined;
   const hasFilter = (name: string) => currentState.filters.includes(name as never);
   const hasInstant = (name: string) => currentState.instantEffects.includes(name as never);
 
@@ -905,33 +910,25 @@ export default function StageView({
   }, [currentState.background, config.locations, orientation]);
 
   const bgUrl = resolvedBg.url;
-  // Background changes pass through a brief blackout: fade to black, swap
-  // the image at the darkest point (preloaded, so it does not pop in), then
-  // fade back. An unchanged URL never triggers this, so re-applying the
-  // same background tag causes no reload, flicker, or capsule replay.
+  // Derive blackout from the pending swap so returning to the visible
+  // background cancels it immediately, even before the timer fires.
   const [displayedBg, setDisplayedBg] = useState(resolvedBg);
-  const [bgBlackout, setBgBlackout] = useState(false);
-  const bgTransitionRef = useRef(0);
-  useEffect(() => {
+  const bgBlackout = bgUrl !== displayedBg.url;
+  const matchedOrientation = resolvedBg.matchedOrientation;
+  useLayoutEffect(() => {
     if (bgUrl === displayedBg.url) {
-      if (resolvedBg.matchedOrientation !== displayedBg.matchedOrientation) {
-        setDisplayedBg(resolvedBg);
+      if (matchedOrientation !== displayedBg.matchedOrientation) {
+        setDisplayedBg({ url: bgUrl, matchedOrientation });
       }
       return;
     }
-    const token = ++bgTransitionRef.current;
-    setBgBlackout(true);
     const preload = new Image();
     preload.src = bgUrl;
-    const swap = () => {
-      if (bgTransitionRef.current !== token) return;
-      setDisplayedBg(resolvedBg);
-      setBgBlackout(false);
-    };
-    const timer = window.setTimeout(swap, 220);
+    const timer = window.setTimeout(() => {
+      setDisplayedBg({ url: bgUrl, matchedOrientation });
+    }, 220);
     return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bgUrl]);
+  }, [bgUrl, matchedOrientation, displayedBg]);
   const cgUrl = currentState.cutscene?.imageUrl ?? '';
   const showCg = isValidStageImageUrl(cgUrl);
   const showComm = !!currentState.comm && isValidStageImageUrl(currentState.comm.imageUrl);
@@ -1282,15 +1279,15 @@ export default function StageView({
         {hasFilter('danger') && <div className="stage-overlay-danger" />}
         {hasFilter('glitch') && <div className="stage-overlay-glitch" />}
         {activeParticles.length > 0 && <StageParticles effects={activeParticles} />}
-        {hasFilter('fadeout') && <div className="stage-overlay-fadeout" />}
+        {previewFadeout && <div className="stage-overlay-fadeout" />}
         {hasInstant('flash') && <div key={`flash:${instantKey}`} className="stage-overlay-flash" />}
-        {hasInstant('fade') && <div key={`fade:${instantKey}`} className="stage-overlay-fade" />}
-        {hasInstant('fadein') && <div key={`fadein:${instantKey}`} className="stage-overlay-fadein" />}
+        {previewInstant === 'fade' && <div key={`fade:${instantKey}`} className="stage-overlay-fade" />}
+        {previewInstant === 'fadein' && <div key={`fadein:${instantKey}`} className="stage-overlay-fadein" />}
         <div className={`stage-bg-blackout ${bgBlackout ? 'is-active' : ''}`} aria-hidden="true" />
       </div>
 
       {/* Location Change Title Banner (B-2) */}
-      {locationBanner && !hideUi && !hasFilter('fadeout') && (
+      {locationBanner && !hideUi && !previewFadeout && (
         <div key={locationBanner.seq} className="stage-location-banner" aria-live="polite">
           <span className="stage-location-banner-bar" aria-hidden="true" />
           <span className="stage-location-banner-text">{locationBanner.title}</span>
