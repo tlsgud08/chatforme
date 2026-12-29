@@ -92,6 +92,16 @@ try {
     ],
   });
 
+  const emptySides = { left: null, right: null };
+  const rightOnly = mod.toggleStagePreviewSide(emptySides, 'right', 'lucy');
+  assert.deepEqual(rightOnly, { left: null, right: 'lucy' });
+  const pair = mod.toggleStagePreviewSide(rightOnly, 'left', 'natalie');
+  assert.deepEqual(pair, { left: 'natalie', right: 'lucy' });
+  assert.deepEqual(mod.toggleStagePreviewSide(pair, 'left', 'lucy'), { left: 'lucy', right: 'natalie' });
+  assert.deepEqual(mod.toggleStagePreviewSide(pair, 'right', 'shifty'), { left: 'natalie', right: 'shifty' });
+  assert.deepEqual(mod.toggleStagePreviewSide(pair, 'left', 'natalie'), rightOnly);
+  assert.deepEqual(mod.toggleStagePreviewSide(rightOnly, 'right', 'lucy'), emptySides);
+
   const preview = mod.buildStagePreviewSlot(stageConfig.characters[0]);
   assert.equal(preview.characterId, 'lucy');
   assert.equal(preview.imageUrl, 'https://cdn.test/lucy_base.png');

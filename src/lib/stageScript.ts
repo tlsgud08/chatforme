@@ -349,6 +349,20 @@ function normalizePeriod(raw: string | undefined): 'day' | 'night' | null {
   return null;
 }
 
+export type StagePreviewSides = Record<'left' | 'right', string | null>;
+
+export function toggleStagePreviewSide(
+  sides: StagePreviewSides,
+  side: keyof StagePreviewSides,
+  id: string,
+): StagePreviewSides {
+  const other = side === 'left' ? 'right' : 'left';
+  if (sides[side] === id) return { ...sides, [side]: null };
+  // Moving a character across an occupied stage swaps the two positions.
+  if (sides[other] === id) return { left: sides.right, right: sides.left };
+  return { ...sides, [side]: id };
+}
+
 export function buildStagePreviewSlot(character: StageCharacter): StageSlotCharacter {
   return makeSlotCharacter(character, '인물', '기본', null, 0);
 }

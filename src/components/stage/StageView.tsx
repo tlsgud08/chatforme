@@ -5,7 +5,7 @@ import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
 import { stageOrientation, getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, stageStandingFadeMaskStyle, stageStandingLayerZIndex, stageStandingRenderScale, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { DEFAULT_STAGE_LAYOUT_SETTINGS, fetchStageLayoutSettings, stageLayoutCssVars, stageLayoutSettingsQueryKey, stageLayoutSettingsStaleTime } from '@/lib/stageLayoutSettings';
-import { buildStagePreviewSlot, buildLocationBackground, buildPersonaStageSlot, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
+import { buildStagePreviewSlot, toggleStagePreviewSide, type StagePreviewSides, buildLocationBackground, buildPersonaStageSlot, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
 import { sliceMarkdownForTypewriter, STAGE_TYPEWRITER_CHAR_MS } from '@/lib/stageTypewriter';
 import CachedImage from '../CachedImage';
@@ -75,7 +75,7 @@ interface StageDebugOverride {
   charSilhouette: boolean;
   charFlip: boolean;
   commTest: boolean;
-  characterId: string | null;
+  previewSides: StagePreviewSides;
   cutsceneId: string | null;
   locationOverride: { locationId: string; period: 'day' | 'night' } | null;
 }
@@ -101,7 +101,7 @@ const EMPTY_DEBUG_OVERRIDE: StageDebugOverride = {
   charSilhouette: false,
   charFlip: false,
   commTest: false,
-  characterId: null,
+  previewSides: { left: null, right: null },
   cutsceneId: null,
   locationOverride: null,
 };
@@ -597,6 +597,10 @@ export default function StageView({
 
   const baseState = currentBeat?.state ?? parsed.latestState;
 
+  const previewLeft = debugMode && config.characters.find(c => c.id === debugOverride.previewSides.left);
+  const previewRight = debugMode && config.characters.find(c => c.id === debugOverride.previewSides.right);
+  const preview = !!(previewLeft || previewRight);
+
   const currentState: StageSceneState = useMemo(() => {
     if (!debugMode) return baseState;
     const hasSlotMod = !!debugOverride.charMotion || !!debugOverride.charEmote || debugOverride.charCloseup || debugOverride.charSilhouette || debugOverride.charFlip;
@@ -629,8 +633,6 @@ export default function StageView({
       }
     }
 
-    const character = config.characters.find(c => c.id === debugOverride.characterId);
-    const preview = character ? buildStagePreviewSlot(character) : null;
     let cutscene = preview ? null : baseState.cutscene;
     if (debugOverride.cutsceneId) {
       const cg = config.cutscenes.find(c => c.id === debugOverride.cutsceneId);
@@ -659,8 +661,12 @@ export default function StageView({
       comm,
       filters,
       instantEffects,
-      activeSpeakerId: preview?.characterId ?? baseState.activeSpeakerId,
-      slots: preview ? { left: null, center: applySlotMod(preview), right: null } : {
+      activeSpeakerId: preview ? null : baseState.activeSpeakerId,
+      slots: preview ? {
+        left: previewLeft ? applySlotMod(buildStagePreviewSlot(previewLeft)) : null,
+        center: null,
+        right: previewRight ? applySlotMod(buildStagePreviewSlot(previewRight)) : null,
+      } : {
         left: applySlotMod(baseState.slots.left),
         center: applySlotMod(baseState.slots.center),
         right: applySlotMod(baseState.slots.right),
@@ -670,7 +676,7 @@ export default function StageView({
         right: applySlotMod(baseState.cards?.right ?? null),
       },
     };
-  }, [baseState, config.characters, config.cutscenes, config.locations, debugMode, debugOverride]);
+  }, [baseState, config.characters, config.cutscenes, config.locations, debugMode, debugOverride, preview, previewLeft, previewRight]);
 
   const isLastBeat = totalBeats === 0 || beatIndex >= totalBeats - 1;
 
@@ -1006,6 +1012,13 @@ export default function StageView({
       });
     };
 
+    if (preview) {
+      const { left, right } = currentState.slots;
+      if (left) pushStanding('left', left, !right);
+      if (right) pushStanding('right', right, !left);
+      return standingEntries;
+    }
+
     if (pcPriorityVisible && personaSlot) {
       if (npcStandings.length === 0) {
         // PC priority ON + 0 NPCs -> PC alone on left.
@@ -1102,7 +1115,7 @@ export default function StageView({
     }
 
     return [...standingEntries, ...cardEntries];
-  }, [currentState.slots, currentState.cards, currentState.activeSpeakerId, fallbackPersonaSlot, pcPriorityVisible, showComm]);
+  }, [currentState.slots, currentState.cards, currentState.activeSpeakerId, fallbackPersonaSlot, pcPriorityVisible, showComm, preview]);
 
   // Track exiting characters so they slide cleanly off their side edge before unmounting.
   useEffect(() => {
@@ -1631,23 +1644,33 @@ export default function StageView({
             {config.characters.length > 0 && (
               <div>
                 <p className="mb-1.5 font-semibold text-slate-300">인물 미리보기</p>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="space-y-1.5">
                   {config.characters.map((character, index) => {
-                    const active = debugOverride.characterId === character.id;
+                    const name = character.name.trim() || character.full_name.trim() || character.aliases?.[0] || `인물 ${index + 1}`;
                     return (
-                      <button
-                        key={character.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setDebugOverride(p => ({
-                          ...p,
-                          characterId: active ? null : character.id,
-                          cutsceneId: null,
-                        }))}
-                        className={`rounded-md border px-2 py-1 ${active ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
-                      >
-                        {character.name.trim() || character.full_name.trim() || character.aliases?.[0] || `인물 ${index + 1}`}
-                      </button>
+                      <div key={character.id} className="flex items-center gap-1.5">
+                        <span className="min-w-0 flex-1 break-words">{name}</span>
+                        {(['left', 'right'] as const).map(side => {
+                          const active = debugOverride.previewSides[side] === character.id;
+                          const label = side === 'left' ? '왼쪽' : '오른쪽';
+                          return (
+                            <button
+                              key={side}
+                              type="button"
+                              aria-label={`${name} ${label}`}
+                              aria-pressed={active}
+                              onClick={() => setDebugOverride(p => ({
+                                ...p,
+                                previewSides: toggleStagePreviewSide(p.previewSides, side, character.id),
+                                cutsceneId: null,
+                              }))}
+                              className={`w-16 shrink-0 rounded-md border py-1.5 ${active ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     );
                   })}
                 </div>
@@ -1665,7 +1688,7 @@ export default function StageView({
                       <button
                         key={cg.id}
                         type="button"
-                        onClick={() => setDebugOverride(p => ({ ...p, characterId: null, cutsceneId: active ? null : cg.id }))}
+                        onClick={() => setDebugOverride(p => ({ ...p, previewSides: EMPTY_DEBUG_OVERRIDE.previewSides, cutsceneId: active ? null : cg.id }))}
                         className={`rounded-md border px-2 py-1 ${active ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
                       >
                         {cg.name || '컷신'}
