@@ -337,6 +337,27 @@ NODE 04: COMPROMISED
   assert.equal(convoWithPersona.allBeats[2].state.slots.right?.characterId, 'natalie');
   assert.equal(convoWithPersona.allBeats[2].state.slots.right?.flip, false, 'left-facing NPC stays unflipped on right slot');
 
+  // User *narration* splits from spoken text: no nameplate on narration.
+  const personaOpt = { name: '앨리스', stageImage: { enabled: true, image_url: 'https://cdn.test/alice_pc.png' } };
+  const userNarration = mod.parseStageMessage(
+    { id: 'un1', role: 'user', content: '*문을 열며* 안녕! *웃는다* **중요해** 그리고 *닫히지 않음', generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'paragraph', persona: personaOpt },
+  );
+  assert.deepEqual(userNarration.beats.map((b) => [b.kind, b.speaker, b.text]), [
+    ['narration', null, '문을 열며'],
+    ['user', '앨리스', '안녕!'],
+    ['narration', null, '웃는다'],
+    ['user', '앨리스', '**중요해** 그리고 *닫히지 않음'],
+  ], 'user narration splits without nameplate; bold/unclosed stay spoken');
+  assert.equal(userNarration.beats[0].state.activeSpeakerId, null, 'narration beat has no active speaker');
+  const userNarrationOnly = mod.parseStageMessage(
+    { id: 'un2', role: 'user', content: '*조용히 앉는다*', generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'paragraph', persona: personaOpt },
+  );
+  assert.deepEqual(userNarrationOnly.beats.map((b) => [b.kind, b.speaker]), [['narration', null]], 'narration-only user input has no nameplate');
+
   // 6c-2. Regression: unregistered Lucy fallback banner with 2 standings already on stage (sentence cut)
   const lucyConfig = mod.normalizeStageConfig({
     enabled: true,

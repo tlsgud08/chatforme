@@ -1129,26 +1129,57 @@ export function parseStageMessage(
 
   if (message.role === 'user') {
     const cleanText = stripStageDirectives(stripSyncDateTags(stripThemeDirectives(message.content))).trim();
-    const beatState = cloneSceneState(state);
-    if (cleanText && personaChar) {
-      autoPlaceSpeaker(beatState, personaChar, personaChar.name, 1);
-      beatState.activeSpeakerId = personaChar.id;
-      beatState.activeSpeakerName = personaChar.name;
+    // Split single-asterisk narration (*...*) from the user's spoken text so
+    // narration renders without the persona nameplate. Bold (**...**) and
+    // unclosed asterisks stay in the spoken text.
+    type UserSegment = { kind: 'user' | 'narration'; text: string; raw: string };
+    const segments: UserSegment[] = [];
+    const narrationRe = /(?<!\*)\*(?!\*)([^*\n]+?)(?<!\*)\*(?!\*)/g;
+    let cursor = 0;
+    for (const match of cleanText.matchAll(narrationRe)) {
+      const index = match.index ?? 0;
+      if (index > cursor) {
+        const raw = cleanText.slice(cursor, index);
+        if (raw.trim()) segments.push({ kind: 'user', text: raw.trim(), raw });
+      }
+      if (match[1].trim()) segments.push({ kind: 'narration', text: match[1].trim(), raw: match[0] });
+      cursor = index + match[0].length;
     }
-    const beats: StageBeat[] = cleanText
-      ? [{
-          id: `${message.id}:0`,
-          messageId: message.id,
-          beatIndex: 0,
-          kind: 'user',
-          speaker: personaChar ? personaChar.name : null,
-          speakerColor: personaColor,
-          characterId: personaChar ? personaChar.id : null,
-          text: cleanText,
-          rawEndOffset: message.content.length,
-          state: beatState,
-        }]
-      : [];
+    if (cursor < cleanText.length) {
+      const raw = cleanText.slice(cursor);
+      if (raw.trim()) segments.push({ kind: 'user', text: raw.trim(), raw });
+    }
+    if (segments.length === 0 && cleanText) segments.push({ kind: 'user', text: cleanText, raw: cleanText });
+
+    let searchFrom = 0;
+    const beats: StageBeat[] = segments.map((segment, beatIndex) => {
+      const beatState = cloneSceneState(state);
+      if (personaChar) {
+        autoPlaceSpeaker(beatState, personaChar, personaChar.name, 1);
+        if (segment.kind === 'user') {
+          beatState.activeSpeakerId = personaChar.id;
+          beatState.activeSpeakerName = personaChar.name;
+        } else {
+          beatState.activeSpeakerId = null;
+          beatState.activeSpeakerName = null;
+        }
+      }
+      const found = message.content.indexOf(segment.raw.trim(), searchFrom);
+      const rawEndOffset = found >= 0 ? found + segment.raw.trim().length : message.content.length;
+      if (found >= 0) searchFrom = rawEndOffset;
+      return {
+        id: `${message.id}:${beatIndex}`,
+        messageId: message.id,
+        beatIndex,
+        kind: segment.kind,
+        speaker: segment.kind === 'user' && personaChar ? personaChar.name : null,
+        speakerColor: segment.kind === 'user' ? personaColor : null,
+        characterId: segment.kind === 'user' && personaChar ? personaChar.id : null,
+        text: segment.text,
+        rawEndOffset,
+        state: beatState,
+      };
+    });
     return { messageId: message.id, beats, statusBlock: null, endState: state };
   }
 
