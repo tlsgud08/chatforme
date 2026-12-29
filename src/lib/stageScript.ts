@@ -816,7 +816,20 @@ function applyDirective(
 
   if (kind === 'bg') {
     const resolved = resolveBackgroundDirective(value, config);
-    if (resolved) state.background = resolved.background;
+    if (resolved) {
+      const next = resolved.background;
+      const current = state.background;
+      // Re-applying the background already on stage is a no-op: keep the
+      // existing state object so the view does not reload the image or
+      // re-show the location capsule. A period-less tag for the current
+      // location also keeps the current day/night period instead of
+      // snapping back to the day image.
+      const sameLocation = !!next && !!current
+        && next.locationName.trim().toLowerCase() === current.locationName.trim().toLowerCase();
+      const sameBackground = sameLocation
+        && (next.period === null || next.period === current.period);
+      if (!sameBackground) state.background = next;
+    }
     return false;
   }
 

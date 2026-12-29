@@ -905,6 +905,33 @@ export default function StageView({
   }, [currentState.background, config.locations, orientation]);
 
   const bgUrl = resolvedBg.url;
+  // Background changes pass through a brief blackout: fade to black, swap
+  // the image at the darkest point (preloaded, so it does not pop in), then
+  // fade back. An unchanged URL never triggers this, so re-applying the
+  // same background tag causes no reload, flicker, or capsule replay.
+  const [displayedBg, setDisplayedBg] = useState(resolvedBg);
+  const [bgBlackout, setBgBlackout] = useState(false);
+  const bgTransitionRef = useRef(0);
+  useEffect(() => {
+    if (bgUrl === displayedBg.url) {
+      if (resolvedBg.matchedOrientation !== displayedBg.matchedOrientation) {
+        setDisplayedBg(resolvedBg);
+      }
+      return;
+    }
+    const token = ++bgTransitionRef.current;
+    setBgBlackout(true);
+    const preload = new Image();
+    preload.src = bgUrl;
+    const swap = () => {
+      if (bgTransitionRef.current !== token) return;
+      setDisplayedBg(resolvedBg);
+      setBgBlackout(false);
+    };
+    const timer = window.setTimeout(swap, 220);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bgUrl]);
   const cgUrl = currentState.cutscene?.imageUrl ?? '';
   const showCg = isValidStageImageUrl(cgUrl);
   const showComm = !!currentState.comm && isValidStageImageUrl(currentState.comm.imageUrl);
@@ -1182,12 +1209,12 @@ export default function StageView({
       >
         {/* Background Layer */}
         <div className="stage-bg-layer">
-          {isValidStageImageUrl(bgUrl) && (
+          {isValidStageImageUrl(displayedBg.url) && (
             <>
-              {!resolvedBg.matchedOrientation && (
+              {!displayedBg.matchedOrientation && (
                 <CachedImage
-                  key={`blur:${bgUrl}`}
-                  src={bgUrl}
+                  key={`blur:${displayedBg.url}`}
+                  src={displayedBg.url}
                   alt=""
                   aria-hidden="true"
                   draggable={false}
@@ -1195,11 +1222,11 @@ export default function StageView({
                 />
               )}
               <CachedImage
-                key={bgUrl}
-                src={bgUrl}
+                key={displayedBg.url}
+                src={displayedBg.url}
                 alt={currentState.background?.locationName ?? '배경'}
                 draggable={false}
-                className={`stage-bg-img ${resolvedBg.matchedOrientation ? '' : 'is-contained'}`}
+                className={`stage-bg-img ${displayedBg.matchedOrientation ? '' : 'is-contained'}`}
               />
             </>
           )}
@@ -1259,6 +1286,7 @@ export default function StageView({
         {hasInstant('flash') && <div key={`flash:${instantKey}`} className="stage-overlay-flash" />}
         {hasInstant('fade') && <div key={`fade:${instantKey}`} className="stage-overlay-fade" />}
         {hasInstant('fadein') && <div key={`fadein:${instantKey}`} className="stage-overlay-fadein" />}
+        <div className={`stage-bg-blackout ${bgBlackout ? 'is-active' : ''}`} aria-hidden="true" />
       </div>
 
       {/* Location Change Title Banner (B-2) */}

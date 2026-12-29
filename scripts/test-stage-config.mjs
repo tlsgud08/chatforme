@@ -484,6 +484,15 @@ try {
   assert.ok(stageViewSrc.includes('stageStandingLayerZIndex(slot.layerPriority'), 'real stage applies layer priority');
   assert.ok(virtualPreview.includes('stageStandingLayerZIndex(layerPriority'), 'preview applies layer priority');
 
+  // Background transitions: brief blackout on real change only; the same
+  // background re-applied is a no-op (no reload, no location capsule).
+  assert.ok(stageViewSrc.includes('stage-bg-blackout'), 'background blackout overlay rendered');
+  assert.ok(stageViewSrc.includes('if (bgUrl === displayedBg.url)'), 'unchanged background skips transition');
+  assert.ok(stageCss.includes('.stage-bg-blackout.is-active'), 'blackout fade style present');
+  const stageScriptSrc = readFileSync(new URL('../src/lib/stageScript.ts', import.meta.url), 'utf8');
+  assert.ok(stageScriptSrc.includes('sameBackground'), 'same background tag is a parser no-op');
+  assert.ok(stageScriptSrc.includes('next.period === null || next.period === current.period'), 'period-less same-location tag keeps current period');
+
   console.log('Stage config & prompt scoping tests passed.');
 } finally {
   unlinkSync(tempFile);

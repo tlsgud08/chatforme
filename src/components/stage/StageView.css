@@ -204,6 +204,20 @@
   filter: drop-shadow(0 0 28px rgba(0, 0, 0, 0.55));
 }
 
+.stage-bg-blackout {
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  pointer-events: none;
+  background: #000000;
+  opacity: 0;
+  transition: opacity 200ms ease-in-out;
+}
+
+.stage-bg-blackout.is-active {
+  opacity: 1;
+}
+
 .stage-bg-vignette {
   position: absolute;
   inset: 0;
