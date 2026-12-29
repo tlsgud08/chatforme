@@ -1,3 +1,4 @@
+import { usePersonas } from '@/hooks/usePersonas';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { loadPersonaArchiveContext } from '@/lib/personaDeath';
 import { summaryCompletionWarning } from '@/lib/summaryCompletion';
@@ -164,7 +165,7 @@ export default function SessionMenu({
     frequencyPenaltySend: (session.output_settings_override_enabled ? session.frequency_penalty_enabled_override : null) ?? profile?.default_frequency_penalty_enabled ?? false,
   }));
   const [hasExplicitOverride, setHasExplicitOverride] = useState(session.output_settings_override_enabled ?? session.output_tokens_override !== null);
-  const [personas, setPersonas] = useState<Persona[]>([]);
+  const { data: personas = [] } = usePersonas(user?.id);
   const [personaSaving, setPersonaSaving] = useState(false);
   const personaSavingRef = useRef(false);
   const queryClient = useQueryClient();
@@ -210,16 +211,6 @@ export default function SessionMenu({
   const [noteSaving, setNoteSaving] = useState(false);
   const scrollRef = useRef<HTMLElement>(null);
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [activeTab]);
-
-  useEffect(() => {
-    if (!user) return;
-    supabase
-      .from('personas')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at')
-      .then(({ data }) => setPersonas((data as Persona[]) ?? []));
-  }, [user]);
 
   async function saveNote() {
     if (noteSaving) return;

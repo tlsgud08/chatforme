@@ -127,6 +127,7 @@ export interface KeywordBook {
 }
 
 export interface Persona {
+  sort_order?: number | null;
   id: string;
   user_id: string;
   name: string;

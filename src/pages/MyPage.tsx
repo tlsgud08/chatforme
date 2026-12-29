@@ -1,3 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { personaQueryKey, usePersonas } from '@/hooks/usePersonas';
+import PersonaOrderEditor from '@/components/PersonaOrderEditor';
 import CachedImage from '@/components/CachedImage';
 import InterfaceIcon from '@/components/InterfaceIcon';
 import ModernPageHeading from '@/components/ModernPageHeading';
@@ -30,7 +33,13 @@ export default function MyPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [credit, setCredit] = useState<OpenRouterCredit | null>(null);
-  const [personas, setPersonas] = useState<Persona[]>([]);
+  const queryClient = useQueryClient();
+  const { data: personas = [], isLoading, isError, refetch } = usePersonas(user?.id);
+  const [ordering, setOrdering] = useState(false);
+  function setPersonas(update: Persona[] | ((rows: Persona[]) => Persona[])) {
+    queryClient.setQueryData<Persona[]>(personaQueryKey(user?.id), rows =>
+      typeof update === 'function' ? update(rows ?? []) : update);
+  }
   const [editingPersona, setEditingPersona] = useState<Persona | null>(null);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -49,12 +58,6 @@ export default function MyPage() {
         setProfile(p);
         setBio(p?.bio ?? '');
       });
-    supabase
-      .from('personas')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at')
-      .then(({ data }) => setPersonas((data as Persona[]) ?? []));
   }, [user]);
 
   useEffect(() => {
@@ -303,11 +306,21 @@ export default function MyPage() {
 
       {/* 페르소나 */}
       <section className="my-personas">
-        <div className="mb-3 flex items-center">
-          <h2 className="font-semibold text-white">페르소나</h2>
+        {ordering && user ? (
+          <PersonaOrderEditor key={user.id} userId={user.id} personas={personas} onClose={() => setOrdering(false)} />
+        ) : (
+        <>
+        <div className="mb-3 flex items-center gap-4">
+          <h2 className="mr-auto font-semibold text-white">페르소나</h2>
+          {personas.length > 1 && !editingPersona && !showAddForm && (
+            <button type="button" onClick={() => setOrdering(true)} className="text-sm text-slate-300">
+              순서 변경
+            </button>
+          )}
           <button
             onClick={() => { setShowAddForm((v) => !v); setEditingPersona(null); }}
-            className="ml-auto text-sm text-brand"
+            className="text-sm text-brand disabled:opacity-40"
+            disabled={isLoading || isError}
           >
             {showAddForm ? '취소' : '+ 추가'}
           </button>
@@ -349,7 +362,12 @@ export default function MyPage() {
           </div>
         )}
 
-        {personas.length === 0 && !showAddForm && (
+        {isError && (
+          <p role="alert" className="text-sm text-red-400">페르소나를 불러오지 못했어요.
+            <button type="button" onClick={() => void refetch()} className="ml-2 underline">다시 시도</button>
+          </p>
+        )}
+        {!isLoading && !isError && personas.length === 0 && !showAddForm && (
           <p className="text-sm text-slate-500">아직 페르소나가 없습니다.</p>
         )}
 
@@ -417,6 +435,8 @@ export default function MyPage() {
             )
           )}
         </ul>
+        </>
+        )}
       </section>
 
       {savedMsg && (
