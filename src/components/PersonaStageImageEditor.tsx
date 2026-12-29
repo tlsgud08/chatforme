@@ -16,6 +16,7 @@ import CachedImage from './CachedImage';
 import StageNameColorPicker from './StageNameColorPicker';
 import Toggle from './Toggle';
 import StageVirtualPreview, {
+  StagePreviewChrome,
   initialStageVirtualSize,
   stagePreviewSlotStyle,
   stageVirtualOrientation,
@@ -186,7 +187,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
               size={virtualSize}
               onSizeChange={setVirtualSize}
               style={dialoguePreviewStyle}
-              backgroundImage={`linear-gradient(to top, rgba(9,13,22,0.72), rgba(9,13,22,0.22)), url(${sampleBg})`}
+              backgroundImage={`url(${sampleBg})`}
             >
                 <div style={stagePreviewSlotStyle('left', virtualSize)}>
                   <CachedImage
@@ -209,17 +210,13 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                     } as CSSProperties}
                   />
                 </div>
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
-                <div className="stage-dialogue-preview shape-nikke">
-                  <div className="mb-0.5 flex items-center gap-1.5">
-                    <span className="h-3 w-[2.5px] rounded-full" style={{ backgroundColor: nameColorCss }} />
-                    <span className="truncate text-sm font-bold tracking-wide" style={{ color: nameColorCss }}>
-                      {displayName}
-                    </span>
-                  </div>
-                  <p className="truncate text-[15px] opacity-85">대사창 위치 미리보기</p>
-                </div>
-              </div>
+              <StagePreviewChrome
+                size={virtualSize}
+                shape="nikke"
+                name={displayName}
+                nameColor={nameColorCss}
+                text="대사창이 이 높이까지 올라와요. 얼굴과 상체가 잘 보이도록 크기와 위치를 맞춰 보세요."
+              />
             </StageVirtualPreview>
           </div>
         </div>
