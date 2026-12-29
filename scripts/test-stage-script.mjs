@@ -176,9 +176,10 @@ NODE 04: COMPROMISED
   assert.equal(parsedDirected.beats.length, 3, 'dialogue + mid panel + narration');
   const b0 = parsedDirected.beats[0];
   assert.equal(b0.state.background?.imageUrl, 'https://cdn.test/base_night.jpg');
-  assert.equal(b0.state.slots.left?.imageUrl, 'https://cdn.test/lucy_smile.png');
-  assert.equal(b0.state.slots.left?.motion, 'hop');
-  assert.equal(b0.state.slots.right?.imageUrl, 'https://cdn.test/natalie_base.png', 'unknown emotion falls back to default image');
+  // char tags are state/effect modifiers only: 루시/나탈리 never speak in
+  // this turn, so the tag must not summon them onto the stage.
+  assert.equal(b0.state.slots.left, null, 'modifier tag does not summon a silent character');
+  assert.equal(b0.state.slots.right, null, 'legacy @right position is ignored, not placed');
   assert.equal(b0.state.comm?.imageUrl, 'https://cdn.test/shifty_panic.png');
   assert.deepEqual(b0.state.instantEffects, ['shake']);
   assert.deepEqual(b0.state.filters, ['danger']);
@@ -188,13 +189,45 @@ NODE 04: COMPROMISED
   assert.equal(b1.kind, 'panel', 'mid-response code block becomes interactive panel beat');
   assert.equal(b1.panelTitle, 'terminal');
   assert.deepEqual(b1.state.instantEffects, [], 'one-shot shake cleared on next beat');
-  assert.equal(b1.state.slots.left?.motion, null, 'one-shot hop cleared on next beat');
+  assert.equal(b1.state.slots.left, null, 'silent characters stay off stage on later beats');
   assert.deepEqual(b1.state.filters, ['danger'], 'persistent filter remains until cleared');
 
   const b2 = parsedDirected.beats[2];
   assert.equal(b2.state.cutscene?.imageUrl, 'https://cdn.test/cg_farewell.jpg');
   assert.deepEqual(b2.state.filters, [], 'fx::clear removes persistent filters');
   assert.equal(parsedDirected.statusBlock, '상태: 경보 발령');
+
+  // 3b. char modifier: queued before dialogue, applied on auto-placement;
+  // legacy @position ignored; clear removes persistent effects only.
+  const modifierSample = `{{char::루시:웃음@right:hop}}
+**루시** | "웃으면서 왔어!"
+
+{{char::루시:closeup}}
+**루시** | "가까이서 봐!"
+
+{{char::루시:clear}}
+**루시** | "이제 평소대로."
+
+{{char::나탈리:미등록감정}}
+**루시** | "나탈리는 아직 안 왔어."`;
+  const parsedModifier = mod.parseStageMessage(
+    { id: 'm2b', role: 'assistant', content: modifierSample, generation_status: 'complete' },
+    stageConfig,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(parsedModifier.beats.length, 4);
+  assert.equal(parsedModifier.beats[0].state.slots.left?.characterId, 'lucy', 'auto-placement decides side, legacy @right ignored');
+  assert.equal(parsedModifier.beats[0].state.slots.left?.imageUrl, 'https://cdn.test/lucy_smile.png', 'queued state applied on dialogue');
+  assert.equal(parsedModifier.beats[0].state.slots.left?.motion, 'hop', 'queued effect applied on dialogue');
+  assert.equal(parsedModifier.beats[1].state.slots.left?.closeup, true, 'persistent effect applied to visible character');
+  assert.equal(parsedModifier.beats[1].state.slots.left?.emotion, '웃음', 'effect-only tag keeps current state');
+  assert.equal(parsedModifier.beats[2].state.slots.left?.closeup, false, 'clear removes persistent effect');
+  assert.equal(parsedModifier.beats[2].state.slots.left?.emotion, '웃음', 'clear keeps state image');
+  assert.equal(parsedModifier.beats[3].state.slots.right, null, 'modifier for silent character does not summon');
+  assert.ok(
+    !mod.DEFAULT_STAGE_DIRECTION_RULES.includes('@위치') && mod.DEFAULT_STAGE_DIRECTION_RULES.includes('상태/효과 수정자'),
+    'prompt describes char tag as state/effect modifier without position',
+  );
 
   // 4. Cut Mode B (sentence) with balanced italic splitting
   const italicMulti = '*첫 번째 문장이 끝났다. 두 번째 문장이 이어진다! 마지막은?*';

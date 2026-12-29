@@ -110,6 +110,16 @@ export interface StageSceneState {
   instantEffects: StageInstantEffect[];
   affinities: Record<string, string>;
   pendingEmotes: Record<string, StageEmote>;
+  // State/effect modifiers from {{char::...}} for a character who has not
+  // spoken yet this turn. Applied when dialogue auto-places them; discarded
+  // at the next message so a silent character is never summoned by a tag.
+  pendingCharModifiers?: Record<string, StagePendingCharModifier>;
+}
+
+export interface StagePendingCharModifier {
+  emotion?: string;
+  motion?: StageCharMotion | null;
+  clear?: boolean;
 }
 
 export type StageBeatKind = 'narration' | 'dialogue' | 'panel' | 'user';
@@ -180,6 +190,7 @@ export function createInitialSceneState(config?: StageWorkConfig | null): StageS
     instantEffects: [],
     affinities: {},
     pendingEmotes: {},
+    pendingCharModifiers: {},
   };
 }
 
@@ -211,6 +222,9 @@ function cloneSceneState(state: StageSceneState): StageSceneState {
     instantEffects: [...state.instantEffects],
     affinities: { ...state.affinities },
     pendingEmotes: { ...state.pendingEmotes },
+    pendingCharModifiers: Object.fromEntries(
+      Object.entries(state.pendingCharModifiers ?? {}).map(([id, mod]) => [id, { ...mod }]),
+    ),
   };
 }
 
@@ -326,14 +340,6 @@ function fallbackColorForName(name: string): string {
     hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
   }
   return STAGE_SPEAKER_PALETTE[hash % STAGE_SPEAKER_PALETTE.length];
-}
-
-function normalizePosition(raw: string | undefined): 'left' | 'right' | null {
-  const key = (raw ?? '').trim().toLowerCase();
-  if (key === 'left' || key === '좌' || key === '왼쪽') return 'left';
-  if (key === 'right' || key === '우' || key === '오른쪽') return 'right';
-  // @center / 중앙 / 가운데 is deprecated & ignored -> falls back to auto left/right placement.
-  return null;
 }
 
 function normalizePeriod(raw: string | undefined): 'day' | 'night' | null {
@@ -592,6 +598,73 @@ function placeCardSlot(
   syncCardsFlip(state.cards);
 }
 
+function pendingCharModifiersOf(state: StageSceneState): Record<string, StagePendingCharModifier> {
+  if (!state.pendingCharModifiers) state.pendingCharModifiers = {};
+  return state.pendingCharModifiers;
+}
+
+/**
+ * Apply a state/effect modifier to a character who is already on stage,
+ * keeping their current side. Returns the rebuilt slot, or null when the
+ * character is not visible (caller queues the modifier instead).
+ */
+function applyCharModifierToVisible(
+  state: StageSceneState,
+  character: StageCharacter | null,
+  charName: string,
+  modifier: StagePendingCharModifier,
+  seq: number,
+): StageSlotCharacter | null {
+  const charId = character?.id ?? `ad-hoc:${charName.toLowerCase()}`;
+  const existingPos = findSlotOfCharacter(state.slots, charId);
+  const existingCard = findCardOfCharacter(state.cards, charId);
+  const prevSlot = existingPos
+    ? state.slots[existingPos]
+    : existingCard
+      ? state.cards[existingCard]
+      : null;
+  if (!prevSlot) return null;
+
+  const nextSlot = makeSlotCharacter(
+    character,
+    charName,
+    modifier.emotion ?? prevSlot.emotion,
+    modifier.clear ? null : (modifier.motion ?? null),
+    seq,
+    prevSlot,
+  );
+  nextSlot.lastSpokenSeq = prevSlot.lastSpokenSeq;
+  if (prevSlot.emote) nextSlot.emote = prevSlot.emote;
+  if (modifier.clear) {
+    // clear removes persistent effects only; the state image is untouched.
+    nextSlot.closeup = false;
+    nextSlot.silhouette = false;
+    nextSlot.motion = null;
+    nextSlot.manualFlip = !(character?.auto_flip === true) && character?.flip === true;
+  }
+
+  if (nextSlot.displayStyle === 'card') {
+    placeCardSlot(state, nextSlot, existingCard ?? (existingPos === 'right' ? 'right' : 'left'));
+  } else {
+    placeStandingSlot(state, nextSlot, existingPos === 'right' || existingCard === 'right' ? 'right' : 'left');
+  }
+  return nextSlot;
+}
+
+/** Consume a queued modifier once dialogue has auto-placed the character. */
+function consumePendingCharModifier(
+  state: StageSceneState,
+  character: StageCharacter | null,
+  speakerName: string,
+  seq: number,
+): StageSlotCharacter | null {
+  const charId = character?.id ?? `ad-hoc:${speakerName.toLowerCase()}`;
+  const pending = pendingCharModifiersOf(state)[charId];
+  if (!pending) return null;
+  delete pendingCharModifiersOf(state)[charId];
+  return applyCharModifierToVisible(state, character, speakerName, pending, seq);
+}
+
 function autoPlaceSpeaker(
   state: StageSceneState,
   character: StageCharacter | null,
@@ -611,7 +684,7 @@ function autoPlaceSpeaker(
   const rememberedSlotSide = !existingSlotPos && !existingCardSide && !rememberedSide
     ? findCardOfCharacter(rememberedSlotsOf(state), characterId)
     : null;
-  const existing = existingSlotPos
+  let existing = existingSlotPos
     ? state.slots[existingSlotPos]
     : existingCardSide
       ? state.cards[existingCardSide]
@@ -631,6 +704,8 @@ function autoPlaceSpeaker(
       placeStandingSlot(state, existing, rememberedSlotSide);
     }
     existing.lastSpokenSeq = seq;
+    existing = consumePendingCharModifier(state, character, speakerName, seq) ?? existing;
+    existing.lastSpokenSeq = seq;
     if (state.pendingEmotes[characterId]) {
       existing.emote = state.pendingEmotes[characterId];
       delete state.pendingEmotes[characterId];
@@ -649,7 +724,7 @@ function autoPlaceSpeaker(
     return;
   }
 
-  const slot = makeSlotCharacter(character, speakerName, '기본', null, seq, null, cardFallbackUrl);
+  let slot = makeSlotCharacter(character, speakerName, '기본', null, seq, null, cardFallbackUrl);
   if (state.pendingEmotes[characterId]) {
     slot.emote = state.pendingEmotes[characterId];
     delete state.pendingEmotes[characterId];
@@ -660,6 +735,8 @@ function autoPlaceSpeaker(
   } else {
     placeStandingSlot(state, slot, null);
   }
+  slot = consumePendingCharModifier(state, character, speakerName, seq) ?? slot;
+  slot.lastSpokenSeq = seq;
 }
 
 const PRECIPITATION_FILTERS = new Set<StagePersistentEffect>(['rain', 'snow', 'petals']);
@@ -857,16 +934,21 @@ function applyDirective(
   }
 
   if (kind === 'char') {
+    // State/effect modifier only: {{char::이름:상태:효과}}. Appearance and
+    // left/right placement come from dialogue parsing (auto-place + remembered
+    // slots), never from this tag. Legacy @left/@right is parsed and ignored
+    // so old messages keep their state/effect/exit behavior.
     if (lower === 'off' || lower === 'none' || lower === 'clear') {
       state.slots = { left: null, center: null, right: null };
       state.cards = { left: null, right: null };
       state.rememberedCards = { left: null, right: null };
       state.rememberedSlots = { left: null, right: null };
-      return true;
+      state.pendingCharModifiers = {};
+      return false;
     }
     const entries = value.split(',').map(s => s.trim()).filter(Boolean);
     for (const entry of entries) {
-      // Syntax: 이름[:감정][@위치[:동작]]
+      // Syntax: 이름[:상태][:효과] with legacy [@위치[:효과]] tolerated.
       const atIdx = entry.indexOf('@');
       const leftPart = atIdx >= 0 ? entry.slice(0, atIdx).trim() : entry;
       const rightPart = atIdx >= 0 ? entry.slice(atIdx + 1).trim() : '';
@@ -875,34 +957,29 @@ function applyDirective(
       const charName = leftTokens[0] ?? '';
       if (!charName) continue;
 
-      let emotion = '기본';
-      let motion: StageCharMotion | null = null;
+      const modifier: StagePendingCharModifier = {};
       let isOff = false;
 
-      for (const tok of leftTokens.slice(1)) {
+      const readToken = (tok: string, allowEmotion: boolean) => {
         const tl = tok.toLowerCase();
         if (tl === 'off' || tl === 'exit' || tl === 'none') {
           isOff = true;
+        } else if (tl === 'clear') {
+          modifier.clear = true;
+          modifier.motion = null;
         } else if ((STAGE_CHAR_MOTIONS as readonly string[]).includes(tl)) {
-          motion = tl as StageCharMotion;
-        } else {
-          emotion = tok;
+          modifier.motion = tl as StageCharMotion;
+          modifier.clear = false;
+        } else if (allowEmotion) {
+          modifier.emotion = tok;
         }
-      }
+        // Legacy position tokens (left/right/center) are ignored on purpose.
+      };
 
-      let explicitSide: 'left' | 'right' | null = null;
+      for (const tok of leftTokens.slice(1)) readToken(tok, true);
       if (rightPart) {
-        const rightTokens = rightPart.split(':').map(s => s.trim()).filter(Boolean);
-        for (const tok of rightTokens) {
-          const tl = tok.toLowerCase();
-          if (tl === 'off' || tl === 'exit' || tl === 'none') {
-            isOff = true;
-          } else if ((STAGE_CHAR_MOTIONS as readonly string[]).includes(tl)) {
-            motion = tl as StageCharMotion;
-          } else {
-            const pos = normalizePosition(tok);
-            if (pos) explicitSide = pos;
-          }
+        for (const tok of rightPart.split(':').map(s => s.trim()).filter(Boolean)) {
+          readToken(tok, false);
         }
       }
 
@@ -914,43 +991,25 @@ function applyDirective(
         removeCharacterFromCards(state.cards, charId);
         removeCharacterFromCards(rememberedCardsOf(state), charId);
         removeCharacterFromCards(rememberedSlotsOf(state), charId);
+        delete pendingCharModifiersOf(state)[charId];
         continue;
       }
 
-      const existingPos = findSlotOfCharacter(state.slots, charId);
-      const existingCard = findCardOfCharacter(state.cards, charId);
-      const rememberedCard = !existingPos && !existingCard
-        ? findCardOfCharacter(rememberedCardsOf(state), charId)
-        : null;
-      const rememberedSlot = !existingPos && !existingCard && !rememberedCard
-        ? findCardOfCharacter(rememberedSlotsOf(state), charId)
-        : null;
-      const prevSlot = existingPos
-        ? state.slots[existingPos]
-        : existingCard
-          ? state.cards[existingCard]
-          : rememberedCard
-            ? rememberedCardsOf(state)[rememberedCard]
-            : rememberedSlot
-              ? rememberedSlotsOf(state)[rememberedSlot]
-              : null;
-      const nextSlot = makeSlotCharacter(matched, charName, emotion, motion, seq, prevSlot);
-      if (state.pendingEmotes[charId]) {
-        nextSlot.emote = state.pendingEmotes[charId];
-        delete state.pendingEmotes[charId];
-      } else if (prevSlot?.emote) {
-        nextSlot.emote = prevSlot.emote;
+      if (modifier.emotion === undefined && modifier.motion === undefined && !modifier.clear) {
+        continue;
       }
 
-      if (nextSlot.displayStyle === 'card') {
-        placeCardSlot(state, nextSlot, explicitSide ?? rememberedCard);
-      } else {
-        placeStandingSlot(state, nextSlot, explicitSide ?? rememberedSlot);
+      const applied = applyCharModifierToVisible(state, matched, charName, modifier, seq);
+      if (!applied) {
+        // Not on stage yet: queue for this turn's dialogue auto-placement.
+        // If they never speak this turn, the modifier is discarded with the
+        // turn instead of summoning them.
+        const queued = pendingCharModifiersOf(state)[charId] ?? {};
+        pendingCharModifiersOf(state)[charId] = { ...queued, ...modifier };
       }
     }
-    return true;
+    return false;
   }
-
   return false;
 }
 
@@ -1082,22 +1141,19 @@ function extractAndApplyDirectives(
   config: StageWorkConfig,
   seq: number,
   streaming: boolean,
-): { cleaned: string; hadDirective: boolean; hadCharDirective: boolean } {
+): { cleaned: string; hadDirective: boolean } {
   let hadDirective = false;
-  let hadCharDirective = false;
   DIRECTIVE_INLINE_REGEX.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = DIRECTIVE_INLINE_REGEX.exec(rawLine)) !== null) {
     hadDirective = true;
     const kind = match[1].toLowerCase() as StageDirectiveKind;
-    if (applyDirective(state, kind, match[2], config, seq)) {
-      hadCharDirective = true;
-    }
+    applyDirective(state, kind, match[2], config, seq);
   }
   const withoutStage = stripStageDirectives(rawLine, streaming);
   const withoutSystem = stripSyncDateTags(stripThemeDirectives(withoutStage, streaming), streaming);
   const withoutImages = stripMarkdownImages(withoutSystem);
-  return { cleaned: withoutImages.trim(), hadDirective, hadCharDirective };
+  return { cleaned: withoutImages.trim(), hadDirective };
 }
 
 export interface StagePersonaOption {
@@ -1162,6 +1218,7 @@ export function parseStageMessage(
   // character appears again in this message.
   hideCardsFromPreviousTurn(state);
   hideSlotsFromPreviousTurn(state);
+  state.pendingCharModifiers = {};
 
   if (message.role === 'user') {
     const cleanText = stripStageDirectives(stripSyncDateTags(stripThemeDirectives(message.content))).trim();
@@ -1260,7 +1317,6 @@ export function parseStageMessage(
 
   const beats: StageBeat[] = [];
   let seq = 1;
-  let explicitCharSinceLastBeat = false;
   let pendingInlineImageUrl: string | null = null;
 
   const pushBeat = (
@@ -1290,9 +1346,7 @@ export function parseStageMessage(
         speakerColor = fallbackColorForName(speaker);
         speakerAffinity = state.affinities[`name:${speaker.replace(/\s+/g, '').toLowerCase()}`] ?? null;
       }
-      if (!explicitCharSinceLastBeat) {
-        autoPlaceSpeaker(state, matched, speaker, seq, meta?.cardFallbackUrl ?? null);
-      }
+      autoPlaceSpeaker(state, matched, speaker, seq, meta?.cardFallbackUrl ?? null);
       state.activeSpeakerId = characterId;
       state.activeSpeakerName = speaker;
     } else {
@@ -1316,7 +1370,6 @@ export function parseStageMessage(
     });
 
     seq += 1;
-    explicitCharSinceLastBeat = false;
     clearTransientEffects(state);
   };
 
@@ -1396,14 +1449,13 @@ export function parseStageMessage(
         pendingInlineImageUrl = inlineImgMatch[1].trim();
       }
 
-      const { cleaned, hadDirective, hadCharDirective } = extractAndApplyDirectives(
+      const { cleaned, hadDirective } = extractAndApplyDirectives(
         rawLine,
         state,
         config,
         seq,
         streaming,
       );
-      if (hadCharDirective) explicitCharSinceLastBeat = true;
 
       if (!cleaned) {
         if (hadDirective) {
