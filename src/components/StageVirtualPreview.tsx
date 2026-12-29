@@ -92,11 +92,21 @@ export function StagePreviewChrome({
   const wide = size.width >= 768;
   return (
     <>
-      <header className="stage-topbar pointer-events-none absolute inset-x-0 top-0 z-30">
+      {/* Inline position: StageView.css sets .stage-topbar/.stage-bottom-dock
+          to position:relative (flex column flow in the real stage), which
+          overrides the Tailwind `absolute` utility at equal specificity and
+          left the chrome in normal flow at the top of the preview. */}
+      <header
+        className="stage-topbar pointer-events-none absolute inset-x-0 top-0 z-30"
+        style={{ position: 'absolute', top: 0, left: 0, right: 0 }}
+      >
         <span className="stage-hud-btn">← 일반</span>
         <span className="stage-hud-btn">LOG · STATUS</span>
       </header>
-      <div className="stage-bottom-dock pointer-events-none absolute inset-x-0 bottom-0 z-30">
+      <div
+        className="stage-bottom-dock pointer-events-none absolute inset-x-0 bottom-0 z-30"
+        style={{ position: 'absolute', bottom: 0, left: 0, right: 0, marginTop: 0 }}
+      >
         <div className={`stage-dialogue-box shape-${shape}`}>
           <div className="stage-dialogue-inner">
             <div className="mb-1.5 flex items-center gap-2">
