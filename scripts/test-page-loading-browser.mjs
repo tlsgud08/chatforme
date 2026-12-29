@@ -735,6 +735,24 @@ async function verifyFlatChatHeader() {
                     composerBlur: composer ? getComputedStyle(composer).backdropFilter : null,
                     headerTop: bounds.top };
             });
+            const sidebarToggle = page.locator('.desktop-sidebar [aria-keyshortcuts="M"]');
+            const expanded = () => sidebarToggle.getAttribute('aria-expanded');
+            await page.keyboard.press('m');
+            assert.equal(await expanded(), 'false', 'M collapses desktop navigation and leaves hidden mobile navigation alone');
+            await page.keyboard.press('m');
+            assert.equal(await expanded(), String(width === 1280));
+            if (width === 1280) {
+                await page.keyboard.press('Control+m');
+                await page.keyboard.press('Shift+m');
+                await page.locator('body').dispatchEvent('keydown', { key: 'm', code: 'KeyM', isComposing: true });
+                await page.locator('body').dispatchEvent('keydown', { key: 'm', code: 'KeyM', repeat: true });
+                const input = page.getByRole('textbox', { name: '메시지 입력', exact: true });
+                await input.press('m');
+                assert.equal(await input.inputValue(), 'm');
+                assert.equal(await expanded(), 'true');
+                await input.fill('');
+                await input.blur();
+            }
             const flat = await read();
             assert.match(flat.background, /0\.78/);
             assert.equal(flat.blur, 'blur(10px)');
@@ -758,6 +776,8 @@ async function verifyFlatChatHeader() {
             await page.locator('#header-status-fixture').evaluate(el => el.remove());
             await menu.click();
             await page.getByRole('dialog', { name: '세션 메뉴', exact: true }).waitFor();
+            await page.keyboard.press('m');
+            assert.equal(await expanded(), String(width === 1280), 'menu dialog blocks the sidebar shortcut');
             await page.goto(origin + '/chat/' + sessionId);
             await menu.waitFor();
             await page.waitForFunction(() => !document.querySelector('.chat-header button[disabled]'));
@@ -770,6 +790,14 @@ async function verifyFlatChatHeader() {
             assert.equal(liquid.background, flat.background);
             assert.equal(liquid.blur, flat.blur);
             assert.notEqual(liquid.composerBlur, flat.composerBlur, 'Liquid composer remains Liquid');
+            if (width === 1280) {
+                await page.getByRole('button', { name: '시네마 모드로 전환' }).click();
+                await page.locator('[data-stage-mode]').waitFor();
+                await page.keyboard.press('m');
+                assert.equal(await expanded(), 'false');
+                await page.keyboard.press('m');
+                assert.equal(await expanded(), 'true');
+            }
             assert.deepEqual(pageErrors, []);
         } finally { await context.close(); }
     }
