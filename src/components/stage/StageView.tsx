@@ -1060,7 +1060,7 @@ export default function StageView({
       pushStanding('right', npcStandings[1], false);
     }
 
-    // 2. Fallback card banners (max 2, always anchored strictly to left/right edge, independent of standings)
+    // Place a lone banner opposite the visible standing without changing scene history.
     const cardLeft = currentState.cards?.left && isValidStageImageUrl(currentState.cards.left.imageUrl)
       ? currentState.cards.left
       : null;
@@ -1093,29 +1093,25 @@ export default function StageView({
         });
       }
     } else {
-      const soloCard = (cardLeft ? 1 : 0) + (cardRight ? 1 : 0) === 1;
-      if (cardLeft) {
+      const soloCard = !(cardLeft && cardRight);
+      const soloPosition = standingEntries.length === 1 ? standingEntries[0].position : null;
+      const standingX = soloPosition ? layoutSettings[orientation][`${soloPosition}_x`] : 50;
+      const pushCard = (slot: StageSlotCharacter, original: 'left' | 'right') => {
+        const side = !soloCard || standingX === 50 ? original : standingX < 50 ? 'right' : 'left';
         cardEntries.push({
-          position: 'left',
-          align: 'left',
+          position: side,
+          align: side,
           isSolo: soloCard,
-          side: 'left',
-          slot: withPosFlip(cardLeft, 'left'),
+          side,
+          slot: withPosFlip(slot, side),
         });
-      }
-      if (cardRight) {
-        cardEntries.push({
-          position: 'right',
-          align: 'right',
-          isSolo: soloCard,
-          side: 'right',
-          slot: withPosFlip(cardRight, 'right'),
-        });
-      }
+      };
+      if (cardLeft) pushCard(cardLeft, 'left');
+      if (cardRight) pushCard(cardRight, 'right');
     }
 
     return [...standingEntries, ...cardEntries];
-  }, [currentState.slots, currentState.cards, currentState.activeSpeakerId, fallbackPersonaSlot, pcPriorityVisible, showComm, preview]);
+  }, [currentState.slots, currentState.cards, currentState.activeSpeakerId, fallbackPersonaSlot, pcPriorityVisible, showComm, preview, layoutSettings, orientation]);
 
   // Track exiting characters so they slide cleanly off their side edge before unmounting.
   useEffect(() => {
