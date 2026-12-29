@@ -391,6 +391,62 @@ NODE 04: COMPROMISED
   );
   assert.deepEqual(userNarrationOnly.beats.map((b) => [b.kind, b.speaker]), [['narration', null]], 'narration-only user input has no nameplate');
 
+  // Persona on a user turn joins the current scene like a normal
+  // character: characters already standing (or shown as banners) do not
+  // fold away, the persona takes a normal slot, and the next assistant
+  // turn hides/restores everyone by the usual appearance rule.
+  const personaScene = mod.parseStageConversation(
+    [
+      { id: 'p0', role: 'assistant', content: '**루시** | "왔어."', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'p1', role: 'user', content: '안녕 루시!', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'p2', role: 'assistant', content: '**루시** | "반가워!"', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'p3', role: 'user', content: '다시 왔어.', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+    ],
+    autoFlipConfig,
+    'paragraph',
+    personaOpt,
+  );
+  const pBeats = (id) => personaScene.allBeats.filter(b => b.messageId === id);
+  assert.equal(pBeats('p1').at(-1).state.slots.left?.characterId, 'lucy', 'existing standing stays on persona user turn');
+  assert.equal(pBeats('p1').at(-1).state.slots.right?.characterId, '__persona__', 'persona takes the free slot like a normal character');
+  assert.equal(pBeats('p1').at(-1).state.activeSpeakerId, '__persona__', 'persona is the active speaker on its user turn');
+  assert.equal(pBeats('p2').at(-1).state.slots.left?.characterId, 'lucy', 'speaking character restored on next assistant turn');
+  assert.equal(pBeats('p2').at(-1).state.slots.right, null, 'persona hides on a turn where it does not appear');
+  assert.equal(pBeats('p3').at(-1).state.slots.left?.characterId, 'lucy', 'standing stays again on the next persona user turn');
+  assert.equal(pBeats('p3').at(-1).state.slots.right?.characterId, '__persona__', 'persona returns to its remembered side');
+
+  // Full stage (2 standings) + persona: same max-2 slot rule as any
+  // character — the least recently spoken standing is replaced and
+  // remembered, not every character folding away.
+  const personaFullStage = mod.parseStageConversation(
+    [
+      { id: 'f0', role: 'assistant', content: '**루시** | "왔어."\n\n**나탈리** | "왔네."', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'f1', role: 'user', content: '둘 다 안녕!', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'f2', role: 'assistant', content: '**루시** | "다시 왔어!"', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+    ],
+    autoFlipConfig,
+    'paragraph',
+    personaOpt,
+  );
+  const fBeats = (id) => personaFullStage.allBeats.filter(b => b.messageId === id);
+  assert.equal(fBeats('f1').at(-1).state.slots.left?.characterId, '__persona__', 'persona replaces least recent standing on a full stage');
+  assert.equal(fBeats('f1').at(-1).state.slots.right?.characterId, 'natalie', 'more recent standing stays alongside persona');
+  assert.equal(fBeats('f2').at(-1).state.slots.left?.characterId, 'lucy', 'replaced standing restored to its side when it speaks again');
+
+  // Fallback banner also stays alongside the persona on a user turn.
+  const personaBanner = mod.parseStageConversation(
+    [
+      { id: 'c0', role: 'assistant', content: '![](https://igx.kr/u/npc/1)\n**엘리시아** | "어서 오세요."', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+      { id: 'c1', role: 'user', content: '안녕하세요.', generation_status: 'complete', is_hidden: false, is_active_variant: true },
+    ],
+    stageConfig,
+    'paragraph',
+    personaOpt,
+  );
+  const c1 = personaBanner.allBeats.filter(b => b.messageId === 'c1').at(-1);
+  assert.equal(c1.state.cards.left?.name, '엘리시아', 'fallback banner stays on persona user turn');
+  assert.equal(c1.state.slots.left?.characterId, '__persona__', 'persona standing alongside banner');
+
   // 6c-2. Regression: unregistered Lucy fallback banner with 2 standings already on stage (sentence cut)
   const lucyConfig = mod.normalizeStageConfig({
     enabled: true,
