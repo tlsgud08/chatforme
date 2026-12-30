@@ -385,7 +385,30 @@
 
 /* Hubs and in-chat pickers use one layout in both modes. */
 .interface-frame[data-interface=modern] {
-  & .catalog-page:has([data-catalog]) .catalog-heading { display: none; }
+  &[data-v2] .catalog-page:has([data-catalog]) .catalog-heading { display: none; }
+
+  /* Flat hubs keep the shared title above the tabs. Place only the create
+     action in the title row, without letting its height move the tabs. */
+  &:not([data-v2]) .catalog-page {
+    position: relative;
+    --catalog-y: 27px;
+    --catalog-x: 30px;
+    @container interface (max-width: 580px) {
+      --catalog-y: 16px;
+      --catalog-x: 16px;
+    }
+    padding: var(--catalog-y) var(--catalog-x);
+    & > .catalog-heading { min-height: 32px; }
+    & [data-catalog] > .catalog-top {
+      position: absolute;
+      top: var(--catalog-y);
+      right: var(--catalog-x);
+      height: 32px;
+      margin: 0;
+      z-index: 11;
+    }
+    & .catalog-top > h1 { display: none; }
+  }
   & .catalog-page [data-catalog] { background: transparent; }
   & [data-catalog] {
     & > header { order: -3; }
