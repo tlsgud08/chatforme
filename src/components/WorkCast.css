@@ -7,12 +7,11 @@
 .cast-heading svg { width: 17px; height: 17px; }
 .cast-scroll { overflow-x: auto; overscroll-behavior-x: contain; border-radius: 16px; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); scrollbar-width: thin; }
 .cast-track {
-  /* Keep the original 1em scale and remove only the last grid interval. */
+  /* One em is the original image scale, independent of the visible grid. */
   --cast-step: .1em;
+  --cast-height: calc(8 * var(--cast-step));
   --cast-padding: .07em;
-  --fade-end: calc(1em - max(var(--cast-step), var(--cast-bottom)));
-  --fade-height: .13em;
-  --fade-start: calc(var(--fade-end) - var(--fade-height));
+  isolation: isolate;
   position: relative;
   display: flex;
   justify-content: center;
@@ -21,19 +20,20 @@
   padding: var(--cast-padding) .09em 0;
   background: linear-gradient(180deg, transparent, rgb(var(--color-brand) / .08));
 }
+/* One continuous dialogue backdrop behind the names, above the artwork and grid. */
 .cast-track::after {
   content: '';
   position: absolute;
-  inset: calc(var(--cast-padding) + var(--fade-start)) 0 auto;
-  height: var(--fade-height);
+  z-index: 1;
+  inset: calc(var(--cast-padding) + var(--cast-height) - 1.4 * var(--cast-step)) 0 0;
   pointer-events: none;
-  background: rgb(0 0 0 / .16);
-  backdrop-filter: blur(.009em);
-  mask-image: linear-gradient(transparent, #000 70%, transparent);
+  background: var(--cinema-dialogue-gradient);
+  backdrop-filter: blur(10px);
+  mask-image: linear-gradient(transparent, #000 34%);
 }
 .cast-track figure { margin: 0; flex: none; }
 .cast-figure {
-  height: calc(1em - var(--cast-step));
+  height: var(--cast-height);
   position: relative;
   background: repeating-linear-gradient(to top, color-mix(in srgb, currentColor 9%, transparent) 0 1px, transparent 1px var(--cast-step));
 }
@@ -45,7 +45,17 @@
   height: 100%;
   overflow: hidden;
   pointer-events: none;
-  mask-image: linear-gradient(#000 var(--fade-start), transparent var(--fade-end));
 }
 .cast-art img { position: relative; max-width: none; width: auto; }
-.cast-track figcaption { text-align: center; font-weight: 600; font-size: 13px; padding: 12px 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cast-track figcaption {
+  position: relative;
+  z-index: 2;
+  color: #f8fafc;
+  text-align: center;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 12px 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

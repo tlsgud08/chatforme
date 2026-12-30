@@ -95,7 +95,7 @@ try {
     const cast = [
       { name: 'Middle', offset_y: 0, top: 20 },
       { name: 'Tall', offset_y: -10, scale: 110, top: 25, bottom_fade: false },
-      { name: 'Short', offset_y: 5, top: 35 },
+      { name: 'Short', offset_y: 5, top: 35, bottom_fade: false, left_fade: 10 },
       { name: 'Secret', hide_from_cast: true, top: 0 },
       { name: 'Empty', top: 100 },
       { name: 'Restricted', scale: 50, top: 0 },
@@ -136,31 +136,40 @@ try {
       return rect.top + rect.height * [0, 0.35, 0.2, 0.25][i];
     }));
     assert(peaks[0] > peaks[1] && peaks[1] > peaks[2] && peaks[2] > peaks[3]);
-    const checkLineupFade = async () => {
+    const checkLineupBackdrop = async () => {
       const layout = await page.locator('.cast-track').evaluate(track => {
         const art = [...track.querySelectorAll('.cast-art')];
-        const blur = getComputedStyle(track, '::after');
-        const end = track.getBoundingClientRect().top + parseFloat(blur.top) + parseFloat(blur.height);
+        const overlay = getComputedStyle(track, '::after');
+        const caption = track.querySelector('figcaption');
         return {
           unit: parseFloat(getComputedStyle(track).fontSize),
           height: art[0].getBoundingClientRect().height,
-          masks: art.map(el => getComputedStyle(el).maskImage),
-          blur: blur.backdropFilter,
-          end,
-          imageBottoms: art.map(el => el.querySelector('img').getBoundingClientRect().bottom),
-          captionTop: track.querySelector('figcaption').getBoundingClientRect().top,
+          wrappers: art.map(el => getComputedStyle(el).maskImage),
+          images: art.map(el => getComputedStyle(el.querySelector('img')).maskImage),
+          blur: overlay.backdropFilter,
+          gradient: overlay.backgroundImage,
+          inset: [overlay.left, overlay.right, overlay.bottom],
+          coversArt: parseFloat(overlay.top) < caption.offsetTop,
+          namesAbove: Number(getComputedStyle(caption).zIndex) > Number(overlay.zIndex),
+          pointerEvents: overlay.pointerEvents,
         };
       });
-      assert(Math.abs(layout.height - layout.unit * 0.9) < 1, 'keep nine original grid intervals');
+      assert(Math.abs(layout.height - layout.unit * 0.8) < 1, 'remove one of the previous nine grid intervals');
+      assert(layout.wrappers.every(mask => mask === 'none'), 'no additional fade around character images');
+      assert.equal(layout.images[3], 'none', 'respect disabled bottom fade');
+      assert.match(layout.images[1], /to right/, 'keep the configured side fade');
+      assert.doesNotMatch(layout.images[1], /to top/);
+      assert.match(layout.images[2], /to top/, 'keep the default bottom fade');
       assert.match(layout.blur, /blur\(/);
-      assert.match(layout.masks[0], /linear-gradient/);
-      assert.equal(new Set(layout.masks).size, 1, 'use one fade across different offsets and chat fade settings');
-      assert(layout.end <= Math.min(...layout.imageBottoms, layout.captionTop) + 1, 'fade before cut edges and names');
+      assert.match(layout.gradient, /rgba\(0, 0, 0, 0\.94\)/);
+      assert.deepEqual(layout.inset, ['0px', '0px', '0px']);
+      assert(layout.coversArt && layout.namesAbove, 'overlay spans the lower artwork behind the names');
+      assert.equal(layout.pointerEvents, 'none');
     };
-    await checkLineupFade();
+    await checkLineupBackdrop();
     assert(await page.getByText(/투명 여백을 읽을 수 없어/).isVisible());
     await page.getByLabel('등장인물 확대').click();
-    await checkLineupFade();
+    await checkLineupBackdrop();
     if (width === 390) {
       await page.getByLabel('다음 인물').click();
       await page.waitForFunction(() => document.querySelector('.cast-scroll').scrollLeft > 0);
