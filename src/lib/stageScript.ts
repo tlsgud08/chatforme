@@ -496,17 +496,13 @@ function rememberedCardsOf(state: StageSceneState): Record<'left' | 'right', Sta
   return state.rememberedCards;
 }
 
-/**
- * A fallback banner belongs to the turn its character appears in. At each
- * new message, visible banners move to rememberedCards (hidden); they are
- * restored only if the same character speaks or is placed again, so a
- * banner never lingers into a turn where its character is absent.
- */
-function hideCardsFromPreviousTurn(state: StageSceneState): void {
+// Only currently visible speakers can carry over. Remembered characters
+// stay hidden until their dialogue actually places them.
+function hideCardsFromPreviousTurn(state: StageSceneState, keep?: ReadonlySet<string>): void {
   const remembered = rememberedCardsOf(state);
   for (const side of ['left', 'right'] as const) {
     const card = state.cards[side];
-    if (!card) continue;
+    if (!card || keep?.has(card.characterId)) continue;
     removeCharacterFromCards(remembered, card.characterId);
     if (!remembered[side]) {
       remembered[side] = card;
@@ -524,18 +520,11 @@ function rememberedSlotsOf(state: StageSceneState): Record<'left' | 'right', Sta
   return state.rememberedSlots;
 }
 
-/**
- * A standing belongs to the turn its character appears in, same as a
- * fallback banner. At each new message, visible standings move to
- * rememberedSlots (hidden); they are restored to their old side only if
- * the same character speaks or is placed again, so a standing never
- * lingers into a turn where its character is absent.
- */
-function hideSlotsFromPreviousTurn(state: StageSceneState): void {
+function hideSlotsFromPreviousTurn(state: StageSceneState, keep?: ReadonlySet<string>): void {
   const remembered = rememberedSlotsOf(state);
   for (const side of ['left', 'right'] as const) {
     const slot = state.slots[side];
-    if (!slot) continue;
+    if (!slot || keep?.has(slot.characterId)) continue;
     removeCharacterFromCards(remembered, slot.characterId);
     remembered[side] = slot;
     state.slots[side] = null;
@@ -1181,10 +1170,14 @@ function extractAndApplyDirectives(
     const kind = match[1].toLowerCase() as StageDirectiveKind;
     applyDirective(state, kind, match[2], config, seq);
   }
+  return { cleaned: cleanStageLine(rawLine, streaming), hadDirective };
+}
+
+function cleanStageLine(rawLine: string, streaming: boolean): string {
   const withoutStage = stripStageDirectives(rawLine, streaming);
   const withoutSystem = stripSyncDateTags(stripThemeDirectives(withoutStage, streaming), streaming);
   const withoutImages = stripMarkdownImages(withoutSystem);
-  return { cleaned: withoutImages.trim(), hadDirective };
+  return withoutImages.trim();
 }
 
 export interface StagePersonaOption {
@@ -1245,15 +1238,9 @@ export function parseStageMessage(
   const streaming = options?.streaming ?? message.generation_status === 'streaming';
   const state = options?.initialState ? cloneSceneState(options.initialState) : createInitialSceneState(config);
   clearTransientEffects(state);
-  // Fallback banners/standings are per-turn: hide last turn's characters
-  // until they appear again in this message. A user turn with a persona
-  // image is the exception: the persona is treated like any other
-  // character joining the current scene, so the characters already on
-  // stage stay standing alongside it under the same slot rules (max 2
-  // standings / 2 banners, oldest replaced and remembered) instead of
-  // all folding away when the persona appears.
-  const personaJoinsScene = message.role === 'user' && !!personaChar;
-  if (!personaJoinsScene) {
+  // A persona joins the existing cast on user turns. Assistant turns
+  // filter the cast below, once story text is separated from panels.
+  if (message.role === 'user' && !personaChar) {
     hideCardsFromPreviousTurn(state);
     hideSlotsFromPreviousTurn(state);
   }
@@ -1367,7 +1354,27 @@ export function parseStageMessage(
   if (cursor < parseLimit) segments.push({ type: 'text', start: cursor, end: parseLimit });
 
   const beats: StageBeat[] = [];
-  let seq = 1;
+  // Look ahead only for speaker IDs. Never apply future expressions, exits
+  // or placements here. Streaming input contributes only dialogue received so far.
+  const visible = [state.slots.left, state.slots.right, state.cards.left, state.cards.right];
+  const returning = new Set<string>();
+  if (visible.some(Boolean)) {
+    for (const segment of segments) {
+      if (segment.type !== 'text') continue;
+      for (const line of content.slice(segment.start, segment.end).split('\n')) {
+        if (!/[|│｜:]/.test(line)) continue;
+        const dialogue = matchDialogueLine(cleanStageLine(line, streaming), config.characters);
+        if (!dialogue?.body) continue;
+        const matched = findStageCharacterBySpeaker(config.characters, dialogue.speaker);
+        returning.add(matched?.id ?? `ad-hoc:${dialogue.speaker.toLowerCase()}`);
+      }
+    }
+  }
+  hideCardsFromPreviousTurn(state, returning);
+  hideSlotsFromPreviousTurn(state, returning);
+
+  // Keep new speakers newer than retained occupants for the two-slot rule.
+  let seq = 1 + Math.max(0, ...visible.map(slot => slot?.lastSpokenSeq ?? 0));
   let pendingInlineImageUrl: string | null = null;
 
   const pushBeat = (

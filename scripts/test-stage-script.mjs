@@ -436,6 +436,30 @@ NODE 04: COMPROMISED
   assert.equal(pBeats('p3').at(-1).state.slots.left?.characterId, 'lucy', 'standing stays again on the next persona user turn');
   assert.equal(pBeats('p3').at(-1).state.slots.right?.characterId, '__persona__', 'persona returns to its remembered side');
 
+  // Retain only visible speakers across the PC -> assistant boundary.
+  const afterPersona = (content, streaming = false) => mod.parseStageMessage(
+    { id: 'next', role: 'assistant', content, generation_status: streaming ? 'streaming' : 'complete' },
+    autoFlipConfig,
+    { initialState: pBeats('p1').at(-1).state, persona: personaOpt },
+  ).beats;
+  const continuing = afterPersona('*찻잔을 들었다.*\n\n**루시** | "안녕."\n\n**나탈리** | "왔어."');
+  assert.equal(continuing[0].state.slots.left?.characterId, 'lucy');
+  assert.equal(continuing[0].state.slots.right, null, 'new speaker waits for her line');
+  assert.equal(continuing.at(-1).state.slots.right?.characterId, 'natalie');
+  const newcomer = afterPersona('*루시를 떠올렸다.*\n\n**나탈리** | "왔어."');
+  assert.equal(newcomer[0].state.slots.left, null);
+  assert.equal(newcomer[0].state.slots.right, null);
+  assert.equal(newcomer.at(-1).state.slots.left?.characterId, 'natalie');
+  for (const content of [
+    '*조용하다.*', '{{char::루시:기쁨}}\n*조용하다.*',
+    '*조용하다.*\n\n```txt\n**루시** | "상태창"\n```',
+  ]) {
+    const { slots } = afterPersona(content)[0].state;
+    assert.ok(!slots.left && !slots.right, 'no actual dialogue leaves no NPC');
+  }
+  assert.equal(afterPersona('*조용하다.*', true)[0].state.slots.left, null);
+  assert.equal(afterPersona('*조용하다.*\n\n루시: "네."', true)[0].state.slots.left?.characterId, 'lucy');
+
   // Full stage (2 standings) + persona: same max-2 slot rule as any
   // character — the least recently spoken standing is replaced and
   // remembered, not every character folding away.
