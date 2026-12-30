@@ -819,6 +819,124 @@ NODE 04: COMPROMISED
   assert.equal(seedOverridden.allBeats[0].state.background?.locationName, '번화가', 'loaded bg tag overrides the prefix seed');
   assert.equal(seedOverridden.allBeats[0].state.background?.imageUrl, 'https://cdn.test/street_night.jpg');
 
+  // Dialogue breath splitting vs narration pacing in paragraph mode
+  const shortMultiSentence = '잠깐만요. 방금 뭐라고 하셨어요? 다시 한 번만 말해 주세요.';
+  assert.deepEqual(
+    mod.splitParagraphBeats(shortMultiSentence, 'dialogue'),
+    [shortMultiSentence],
+    'short multi-sentence dialogue stays in one cut without over-splitting',
+  );
+
+  const normalDialogue = '그래도 오늘 아침, 당신이 데이지 양의 보고서를 바로잡아 주었다는 소식을 듣고 얼마나 마음이 놓였는지 몰라요. 베로니카, 요즘 잘 지내시나요?';
+  assert.ok(normalDialogue.length <= 145);
+  assert.deepEqual(
+    mod.splitParagraphBeats(normalDialogue, 'dialogue'),
+    [normalDialogue],
+    'everyday dialogue <= 145 chars stays in a single cut',
+  );
+
+  const catherineS1 = '그래도 오늘 아침, 당신이 데이지 양의 보고서를 바로잡아 주었다는 소식을 듣고 얼마나 마음이 놓였는지 몰라요.';
+  const catherineS2 = "안 그랬으면 오늘 오전에 위상연구부의 그 철없는 페비 벨 양과 헬레나 박사가 또 '세계 붕괴의 전조니 뭐니!' 하면서 청장실 테이블을 난장판으로 만들 뻔했으니까요.";
+  const catherineS3 = '베로니카, 당신은 은퇴하고 나서 얼굴이 더 좋아진 것 같네요.';
+  const catherineS4 = '그 분홍빛 스웨터도 참 잘 어울리고요.';
+  const catherineFull = `${catherineS1} ${catherineS2} ${catherineS3} ${catherineS4}`;
+
+  const catherineParsed = mod.parseStageMessage(
+    {
+      id: 'm-breath-1',
+      role: 'assistant',
+      content: `*${catherineFull}*\n\n**루시** | "${catherineFull}"`,
+      generation_status: 'complete',
+    },
+    stageConfig,
+    { cutMode: 'paragraph' },
+  );
+  assert.equal(catherineParsed.beats[0].kind, 'narration');
+  assert.equal(catherineParsed.beats[0].text, `*${catherineFull}*`, 'narration up to 240 chars stays as one paragraph cut');
+  const catherineDialogueBeats = catherineParsed.beats.slice(1);
+  assert.deepEqual(
+    catherineDialogueBeats.map(b => b.text),
+    [catherineS1, catherineS2, `${catherineS3} ${catherineS4}`],
+    'long dialogue balances cleanly at sentence boundaries without splitting inline quotes or leaving a short orphan tail',
+  );
+  assert.ok(catherineDialogueBeats.every(b => b.speaker === '루시'), 'all split dialogue beats keep speaker');
+
+  const interruptedDialogue = mod.truncateContentAtBeat(
+    `*${catherineFull}*\n\n**루시** | "${catherineFull}"`,
+    catherineDialogueBeats[0].rawEndOffset,
+  );
+  const dialogueSlice = interruptedDialogue.split('**루시** | ')[1] ?? '';
+  assert.ok(dialogueSlice.includes(catherineS1), 'truncation keeps read dialogue chunk');
+  assert.ok(!dialogueSlice.includes(catherineS2), 'truncation drops unread dialogue chunks');
+
+  // Balanced 2-cut splitting for 4 even sentences (~220 chars)
+  const evenS = [
+    '이 작전은 처음부터 끝까지 우리의 호흡이 완벽하게 맞아떨어져야만 성공할 수 있는 일이에요.',
+    '어느 한쪽이라도 타이밍을 놓치면 바로 경보가 울리고 출구가 전부 봉쇄되어 버릴 테니까요.',
+    '그러니 신호를 보낼 때까지 절대 성급하게 움직이지 말고 자리에서 차분하게 대기해 주세요.',
+    '준비가 끝나면 제가 먼저 중앙 통로 쪽 감시 카메라를 끄고 바로 무전으로 연락드릴게요.',
+  ];
+  const evenChunks = mod.splitParagraphBeats(evenS.join(' '), 'dialogue', false);
+  assert.deepEqual(
+    evenChunks,
+    [`${evenS[0]} ${evenS[1]}`, `${evenS[2]} ${evenS[3]}`],
+    '4 balanced sentences split into 2 even cuts instead of 3+ choppy cuts',
+  );
+
+  // Edge orphan absorption: slightly over 145 chars with tiny trailing sentence absorbs within soft limit (<= 150)
+  const orphanLead = '오늘 오후에 예정되어 있던 보고서 검토 회의가 갑자기 앞당겨지는 바람에 어제 밤늦게까지 작성해 둔 관련 부서 전체 서류를 전부 다시 정리하고 팀원들과 항목마다 교차 확인까지 마치느라 마감 직전까지 정말 정신이 하나도 없었어요.';
+  const orphanTail = '그래도 참 무사히 끝내서 다행이에요.';
+  assert.ok(orphanLead.length <= 130 && orphanTail.length <= 28);
+  assert.ok(orphanLead.length + 1 + orphanTail.length > 145 && orphanLead.length + 1 + orphanTail.length <= 150);
+  assert.deepEqual(
+    mod.splitParagraphBeats(`${orphanLead} ${orphanTail}`, 'dialogue', false),
+    [`${orphanLead} ${orphanTail}`],
+    'tiny trailing orphan sentence is absorbed when total stays within soft limit',
+  );
+
+  // Streaming dialogue keeps front cut stable while new sentences arrive
+  const streamStep1 = mod.splitParagraphBeats(`${catherineS1} ${catherineS2} ${catherineS3}`, 'dialogue', true);
+  const streamStep2 = mod.splitParagraphBeats(catherineFull, 'dialogue', true);
+  assert.equal(streamStep1[0], catherineS1);
+  assert.equal(streamStep2[0], streamStep1[0], 'streaming greedy split keeps leading cut stable');
+
+  // Sentence splitter edge cases: quotes, parentheses, short ellipses, English contractions, unclosed quotes
+  assert.deepEqual(
+    mod.splitIntoSentences('그녀가 "잠깐! 기다려!" 하고 외쳤다. 모두가 멈춰 섰다.'),
+    ['그녀가 "잠깐! 기다려!" 하고 외쳤다.', '모두가 멈춰 섰다.'],
+    'quoted exclamation followed by Korean quoting verb stays inside the sentence',
+  );
+  assert.deepEqual(
+    mod.splitIntoSentences('"첫 번째 문장이다." "두 번째 문장이다."'),
+    ['"첫 번째 문장이다."', '"두 번째 문장이다."'],
+    'adjacent quoted sentences split cleanly',
+  );
+  assert.deepEqual(
+    mod.splitIntoSentences('(설마 진짜야? 믿기지 않네.) 아무튼 시작하자. 준비됐어?'),
+    ['(설마 진짜야? 믿기지 않네.) 아무튼 시작하자.', '준비됐어?'],
+    'terminators inside parentheses do not prematurely split a sentence',
+  );
+  assert.deepEqual(
+    mod.splitIntoSentences('음... 사실 그게 말이야. 어제 일이 있었거든.'),
+    ['음... 사실 그게 말이야.', '어제 일이 있었거든.'],
+    'short hesitant ellipsis stays attached to the following clause',
+  );
+  assert.deepEqual(
+    mod.splitIntoSentences('그렇게 말하고 나니 조금 마음이 놓이는 것 같아... 아무튼 고마워.'),
+    ['그렇게 말하고 나니 조금 마음이 놓이는 것 같아...', '아무튼 고마워.'],
+    'substantive clause ending in ellipsis still splits cleanly',
+  );
+  assert.deepEqual(
+    mod.splitIntoSentences("I don't know. Really!"),
+    ["I don't know.", 'Really!'],
+    'English contractions do not confuse quote tracking',
+  );
+  assert.deepEqual(
+    mod.splitIntoSentences('"안녕. 반가워!'),
+    ['"안녕.', '반가워!'],
+    'unclosed quote does not suppress sentence splitting',
+  );
+
   console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, emotes, particles, typewriter, default location & export tests passed.');
 } finally {
   unlinkSync(tempFile);

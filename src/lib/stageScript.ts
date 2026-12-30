@@ -1074,7 +1074,49 @@ function matchDialogueLine(line: string, characters: readonly StageCharacter[]):
   return null;
 }
 
-/** Split text into sentences cleanly while preserving quotes, ellipses, and balanced italic wrappers. */
+const NARRATION_MAX_CHARS = 240;
+const DIALOGUE_SPLIT_TRIGGER_CHARS = 145;
+const DIALOGUE_TARGET_MAX_CHARS = 130;
+const DIALOGUE_SOFT_MAX_CHARS = 150;
+const DIALOGUE_ORPHAN_MAX_CHARS = 28;
+const BALANCED_PARTITION_MAX_SENTENCES = 40;
+
+const OPEN_TO_CLOSE_DELIM: Record<string, string> = {
+  '(': ')',
+  '[': ']',
+  '「': '」',
+  '『': '』',
+  '“': '”',
+  '‘': '’',
+};
+
+const INLINE_ONLY_CLOSERS = new Set([')', ']', '’', "'"]);
+const QUOTE_CLOSERS = new Set(['"', '”', '」', '』']);
+const KOREAN_QUOTE_CONTINUATION_RE = /^(?:하[고며면니면서]|라[고며면]|이라[고며면]|며(?:\s|$)|고(?:\s|$)|라는|이라는|했|말했|물었|외쳤|속삭였|중얼거렸)/;
+
+function isValidOpeningSingleQuote(text: string, idx: number): boolean {
+  if (idx === 0) return true;
+  return !/[A-Za-z0-9가-힣]/.test(text[idx - 1]);
+}
+
+function isValidClosingSingleQuote(text: string, idx: number): boolean {
+  const prev = idx > 0 ? text[idx - 1] : '';
+  const next = idx + 1 < text.length ? text[idx + 1] : '';
+  // Skip English contractions/possessives like don't or it's.
+  if (/[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next)) return false;
+  return true;
+}
+
+function hasMatchingCloserAhead(text: string, openIdx: number, closer: string): boolean {
+  for (let j = openIdx + 1; j < text.length; j++) {
+    if (text[j] !== closer) continue;
+    if (closer === "'" && !isValidClosingSingleQuote(text, j)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** Split text into sentences cleanly while preserving quotes, parentheses, short ellipses, and balanced italic wrappers. */
 export function splitIntoSentences(text: string): string[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
@@ -1089,10 +1131,38 @@ export function splitIntoSentences(text: string): string[] {
   const inner = fullyItalic ? trimmed.slice(1, -1).trim() : trimmed;
 
   const chunks: string[] = [];
+  const openStack: string[] = [];
   let start = 0;
   let i = 0;
   while (i < inner.length) {
     const ch = inner[i];
+
+    // Maintain open quote/bracket stack (ignoring unclosed delimiters).
+    const topExpected = openStack[openStack.length - 1];
+    if (topExpected && ch === topExpected) {
+      if (ch !== "'" || isValidClosingSingleQuote(inner, i)) {
+        openStack.pop();
+        i++;
+        continue;
+      }
+    }
+    const asymCloser = OPEN_TO_CLOSE_DELIM[ch];
+    if (asymCloser) {
+      if (hasMatchingCloserAhead(inner, i, asymCloser)) openStack.push(asymCloser);
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      if (hasMatchingCloserAhead(inner, i, '"')) openStack.push('"');
+      i++;
+      continue;
+    }
+    if (ch === "'" && isValidOpeningSingleQuote(inner, i)) {
+      if (hasMatchingCloserAhead(inner, i, "'")) openStack.push("'");
+      i++;
+      continue;
+    }
+
     const isTerminator = ch === '.' || ch === '?' || ch === '!' || ch === '。' || ch === '？' || ch === '！';
     if (isTerminator) {
       // Skip decimal numbers like 3.14
@@ -1101,17 +1171,57 @@ export function splitIntoSentences(text: string): string[] {
         continue;
       }
       // Consume repeated punctuation like ..., ?!, !!, ……
-      let end = i + 1;
-      while (end < inner.length && /[.?!。？！…~]/.test(inner[end])) end++;
-      // Attach immediate closing quotes / brackets / markdown markers
-      while (end < inner.length && /["”’'」』)\]*]/.test(inner[end])) end++;
+      let punctEnd = i + 1;
+      while (punctEnd < inner.length && /[.?!。？！…~]/.test(inner[punctEnd])) punctEnd++;
+      const punctSpan = inner.slice(i, punctEnd);
+      const isEllipsisOnly =
+        !/[?!？！]/.test(punctSpan) &&
+        (punctSpan.includes('…') || (punctSpan.match(/\./g)?.length ?? 0) >= 2);
+
+      // Attach immediate closing quotes / brackets / markdown markers and sync a speculative stack.
+      const nextStack = openStack.slice();
+      let crossedInlineCloser = false;
+      let crossedQuoteCloser = false;
+      let end = punctEnd;
+      while (end < inner.length && /["”’'」』)\]*]/.test(inner[end])) {
+        const closingCh = inner[end];
+        if (nextStack.length > 0 && nextStack[nextStack.length - 1] === closingCh) {
+          if (closingCh !== "'" || isValidClosingSingleQuote(inner, end)) {
+            nextStack.pop();
+            if (INLINE_ONLY_CLOSERS.has(closingCh)) crossedInlineCloser = true;
+            if (QUOTE_CLOSERS.has(closingCh)) crossedQuoteCloser = true;
+          }
+        }
+        end++;
+      }
 
       const nextChar = inner[end];
-      if (end >= inner.length || /\s/.test(nextChar)) {
+      const hasTrailingBoundary = end >= inner.length || /\s/.test(nextChar);
+      if (hasTrailingBoundary) {
+        const rest = inner.slice(end).trimStart();
+        const hasMoreText = rest.length > 0;
+
+        // Keep terminators inside open quotes/parentheses, inline quotes ('...', (...)),
+        // or speech quotes directly followed by Korean quoting particles/verbs.
+        const blockedByEnclosing =
+          nextStack.length > 0 ||
+          (hasMoreText && crossedInlineCloser) ||
+          (hasMoreText && crossedQuoteCloser && KOREAN_QUOTE_CONTINUATION_RE.test(rest));
+
         const piece = inner.slice(start, end).trim();
-        if (piece) chunks.push(fullyItalic ? `*${piece}*` : piece);
-        while (end < inner.length && /\s/.test(inner[end])) end++;
-        start = end;
+        const bareLen = piece.replace(/[.?!。？！…~\s"'“”‘’「」『』()[\]*,·\-—]/g, '').length;
+        const blockedByShortEllipsis = hasMoreText && isEllipsisOnly && bareLen <= 6;
+
+        openStack.length = 0;
+        openStack.push(...nextStack);
+
+        if (!blockedByEnclosing && !blockedByShortEllipsis && piece) {
+          chunks.push(fullyItalic ? `*${piece}*` : piece);
+          while (end < inner.length && /\s/.test(inner[end])) end++;
+          start = end;
+          i = end;
+          continue;
+        }
         i = end;
         continue;
       }
@@ -1125,32 +1235,161 @@ export function splitIntoSentences(text: string): string[] {
   return chunks.length ? chunks : [trimmed];
 }
 
-/** Split overly long paragraph beats (> maxChars) at sentence boundaries so dialogue boxes stay readable. */
-function splitLongParagraph(text: string, maxChars = 240): string[] {
-  const trimmed = text.trim();
-  if (trimmed.length <= maxChars) return [trimmed];
-  const sentences = splitIntoSentences(trimmed);
-  if (sentences.length <= 1) return [trimmed];
+function mergeTextChunks(a: string, b: string): string {
+  if (!a) return b;
+  if (!b) return a;
+  // Merge cleanly when both chunks are italic-wrapped.
+  if (a.endsWith('*') && !a.endsWith('**') && b.startsWith('*') && !b.startsWith('**')) {
+    return `${a.slice(0, -1)} ${b.slice(1)}`;
+  }
+  return `${a} ${b}`;
+}
 
+function joinSentenceRange(sentences: readonly string[], start: number, end: number): string {
+  let acc = sentences[start] ?? '';
+  for (let i = start + 1; i < end; i++) {
+    acc = mergeTextChunks(acc, sentences[i]);
+  }
+  return acc;
+}
+
+function groupSentencesGreedy(sentences: readonly string[], maxChars: number): string[] {
   const grouped: string[] = [];
   let current = '';
   for (const sentence of sentences) {
     if (!current) {
       current = sentence;
-    } else if (current.length + 1 + sentence.length <= maxChars) {
-      // Merge cleanly when both chunks are italic-wrapped.
-      if (current.endsWith('*') && !current.endsWith('**') && sentence.startsWith('*') && !sentence.startsWith('**')) {
-        current = `${current.slice(0, -1)} ${sentence.slice(1)}`;
-      } else {
-        current = `${current} ${sentence}`;
-      }
     } else {
-      grouped.push(current);
-      current = sentence;
+      const merged = mergeTextChunks(current, sentence);
+      if (merged.length <= maxChars) {
+        current = merged;
+      } else {
+        grouped.push(current);
+        current = sentence;
+      }
     }
   }
   if (current) grouped.push(current);
   return grouped;
+}
+
+function absorbEdgeOrphans(chunks: string[], orphanMaxChars: number, softMaxChars: number): string[] {
+  const out = chunks.slice();
+  if (out.length >= 2 && out[out.length - 1].length <= orphanMaxChars) {
+    const merged = mergeTextChunks(out[out.length - 2], out[out.length - 1]);
+    if (merged.length <= softMaxChars) {
+      out.splice(out.length - 2, 2, merged);
+    }
+  }
+  if (out.length >= 2 && out[0].length <= orphanMaxChars) {
+    const merged = mergeTextChunks(out[0], out[1]);
+    if (merged.length <= softMaxChars) {
+      out.splice(0, 2, merged);
+    }
+  }
+  return out;
+}
+
+function groupSentencesBalanced(
+  sentences: readonly string[],
+  maxChars: number,
+  softMaxChars: number,
+  orphanMaxChars: number,
+): string[] {
+  const greedy = groupSentencesGreedy(sentences, maxChars);
+  const k = greedy.length;
+  const n = sentences.length;
+  if (k <= 1) return greedy;
+  if (n > BALANCED_PARTITION_MAX_SENTENCES) {
+    return absorbEdgeOrphans(greedy, orphanMaxChars, softMaxChars);
+  }
+
+  // Precompute merged string lengths for every contiguous sentence slice [i, j).
+  const sliceLen: number[][] = Array.from({ length: n }, () => new Array<number>(n + 1).fill(0));
+  for (let i = 0; i < n; i++) {
+    let acc = sentences[i];
+    sliceLen[i][i + 1] = acc.length;
+    for (let j = i + 2; j <= n; j++) {
+      acc = mergeTextChunks(acc, sentences[j - 1]);
+      sliceLen[i][j] = acc.length;
+    }
+  }
+
+  const ideal = sliceLen[0][n] / k;
+  const INF = Number.POSITIVE_INFINITY;
+  const dp: number[][] = Array.from({ length: k + 1 }, () => new Array<number>(n + 1).fill(INF));
+  const prevCut: number[][] = Array.from({ length: k + 1 }, () => new Array<number>(n + 1).fill(-1));
+  dp[0][0] = 0;
+
+  for (let g = 1; g <= k; g++) {
+    for (let end = g; end <= n - (k - g); end++) {
+      for (let start = g - 1; start < end; start++) {
+        if (dp[g - 1][start] === INF) continue;
+        const len = sliceLen[start][end];
+        // A single sentence is always allowed even if it exceeds maxChars; multi-sentence groups stay within maxChars.
+        if (end - start > 1 && len > maxChars) continue;
+        const diff = len - ideal;
+        const orphanPenalty = len <= orphanMaxChars ? 10_000 : 0;
+        const cost = dp[g - 1][start] + diff * diff + orphanPenalty;
+        if (cost < dp[g][end]) {
+          dp[g][end] = cost;
+          prevCut[g][end] = start;
+        }
+      }
+    }
+  }
+
+  if (dp[k][n] === INF) {
+    return absorbEdgeOrphans(greedy, orphanMaxChars, softMaxChars);
+  }
+
+  const bounds: number[] = new Array<number>(k + 1);
+  bounds[k] = n;
+  for (let g = k; g >= 1; g--) {
+    bounds[g - 1] = prevCut[g][bounds[g]];
+  }
+
+  const balanced: string[] = [];
+  for (let g = 0; g < k; g++) {
+    balanced.push(joinSentenceRange(sentences, bounds[g], bounds[g + 1]));
+  }
+  return absorbEdgeOrphans(balanced, orphanMaxChars, softMaxChars);
+}
+
+/**
+ * Split overly long paragraph beats at sentence boundaries so dialogue boxes stay readable.
+ * Narration keeps generous paragraph pacing (<= 240 chars); dialogue uses a tighter breath
+ * threshold (trigger > 145 chars, balanced around <= 130 chars) so spoken lines feel natural
+ * without over-splitting everyday 1–3 sentence exchanges.
+ */
+export function splitParagraphBeats(
+  text: string,
+  kind: 'narration' | 'dialogue' = 'narration',
+  streaming = false,
+): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+
+  if (kind === 'narration') {
+    if (trimmed.length <= NARRATION_MAX_CHARS) return [trimmed];
+    const sentences = splitIntoSentences(trimmed);
+    if (sentences.length <= 1) return [trimmed];
+    return groupSentencesGreedy(sentences, NARRATION_MAX_CHARS);
+  }
+
+  if (trimmed.length <= DIALOGUE_SPLIT_TRIGGER_CHARS) return [trimmed];
+  const sentences = splitIntoSentences(trimmed);
+  if (sentences.length <= 1) return [trimmed];
+
+  if (streaming) {
+    return groupSentencesGreedy(sentences, DIALOGUE_TARGET_MAX_CHARS);
+  }
+  return groupSentencesBalanced(
+    sentences,
+    DIALOGUE_TARGET_MAX_CHARS,
+    DIALOGUE_SOFT_MAX_CHARS,
+    DIALOGUE_ORPHAN_MAX_CHARS,
+  );
 }
 
 const DIRECTIVE_INLINE_REGEX = /\{\{(bg|char|comm|cg|fx|aff|emote)::([^{}]*)\}\}/gi;
@@ -1439,7 +1678,9 @@ export function parseStageMessage(
     speaker?: string | null,
     cardFallbackUrl?: string | null,
   ) => {
-    const chunks = cutMode === 'sentence' ? splitIntoSentences(text) : splitLongParagraph(text);
+    const chunks = cutMode === 'sentence'
+      ? splitIntoSentences(text)
+      : splitParagraphBeats(text, kind, streaming);
     if (chunks.length === 1) {
       pushBeat(kind, chunks[0], blockRawEnd, { speaker, cardFallbackUrl });
       return;
