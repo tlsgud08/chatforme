@@ -1,4 +1,3 @@
-import { useV2 } from './InterfaceV2';
 import { fetchWorkCreators } from '@/lib/works';
 import InterfaceIcon from './InterfaceIcon';
 import { SessionMenuPage } from './SessionMenuFrame';
@@ -45,8 +44,7 @@ function useCurrentVariant() {
   return variant;
 }
 export default function ThemeMenu({userId,workId,workIds,multichatRoomId,allowWorkCreate=false,embedded=false,drawer=false,scope,selectedId,onSelect,onClose}:Props){
-  const v2=useV2();
-  const mainCatalog=v2 && embedded && !workId && !drawer;
+  const mainCatalog=embedded && !workId && !drawer;
   const catalogScope=scope??(workId?'all':'global');
   const workScopeKey=(workIds??(workId?[workId]:[])).join(',');
   const scopeWorkIds=useMemo(()=>workScopeKey?workScopeKey.split(','):[],[workScopeKey]);

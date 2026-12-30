@@ -1,5 +1,4 @@
 import CatalogLabel from './CatalogLabel';
-import { useV2 } from '@/components/InterfaceV2';
 import InterfaceIcon from './InterfaceIcon';
 import { SessionMenuPage } from './SessionMenuFrame';
 import StageCharactersEditor from './StageCharactersEditor';
@@ -33,8 +32,7 @@ const emptyDraft: Draft = { name: '', description: '', prompt: '', stage_charact
 const tabLabels: Record<Tab, string> = { all: '전체', work: '작품', mine: '내 플러그인', hub: '플러그인 허브', favorites: '즐겨찾기' };
 
 export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], selecting = false, embedded = false, drawer = false, workId, allowWorkCreate = false }: Props) {
-  const v2 = useV2();
-  const mainCatalog = v2 && embedded && !workId;
+  const mainCatalog = embedded && !workId;
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [authors, setAuthors] = useState<Record<string, string>>({});
@@ -137,7 +135,7 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
       setViewing(null);
       return;
     }
-    if (embedded && v2) {
+    if (embedded) {
       setViewing(item.id);
       setPreviewText(null);
     }
@@ -146,7 +144,7 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
     const full = await request;
     if (controller?.signal.aborted) return;
     if (!full) {
-      if (embedded && v2) setViewing(null);
+      if (embedded) setViewing(null);
       return;
     }
     if (embedded) { setPreviewText(full.prompt); setViewing(full.id); }
@@ -308,17 +306,17 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
 
   return (
     <div className={drawer ? "inu-plugin-catalog" : embedded ? "w-full" : "fixed inset-0 z-40 flex items-end justify-center bg-black/60"} onMouseDown={(event) => !embedded && event.target === event.currentTarget && onClose?.()}>
-      <section data-catalog={v2 ? "plugin" : undefined} className={embedded || drawer ? "flex w-full flex-col bg-bg" : "flex h-[72dvh] w-full max-w-app flex-col rounded-t-3xl bg-bg shadow-2xl"}>
+      <section data-catalog="plugin" className={embedded || drawer ? "flex w-full flex-col bg-bg" : "flex h-[72dvh] w-full max-w-app flex-col rounded-t-3xl bg-bg shadow-2xl"}>
         {mainCatalog ? <header className="catalog-top"><h1>플러그인</h1><button className="catalog-new" disabled={loading || !!loadError} onClick={()=>beginEdit()}><InterfaceIcon name="plus"/> 새 플러그인</button></header> : <header className="flex items-center justify-between px-4 pb-2 pt-4"><div>{!embedded && <h2 className="text-lg font-bold text-white">플러그인</h2>}<p className="text-xs text-slate-500">{targetWorkId ? '이 작품의 이용자가 활성화할 플러그인을 관리합니다.' : embedded ? '플러그인을 만들고 편집하거나 허브에 공개하세요.' : '선택한 플러그인은 끌 때까지 매 채팅 요청에 포함됩니다.'}</p></div>{!embedded && <button onClick={onClose} aria-label="닫기" className="p-2 text-xl text-slate-400"><InterfaceIcon name="close" /></button>}</header>}
         <div className="flex shrink-0 overflow-x-auto border-b border-surface2 px-3">
-          {(['all', 'work', 'mine', 'hub', 'favorites'] as Tab[]).map((value) => <button key={value} onClick={() => { setTab(value); setOpenMenu(null); }} aria-pressed={tab === value} className={`whitespace-nowrap border-b-2 px-2.5 py-3 text-sm ${tab === value ? 'border-brand font-semibold text-white' : 'border-transparent text-slate-500'}`}>{(drawer || v2) && value === 'hub' ? '허브' : tabLabels[value]}</button>)}
+          {(['all', 'work', 'mine', 'hub', 'favorites'] as Tab[]).map((value) => <button key={value} onClick={() => { setTab(value); setOpenMenu(null); }} aria-pressed={tab === value} className={`whitespace-nowrap border-b-2 px-2.5 py-3 text-sm ${tab === value ? 'border-brand font-semibold text-white' : 'border-transparent text-slate-500'}`}>{value === 'hub' ? '허브' : tabLabels[value]}</button>)}
         </div>
         <div className="shrink-0 border-b border-surface2 p-3">
           <div className="flex items-center gap-2 rounded-xl bg-surface px-3">
-            {v2 && <InterfaceIcon name="search"/>}
+            <InterfaceIcon name="search"/>
             <input type="search" aria-label={`${tabLabels[tab]} 플러그인 검색`} value={query}
               onChange={(event) => { setQuery(event.target.value); setOpenMenu(null); }}
-              placeholder={v2?'이름, 설명, 작성자 검색':`${tabLabels[tab]}에서 이름, 설명, 작성자 검색`}
+              placeholder="이름, 설명, 작성자 검색"
               className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none" />
             {query && <button type="button" aria-label="검색어 지우기" onClick={() => setQuery('')}
               className="shrink-0 p-2 text-sm text-slate-400"><InterfaceIcon name="close" /></button>}
@@ -333,11 +331,8 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
             if (drawer) return <article key={plugin.id} className="inu-list-item">
               <div className="inu-item-main">
                 <button type="button" disabled={selecting || activeIds.includes(plugin.id)} className="inu-item-select" onClick={() => void chooseItem(plugin)}>
-                  {v2 ? <CatalogLabel kind="plugin" item={plugin} workName={workName} active={activeIds.includes(plugin.id)}
-                  author={mine ? '나' : authors[plugin.owner_id] ?? '사용자'} /> : <>
-                  <strong>{plugin.name}</strong><p>{plugin.description || '설명 없음'}</p>
-                  <p>{activeIds.includes(plugin.id) ? '활성화됨 · ' : ''}{workName ? `작품 전용 · ${workName}` : (mine ? '나' : authors[plugin.owner_id] ?? '사용자')}{plugin.is_published ? ' · 허브 공개' : ''}</p>
-                  </>}
+                  <CatalogLabel kind="plugin" item={plugin} workName={workName} active={activeIds.includes(plugin.id)}
+                  author={mine ? '나' : authors[plugin.owner_id] ?? '사용자'} />
                 </button>
                 {!plugin.work_id && <button type="button" className="inu-icon" aria-label={`${plugin.name} ${favoriteIds.has(plugin.id) ? '즐겨찾기 해제' : '즐겨찾기 추가'}`} aria-pressed={favoriteIds.has(plugin.id)} onClick={() => void toggleFavorite(plugin)}><InterfaceIcon name="star" filled={favoriteIds.has(plugin.id)} /></button>}
               </div>
@@ -349,13 +344,8 @@ export default function PluginMenu({ userId, onClose, onSelect, activeIds = [], 
             </article>;
             return <div key={plugin.id} className={`relative flex gap-3 border-b border-surface2/70 px-4 py-3 ${embedded ? 'flex-wrap' : ''}`}>
               <button disabled={selecting || activeIds.includes(plugin.id)} aria-expanded={embedded ? viewing === plugin.id : undefined} onClick={() => void chooseItem(plugin)} className="min-w-0 flex-1 text-left disabled:opacity-50">
-                {v2 ? <CatalogLabel kind="plugin" item={plugin} workName={workName} active={activeIds.includes(plugin.id)}
-                  author={mine ? '나' : authors[plugin.owner_id] ?? '사용자'} /> : <>
-                <p className="truncate font-semibold text-white">{plugin.name} {activeIds.includes(plugin.id) && <span className="ml-1 text-[10px] text-emerald-400">활성화됨</span>} {mine && <span className="ml-1 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] text-amber-400">나</span>} {plugin.work_id && <span className="ml-1 rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">작품 전용</span>} {plugin.is_published && <span className="ml-1 rounded bg-blue-400/15 px-1.5 py-0.5 text-[10px] text-blue-400">허브</span>}</p>
-                <p className="mt-1 truncate text-xs text-slate-400">{plugin.description || '설명 없음'}</p>
-                {workName && <p className="mt-1 text-[11px] text-slate-500">작품 · {workName}</p>}
-                {plugin.is_published && <p className="mt-1 text-[11px] text-slate-500">올린 사람 · {mine ? '나' : authors[plugin.owner_id] ?? '사용자'}</p>}
-                </>}
+                <CatalogLabel kind="plugin" item={plugin} workName={workName} active={activeIds.includes(plugin.id)}
+                  author={mine ? '나' : authors[plugin.owner_id] ?? '사용자'} />
               </button>
               {embedded && viewing === plugin.id && <div className="order-last w-full rounded-lg bg-surface p-3">
                 <p className="mb-2 text-xs font-semibold text-slate-400">프롬프트 본문</p>

@@ -16,8 +16,10 @@ try {
  browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  await context.addInitScript(({user,v2})=>{
-  if(v2 && !localStorage.getItem('inuchat.interface-design.v1')){
-  localStorage.setItem('inuchat.interface-design.v1','v2');}
+  if(!localStorage.getItem('inuchat.interface-design.v1')){
+   localStorage.setItem('inuchat.interface-design.v2-migrated.v1','true');
+   localStorage.setItem('inuchat.interface-design.v1',v2?'v2':'modern');
+  }
   localStorage.setItem('sb-catalog-check-auth-token',JSON.stringify({access_token:'fixture-access',refresh_token:'fixture-refresh',expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user}));
   localStorage.setItem('inuchat.exchange.usd-krw',JSON.stringify({rate:1400,fallback:false,updatedAt:Date.now()}));
  },{user,v2});
@@ -47,6 +49,16 @@ try {
  assert.equal(await menu.getByRole('menuitemradio').count(),3);
  await menu.getByRole('menuitemradio',{name:'세션',exact:true}).click();
  await page.waitForURL('**/works?sort=sessions');assert.equal(await menu.count(),0);
+ const rank=page.locator('.v2-rank').first();
+ await rank.waitFor();
+ assert.equal(await page.locator('.interface-frame').evaluate(el=>el.hasAttribute('data-v2')),v2);
+ const overlay=await rank.evaluate(el=>{
+  const style=getComputedStyle(el);
+  return [style.bottom,style.fontSize,style.backgroundImage,getComputedStyle(el.parentElement).borderRadius];
+ });
+ assert.deepEqual(overlay.slice(0,2),['0px','26px']);
+ assert.match(overlay[2],/linear-gradient/);
+ assert.equal(overlay[3],'14px');
  if(v2) {
   await page.locator('.v2-rank').waitFor();
   await page.evaluate(()=>{
@@ -57,10 +69,10 @@ try {
   });
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.category-tabs [aria-pressed=true]')).color==='rgb(32, 24, 8)',null,{timeout:3000});
   assert.match(await page.locator('.category-tabs .v2-lens').evaluate(el=>getComputedStyle(el).backgroundImage),/251, 191, 36/);
-  await trigger.click();await menu.getByRole('menuitemradio',{name:'최신순',exact:true}).click();
-  await page.locator('.v2-rank').waitFor({state:'detached'});
-  await trigger.click();await menu.getByRole('menuitemradio',{name:'세션',exact:true}).click();
  }
+ await trigger.click();await menu.getByRole('menuitemradio',{name:'최신순',exact:true}).click();
+ await rank.waitFor({state:'detached'});
+ await trigger.click();await menu.getByRole('menuitemradio',{name:'세션',exact:true}).click();
  await trigger.click();await page.keyboard.press('Escape');assert.equal(await menu.count(),0);
  await trigger.click();await page.getByRole('heading',{name:v2?'세션 랭킹':'작품',exact:true}).click();assert.equal(await menu.count(),0);
  await trigger.focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('End');await page.keyboard.press('Enter');
@@ -170,9 +182,13 @@ try {
   await page.locator('.work-poster-cover').first().waitFor();
   assert.equal(await page.locator('.v2-art').count(),0);
   assert.notEqual(await page.locator('.interface-topbar').evaluate(el=>getComputedStyle(el).backgroundImage),'none');
+ }
   for(const category of ['commands','plugins','themes']){
    await page.goto(origin+'/works?category='+category);
    await page.locator('[data-catalog]').getByText('목록 테스트',{exact:true}).first().waitFor({timeout:8000});
+   assert.equal(await page.locator('.interface-frame').evaluate(el=>el.hasAttribute('data-v2')),v2);
+   assert.equal(await page.locator('.category-tabs .v2-lens').count(),1);
+   await page.locator('[data-catalog]').getByRole('button',{name:'허브',exact:true}).click();
    const search=page.locator('[data-catalog] input[type=search]');
    const tabs=page.locator('[data-catalog] button[aria-pressed]').first();
    assert((await search.boundingBox()).y < (await tabs.boundingBox()).y);
@@ -195,7 +211,6 @@ try {
    await search.fill('NO_MATCH');
    assert.equal(await page.getByText('목록 테스트',{exact:true}).count(),0);
   }
- }
  if(v2){
   await page.goto(origin+'/settings');
   const gradient=page.getByRole('switch',{name:'채팅방 배경 그라데이션'});
