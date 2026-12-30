@@ -4,6 +4,7 @@ export type StageDisplayMode = 'standard' | 'stage';
 export type StageCutMode = 'paragraph' | 'sentence';
 export type StageDialogueShape = 'nikke' | 'glass' | 'tactical' | 'novel' | 'oriental' | 'victorian';
 export type StageCutsceneCategory = 'event' | 'intimate' | 'death' | 'other';
+export type StageCastLineupPosition = 'bottom' | 'top' | 'hidden';
 
 export const STAGE_DIALOGUE_SHAPES = [
   { value: 'nikke', label: '시네마 그라데이션', desc: '하단 다크 그라데이션 + 화자 세로 컬러 바' },
@@ -150,6 +151,8 @@ export interface StageWorkConfig {
   locations: StageLocation[];
   cutscenes: StageCutscene[];
   stage_prompt_note: string;
+  /** Placement of the character height comparison lineup on the work detail page ('bottom' default, 'top', or 'hidden'). */
+  cast_lineup_position?: StageCastLineupPosition;
 }
 
 export const DEFAULT_STAGE_UI: StageUiAppearance = {
@@ -394,6 +397,10 @@ export function normalizeAffinityIcon(value: unknown): StageAffinityIcon {
     : 'heart';
 }
 
+export function normalizeCastLineupPosition(value: unknown): StageCastLineupPosition {
+  return value === 'top' || value === 'hidden' ? value : 'bottom';
+}
+
 function normalizeStandingBounds(value: unknown) {
   if (!value || typeof value !== 'object') return {};
   const { top, aspect } = value as Record<string, unknown>;
@@ -517,6 +524,9 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
         image_url: normalizeText(item.image_url),
       })),
     stage_prompt_note: normalizeText(obj.stage_prompt_note),
+    ...(obj.cast_lineup_position === 'top' || obj.cast_lineup_position === 'hidden'
+      ? { cast_lineup_position: obj.cast_lineup_position }
+      : {}),
   };
 }
 

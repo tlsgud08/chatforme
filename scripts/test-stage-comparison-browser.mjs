@@ -17,16 +17,26 @@ try {
     import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
     import { CharacterScaleComparison } from '@/components/StageCharactersEditor';
     import { DEFAULT_STAGE_UI, normalizeStageCharacters } from '@/lib/stageConfig';
-    import WorkCast from '@/components/WorkCast';
+    import WorkCast, { useWorkCast, WorkCastSection } from '@/components/WorkCast';
     import StageModeEditor from '@/components/StageModeEditor';
     import '@/index.css';
     const characters = normalizeStageCharacters([
       { id: 'speaker', name: 'Speaker' }, { id: 'peer', name: 'Peer' }, { id: 'other', name: 'Other' },
     ]);
+    function CastDetailFixture({ workId }: { workId: string }) {
+      const { data: cast } = useWorkCast(workId);
+      return <>
+        {cast && cast.position === 'top' && cast.characters.length > 0 && <WorkCastSection characters={cast.characters} />}
+        <section className="v2-description"><h2>작품 소개</h2><p>소개 본문</p></section>
+        {cast && cast.position === 'bottom' && cast.characters.length > 0 && <WorkCastSection characters={cast.characters} />}
+      </>;
+    }
     function Fixture() {
       const [size, setSize] = useState({ width: 1280, height: 720 });
       const [config, setConfig] = useState({ enabled: true, characters, locations: [{ id: 'one', name: 'First' }] });
-      if (location.search) return <><WorkCast workId="demo" /><StageModeEditor config={config} onChange={setConfig} /></>;
+      const mode = new URLSearchParams(location.search).get('cast');
+      if (mode) return <><CastDetailFixture workId={'demo-' + mode} /><StageModeEditor config={config} onChange={setConfig} /></>;
+      if (location.search === '?standalone') return <WorkCast workId="demo-standalone" />;
       return <CharacterScaleComparison character={characters[0]} allCharacters={characters}
         locations={[]} breathingEnabled={false} previewEmotion="" ui={DEFAULT_STAGE_UI}
         virtualSize={size} onVirtualSizeChange={setSize} showEmotePreview={false} onToggleEmotePreview={() => {}} />;
@@ -43,7 +53,8 @@ try {
   for (const width of [390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390 });
     await page.route('https://stage-comparison.test/**', route => route.fulfill({ json: { portrait_layout: null } }));
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${basename(fixture)}/index.html`);
+    const baseUrl = `http://127.0.0.1:${server.httpServer.address().port}/${basename(fixture)}/index.html`;
+    await page.goto(baseUrl);
     const toggle = page.getByRole('button', { name: '비화자 어둡게 미리보기' });
     const choose = async name => {
       await page.getByRole('button', { name: '비교 대상 선택' }).click();
@@ -89,23 +100,37 @@ try {
       { name: 'Empty', top: 100 },
       { name: 'Restricted', scale: 50, top: 0 },
     ];
+    let castImageRequests = 0;
     await page.route('**/rest/v1/work_stage_configs?*', route => {
       const params = new URL(route.request().url()).searchParams;
-      assert.equal(params.get('config->>enabled'), 'eq.true');
-      return route.fulfill({ json: [{ characters: cast.map(c => ({
-        ...c, id: c.name, default_image_url: 'https://cast.test/' + c.name,
-      })) }] });
+      assert.equal(params.get('config->>enabled'), null, 'cast query must work even when stage default enabled is false');
+      const workParam = params.get('work_id') || '';
+      const position = workParam.endsWith('-top') ? 'top' : workParam.endsWith('-hidden') ? 'hidden' : null;
+      return route.fulfill({ json: [{
+        cast_lineup_position: position,
+        characters: cast.map(c => ({
+          ...c, id: c.name, default_image_url: 'https://cast.test/' + c.name,
+        })),
+      }] });
     });
     await page.route('https://cast.test/**', route => {
+      castImageRequests++;
       const entry = cast.find(c => route.request().url().endsWith('/' + c.name));
       assert.notEqual(entry.name, 'Secret');
       return route.fulfill({ contentType: 'image/svg+xml', headers: entry.name === 'Restricted' ? { 'Access-Control-Allow-Origin': 'https://other.test' } : { 'Access-Control-Allow-Origin': '*' },
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="100"><rect x="10" y="' + entry.top + '" width="40" height="100" fill="teal"/></svg>' });
     });
-    await page.goto(page.url() + '?cast');
+    // Default (bottom): renders below introduction
+    await page.goto(baseUrl + '?cast=bottom');
     const names = page.locator('.cast-track figcaption');
     await names.first().waitFor({ timeout: 8000 });
     assert.deepEqual(await names.allTextContents(), ['Restricted', 'Short', 'Middle', 'Tall']);
+    const bottomOrder = await page.evaluate(() => {
+      const intro = document.querySelector('.v2-description');
+      const lineup = document.querySelector('.work-cast');
+      return Boolean(intro && lineup && (intro.compareDocumentPosition(lineup) & Node.DOCUMENT_POSITION_FOLLOWING));
+    });
+    assert.equal(bottomOrder, true, 'default bottom lineup appears after introduction');
     const peaks = await page.locator('.cast-track img').evaluateAll(imgs => imgs.map((img, i) => {
       const rect = img.getBoundingClientRect();
       return rect.top + rect.height * [0, 0.35, 0.2, 0.25][i];
@@ -125,9 +150,25 @@ try {
       await buttons.last().click();
       assert.equal(await page.locator('.stage-mode-editor section').count(), before + 1);
     }
+    // Top: renders above introduction
+    await page.goto(baseUrl + '?cast=top');
+    await page.locator('.cast-track figcaption').first().waitFor({ timeout: 8000 });
+    const topOrder = await page.evaluate(() => {
+      const intro = document.querySelector('.v2-description');
+      const lineup = document.querySelector('.work-cast');
+      return Boolean(intro && lineup && (lineup.compareDocumentPosition(intro) & Node.DOCUMENT_POSITION_FOLLOWING));
+    });
+    assert.equal(topOrder, true, 'top lineup appears before introduction');
+    // Hidden: does not render or fetch cast images
+    const requestsBeforeHidden = castImageRequests;
+    await page.goto(baseUrl + '?cast=hidden');
+    await page.locator('.v2-description').waitFor({ timeout: 8000 });
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.work-cast').count(), 0, 'hidden lineup is not rendered');
+    assert.equal(castImageRequests, requestsBeforeHidden, 'hidden lineup does not fetch cast images');
     await page.close();
   }
-  console.log('Cinema comparison: opaque defaults, live dimming, restore, keyboard, mobile tap, peer switch, guide, cast order, CORS fallback and both bottom add buttons passed.');
+  console.log('Cinema comparison: opaque defaults, live dimming, restore, keyboard, mobile tap, peer switch, guide, cast order, top/bottom/hidden placement, CORS fallback and both bottom add buttons passed.');
 } finally {
   await browser?.close();
   await server?.close();

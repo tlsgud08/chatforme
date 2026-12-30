@@ -14,7 +14,7 @@ import type { StartConfig, Work } from '@/types/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { showToast } from '@/lib/toast';
 
-import WorkCast from '@/components/WorkCast';
+import { useWorkCast, WorkCastSection } from '@/components/WorkCast';
 import WorkIntroduction, {WorkActions} from '@/components/WorkIntroduction';
 import {fetchWorkCreators} from '@/lib/works';
 import {MessageCirclePlus,Users} from 'lucide-react';
@@ -79,6 +79,7 @@ export default function WorkDetailPage() {
       return data.detailed_description as string || '';
     },
   });
+  const { data: cast } = useWorkCast(work?.id);
   const { data: startConfigs = [], isLoading: configsLoading, isError: configsError, refetch: refetchConfigs } = useQuery({
     queryKey: ['start-configs', workId],
     queryFn: async ({ signal }) => {
@@ -328,8 +329,13 @@ export default function WorkDetailPage() {
       </div>
       </div>
       </div>
+      {cast && cast.position === 'top' && cast.characters.length > 0 && (
+        <WorkCastSection key={`${work.id}:top`} characters={cast.characters} />
+      )}
       {intro && <WorkIntroduction text={intro}/>}
-      <WorkCast key={work.id} workId={work.id} />
+      {cast && cast.position === 'bottom' && cast.characters.length > 0 && (
+        <WorkCastSection key={`${work.id}:bottom`} characters={cast.characters} />
+      )}
       {confirmDelete && (
         <ConfirmDialog
           title="작품을 삭제할까요?"
