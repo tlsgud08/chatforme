@@ -17,12 +17,16 @@ try {
     import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
     import { CharacterScaleComparison } from '@/components/StageCharactersEditor';
     import { DEFAULT_STAGE_UI, normalizeStageCharacters } from '@/lib/stageConfig';
+    import WorkCast from '@/components/WorkCast';
+    import StageModeEditor from '@/components/StageModeEditor';
     import '@/index.css';
     const characters = normalizeStageCharacters([
       { id: 'speaker', name: 'Speaker' }, { id: 'peer', name: 'Peer' }, { id: 'other', name: 'Other' },
     ]);
     function Fixture() {
       const [size, setSize] = useState({ width: 1280, height: 720 });
+      const [config, setConfig] = useState({ enabled: true, characters, locations: [{ id: 'one', name: 'First' }] });
+      if (location.search) return <><WorkCast workId="demo" /><StageModeEditor config={config} onChange={setConfig} /></>;
       return <CharacterScaleComparison character={characters[0]} allCharacters={characters}
         locations={[]} breathingEnabled={false} previewEmotion="" ui={DEFAULT_STAGE_UI}
         virtualSize={size} onVirtualSizeChange={setSize} showEmotePreview={false} onToggleEmotePreview={() => {}} />;
@@ -77,9 +81,53 @@ try {
     assert.equal((await appearance('Other')).opacity, '1');
     await choose('기본 실루엣 (100% 기준)');
     assert.equal(await toggle.count(), 0);
+    const cast = [
+      { name: 'Middle', offset_y: 0, top: 20 },
+      { name: 'Tall', offset_y: -10, scale: 110, top: 25 },
+      { name: 'Short', offset_y: 5, top: 35 },
+      { name: 'Secret', hide_from_cast: true, top: 0 },
+      { name: 'Empty', top: 100 },
+      { name: 'Restricted', scale: 50, top: 0 },
+    ];
+    await page.route('**/rest/v1/work_stage_configs?*', route => {
+      const params = new URL(route.request().url()).searchParams;
+      assert.equal(params.get('config->>enabled'), 'eq.true');
+      return route.fulfill({ json: [{ characters: cast.map(c => ({
+        ...c, id: c.name, default_image_url: 'https://cast.test/' + c.name,
+      })) }] });
+    });
+    await page.route('https://cast.test/**', route => {
+      const entry = cast.find(c => route.request().url().endsWith('/' + c.name));
+      assert.notEqual(entry.name, 'Secret');
+      return route.fulfill({ contentType: 'image/svg+xml', headers: entry.name === 'Restricted' ? { 'Access-Control-Allow-Origin': 'https://other.test' } : { 'Access-Control-Allow-Origin': '*' },
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="100"><rect x="10" y="' + entry.top + '" width="40" height="100" fill="teal"/></svg>' });
+    });
+    await page.goto(page.url() + '?cast');
+    const names = page.locator('.cast-track figcaption');
+    await names.first().waitFor({ timeout: 8000 });
+    assert.deepEqual(await names.allTextContents(), ['Restricted', 'Short', 'Middle', 'Tall']);
+    const peaks = await page.locator('.cast-track img').evaluateAll(imgs => imgs.map((img, i) => {
+      const rect = img.getBoundingClientRect();
+      return rect.top + rect.height * [0, 0.35, 0.2, 0.25][i];
+    }));
+    assert(peaks[0] > peaks[1] && peaks[1] > peaks[2] && peaks[2] > peaks[3]);
+    assert(await page.getByText(/투명 여백을 읽을 수 없어/).isVisible());
+    await page.getByLabel('등장인물 확대').click();
+    if (width === 390) {
+      await page.getByLabel('다음 인물').click();
+      await page.waitForFunction(() => document.querySelector('.cast-scroll').scrollLeft > 0);
+    }
+    for (const type of ['인물', '장소']) {
+      await page.getByText(type, { exact: true }).click();
+      const buttons = page.getByRole('button', { name: '+ ' + type + ' 추가', exact: true });
+      assert.equal(await buttons.count(), 2);
+      const before = await page.locator('.stage-mode-editor section').count();
+      await buttons.last().click();
+      assert.equal(await page.locator('.stage-mode-editor section').count(), before + 1);
+    }
     await page.close();
   }
-  console.log('Cinema comparison: opaque defaults, live dimming, restore, keyboard, mobile tap, peer switch and guide passed.');
+  console.log('Cinema comparison: opaque defaults, live dimming, restore, keyboard, mobile tap, peer switch, guide, cast order, CORS fallback and both bottom add buttons passed.');
 } finally {
   await browser?.close();
   await server?.close();

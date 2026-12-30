@@ -14,6 +14,7 @@ import type { StartConfig, Work } from '@/types/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { showToast } from '@/lib/toast';
 
+import WorkCast from '@/components/WorkCast';
 import WorkIntroduction, {WorkActions} from '@/components/WorkIntroduction';
 import {fetchWorkCreators} from '@/lib/works';
 import {MessageCirclePlus,Users} from 'lucide-react';
@@ -328,6 +329,7 @@ export default function WorkDetailPage() {
       </div>
       </div>
       {intro && <WorkIntroduction text={intro}/>}
+      <WorkCast key={work.id} workId={work.id} />
       {confirmDelete && (
         <ConfirmDialog
           title="작품을 삭제할까요?"
