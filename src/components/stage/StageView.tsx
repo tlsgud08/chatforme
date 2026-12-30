@@ -455,18 +455,29 @@ export default function StageView({
   const beats = parsed.allBeats;
   const totalBeats = beats.length;
 
-  // Start on the opening beat of the latest assistant message (or latest beat if empty).
-  const initialIndex = useMemo(() => {
-    if (totalBeats === 0) return 0;
-    const lastAssistant = [...parsed.messages].reverse().find(m => m.beats.length > 0 && m.beats[0].kind !== 'user');
-    if (!lastAssistant) return totalBeats - 1;
-    const firstId = lastAssistant.beats[0].id;
-    const idx = beats.findIndex(b => b.id === firstId);
-    return idx >= 0 ? idx : totalBeats - 1;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Enter at the last visible beat, even if history arrives after mount.
+  // Pin the reader's position across streaming, finalization and older pages.
+  const [position, setPosition] = useState({ sessionId, id: '', index: 0 });
+  const entering = position.sessionId !== sessionId || !position.id;
+  const preserved = useMemo(
+    () => entering ? -1 : beats.findIndex(beat => beat.id === position.id),
+    [beats, entering, position.id],
+  );
+  const lastIndex = Math.max(0, totalBeats - 1);
+  const beatIndex = entering ? lastIndex : preserved >= 0 ? preserved : Math.min(position.index, lastIndex);
+  const currentBeat: StageBeat | null = beats[beatIndex] ?? null;
+  const currentBeatId = currentBeat?.id ?? '';
 
-  const [beatIndex, setBeatIndex] = useState<number>(initialIndex);
+  useLayoutEffect(() => {
+    if (position.sessionId !== sessionId || position.id !== currentBeatId || position.index !== beatIndex) {
+      setPosition({ sessionId, id: currentBeatId, index: beatIndex });
+    }
+  }, [sessionId, currentBeatId, beatIndex, position]);
+
+  function setBeatIndex(index: number) {
+    const beat = beats[index];
+    if (beat) setPosition({ sessionId, id: beat.id, index });
+  }
   const [hideUi, setHideUi] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
   const [debugOverride, setDebugOverride] = useState<StageDebugOverride>(EMPTY_DEBUG_OVERRIDE);
@@ -490,8 +501,6 @@ export default function StageView({
   const logScrollRef = useRef<HTMLDivElement>(null);
   const logScrollMetricsRef = useRef<{ firstMsgId: string | null; scrollHeight: number }>({ firstMsgId: null, scrollHeight: 0 });
   const logJumpToTopPendingRef = useRef(false);
-  const prevLastMsgIdRef = useRef<string | null>(parsed.messages[parsed.messages.length - 1]?.messageId ?? null);
-  const activeBeatIdRef = useRef<string | null>(beats[initialIndex]?.id ?? null);
   const prevActiveEntriesRef = useRef<ActiveStageEntry[]>([]);
   const exitTimersRef = useRef<number[]>([]);
 
@@ -517,47 +526,6 @@ export default function StageView({
     observer.observe(el);
     return () => observer.disconnect();
   }, [landscapePercent]);
-
-  // Preserve current beat when older messages are prepended, and clamp safely on deletes/rerolls.
-  useEffect(() => {
-    if (totalBeats === 0) {
-      setBeatIndex(0);
-      activeBeatIdRef.current = null;
-      return;
-    }
-    const targetId = activeBeatIdRef.current;
-    if (targetId) {
-      const preservedIdx = beats.findIndex(b => b.id === targetId);
-      if (preservedIdx >= 0) {
-        setBeatIndex(prev => (prev === preservedIdx ? prev : preservedIdx));
-        return;
-      }
-    }
-    setBeatIndex(prev => Math.max(0, Math.min(prev, totalBeats - 1)));
-  }, [beats, totalBeats]);
-
-  // When a new assistant message starts arriving, jump smoothly to its first beat.
-  useEffect(() => {
-    const lastParsed = parsed.messages[parsed.messages.length - 1];
-    const lastId = lastParsed?.messageId ?? null;
-    if (lastId && lastId !== prevLastMsgIdRef.current) {
-      prevLastMsgIdRef.current = lastId;
-      if (lastParsed.beats.length > 0 && lastParsed.beats[0].kind !== 'user') {
-        const idx = beats.findIndex(b => b.id === lastParsed.beats[0].id);
-        if (idx >= 0) {
-          activeBeatIdRef.current = lastParsed.beats[0].id;
-          setBeatIndex(idx);
-        }
-      }
-    }
-  }, [parsed.messages, beats]);
-
-  const currentBeat: StageBeat | null = totalBeats > 0 ? beats[Math.min(beatIndex, totalBeats - 1)] : null;
-  useEffect(() => {
-    if (currentBeat?.id) {
-      activeBeatIdRef.current = currentBeat.id;
-    }
-  }, [currentBeat?.id]);
 
   // Scroll LOG to current turn (or bottom) on open, preserve scroll offset when older messages prepend, and handle jump-to-top.
   useLayoutEffect(() => {
@@ -715,7 +683,6 @@ export default function StageView({
   // Typewriter text reveal (rendering-only toggle from the side menu).
   const prefersReducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const typewriterActive = typewriterEnabled && !prefersReducedMotion;
-  const currentBeatId = currentBeat?.id ?? '';
   const currentBeatText = currentBeat?.text ?? '';
   const [revealedChars, setRevealedChars] = useState<number>(Number.POSITIVE_INFINITY);
   const prevBeatRef = useRef<{ id: string; index: number; initialized: boolean }>({ id: '', index: 0, initialized: false });
@@ -811,12 +778,12 @@ export default function StageView({
         }
         if (!isLastBeat) {
           event.preventDefault();
-          setBeatIndex(prev => Math.min(prev + 1, totalBeats - 1));
+          setBeatIndex(beatIndex + 1);
         }
       } else if (event.key === 'ArrowLeft') {
         if (!hideUi && beatIndex > 0) {
           event.preventDefault();
-          setBeatIndex(prev => Math.max(0, prev - 1));
+          setBeatIndex(beatIndex - 1);
         }
       } else if (event.key.toLowerCase() === 'h') {
         setHideUi(v => !v);
@@ -846,7 +813,7 @@ export default function StageView({
     if (rect && rect.width > 0) {
       const ratioX = (event.clientX - rect.left) / rect.width;
       if (ratioX < 0.28) {
-        setBeatIndex(prev => Math.max(0, prev - 1));
+        setBeatIndex(beatIndex - 1);
         return;
       }
     }
@@ -855,7 +822,7 @@ export default function StageView({
       return;
     }
     if (!isLastBeat) {
-      setBeatIndex(prev => Math.min(prev + 1, totalBeats - 1));
+      setBeatIndex(beatIndex + 1);
     }
   }
 
@@ -1787,7 +1754,7 @@ export default function StageView({
                   {beatIndex > 0 && (
                     <button
                       type="button"
-                      onClick={() => setBeatIndex(prev => Math.max(0, prev - 1))}
+                      onClick={() => setBeatIndex(beatIndex - 1)}
                       aria-label="이전 컷"
                       className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white/10 hover:bg-white/20"
                     >
@@ -2018,7 +1985,6 @@ export default function StageView({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  activeBeatIdRef.current = beats[firstBeatIdx]?.id ?? null;
                                   setBeatIndex(firstBeatIdx);
                                   setLogOpen(false);
                                 }}

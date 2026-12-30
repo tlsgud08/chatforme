@@ -27,7 +27,6 @@ export default function WorksPage() {
     if (!creditsEnabled && params.get('sort') === 'cost') setParams(current => { const next = new URLSearchParams(current); next.delete('sort'); return next; }, { replace: true });
   }, [creditsEnabled, params, setParams]);
   const selected = category === 'commands' || category === 'plugins' || category === 'themes' ? category : 'works';
-  const liquidTabs = v2 || selected !== 'works';
   const labels = { works: '작품', commands: '명령어', plugins: '플러그인', themes: '테마' };
   const { data, isLoading, error } = useQuery({
     queryKey: ['works-list', { includePrivate: isAdmin }, user?.id],
@@ -65,13 +64,13 @@ export default function WorksPage() {
           }, { replace: true }); }}
         />}
       </div>
-      <nav aria-label="콘텐츠 종류" className={`category-tabs flex gap-2 overflow-x-auto px-4 py-3 ${liquidTabs ? 'liquid-tabs' : ''}`}>
-        <SelectionLens current={selected} flat={!liquidTabs} />
+      <nav aria-label="콘텐츠 종류" className={`category-tabs flex gap-2 overflow-x-auto px-4 py-3 ${v2 ? 'liquid-tabs' : ''}`}>
+        <SelectionLens current={selected} flat={!v2} />
         {(['works', 'commands', 'plugins', 'themes'] as const).map((value) => <button key={value} type="button"
           aria-pressed={selected === value}
           onClick={() => setParams((current) => { const next = new URLSearchParams(current); next.set('category', value); return next; })}
           className={`rounded-full border px-5 py-2 text-sm font-semibold ${selected === value ? 'border-brand bg-brand text-white' : 'border-surface2 bg-surface text-slate-400'}`}>
-          {liquidTabs && (()=>{const Icon={works:BookOpen,commands:SquareTerminal,plugins:Puzzle,themes:Palette}[value];return <Icon size={15}/>})()}{labels[value]}
+          {v2 && (()=>{const Icon={works:BookOpen,commands:SquareTerminal,plugins:Puzzle,themes:Palette}[value];return <Icon size={15}/>})()}{labels[value]}
         </button>)}
       </nav>
       {selected === 'commands' && <CommandMenu userId={user!.id} embedded />}
