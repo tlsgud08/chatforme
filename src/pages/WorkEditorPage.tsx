@@ -20,7 +20,7 @@ import WorkThemeSettings from '@/components/WorkThemeSettings';
 import CommandMenu from '@/components/CommandMenu';
 import PluginMenu from '@/components/PluginMenu';
 import StageModeEditor from '@/components/StageModeEditor';
-import { normalizeStageConfig } from '@/lib/stageConfig';
+import { hasCustomStageConfig, normalizeCastLineupPosition, normalizeStageConfig, type StageCastLineupPosition, type StageWorkConfig } from '@/lib/stageConfig';
 import { withCastBounds } from '@/lib/castLineup';
 import { saveWorkEditor, serializedStageConfig, type WorkEditorState } from '@/lib/workSave';
 
@@ -287,6 +287,19 @@ export default function WorkEditorPage() {
     setWork((w) => (w ? { ...w, ...p } : w));
   }
 
+  const castLineupPosition = normalizeCastLineupPosition(work?.stage_config?.cast_lineup_position);
+
+  function patchCastLineupPosition(nextPosition: StageCastLineupPosition) {
+    const base = normalizeStageConfig(work?.stage_config);
+    const nextConfig: StageWorkConfig = { ...base };
+    if (nextPosition === 'bottom') {
+      delete nextConfig.cast_lineup_position;
+    } else {
+      nextConfig.cast_lineup_position = nextPosition;
+    }
+    patch({ stage_config: hasCustomStageConfig(nextConfig) ? nextConfig : null });
+  }
+
   function patchConfig(id: string, p: Partial<StartConfig>) {
     setStartConfigs((cs) => cs.map((c) => (c.id === id ? { ...c, ...p } : c)));
   }
@@ -549,6 +562,38 @@ export default function WorkEditorPage() {
               <textarea rows={10} value={work.detailed_description ?? ''} onChange={e=>patch({detailed_description:e.target.value})}
                 className="mt-2 block w-full rounded-xl bg-surface p-3 text-sm text-white" />
             </label>
+
+            <section className="rounded-xl border border-surface2 p-3">
+              <h3 className="mb-1 text-sm font-semibold text-white">등장인물 키 비교표</h3>
+              <p className="mb-3 text-xs text-slate-400">시네마 모드에 등록된 인물 스탠딩의 키 비교표를 작품 소개 페이지의 어느 위치에 표시할지 선택합니다.</p>
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="등장인물 키 비교표 표시 위치">
+                {([
+                  ['top', '최상단', '작품 소개 위'],
+                  ['bottom', '최하단', '작품 소개 아래'],
+                  ['hidden', '끄기', '표시 안 함'],
+                ] as const).map(([val, label, desc]) => {
+                  const active = castLineupPosition === val;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => patchCastLineupPosition(val)}
+                      className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                        active
+                          ? 'border-brand bg-brand/15 text-white'
+                          : 'border-surface2 bg-surface text-slate-300 hover:bg-surface2'
+                      }`}
+                    >
+                      <p className="text-xs font-semibold">{label}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-400">{desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
             {user && <WorkThemeSettings userId={user.id} workId={work.id} themeId={work.default_theme_id} variant={work.default_theme_variant} onChange={(id,variant)=>patch({default_theme_id:id,default_theme_variant:variant})}/>}
 
             <div>

@@ -508,6 +508,29 @@ try {
   assert.ok(stageScriptSrc.includes('sameBackground'), 'same background tag is a parser no-op');
   assert.ok(stageScriptSrc.includes('next.period === null || next.period === current.period'), 'period-less same-location tag keeps current period');
 
+  // Cast lineup position: 'bottom' (default, omitted in stored JSON), 'top', or 'hidden'.
+  assert.equal(mod.normalizeCastLineupPosition(undefined), 'bottom');
+  assert.equal(mod.normalizeCastLineupPosition('bottom'), 'bottom');
+  assert.equal(mod.normalizeCastLineupPosition('unknown'), 'bottom');
+  assert.equal(mod.normalizeCastLineupPosition('top'), 'top');
+  assert.equal(mod.normalizeCastLineupPosition('hidden'), 'hidden');
+  assert.equal('cast_lineup_position' in mod.normalizeStageConfig({ cast_lineup_position: 'bottom' }), false, 'default bottom omits cast_lineup_position');
+  assert.equal(mod.normalizeStageConfig({ cast_lineup_position: 'top' }).cast_lineup_position, 'top');
+  assert.equal(mod.normalizeStageConfig({ cast_lineup_position: 'hidden' }).cast_lineup_position, 'hidden');
+  assert.equal(mod.hasCustomStageConfig(mod.normalizeStageConfig({ cast_lineup_position: 'bottom' })), false);
+  assert.equal(mod.hasCustomStageConfig(mod.normalizeStageConfig({ cast_lineup_position: 'top' })), true);
+  assert.equal(mod.hasCustomStageConfig(mod.normalizeStageConfig({ cast_lineup_position: 'hidden' })), true);
+  const workCastSrc = readFileSync(new URL('../src/components/WorkCast.tsx', import.meta.url), 'utf8');
+  assert.ok(!workCastSrc.includes("eq('config->>enabled'"), 'WorkCast must not hide cast lineup when stage default enabled is false');
+  assert.ok(workCastSrc.includes('cast_lineup_position'), 'WorkCast reads cast_lineup_position');
+  const workDetailSrc = readFileSync(new URL('../src/pages/WorkDetailPage.tsx', import.meta.url), 'utf8');
+  const topCastAt = workDetailSrc.indexOf("cast.position === 'top'");
+  const introAt = workDetailSrc.indexOf('<WorkIntroduction');
+  const bottomCastAt = workDetailSrc.indexOf("cast.position === 'bottom'");
+  assert.ok(topCastAt >= 0 && topCastAt < introAt && introAt < bottomCastAt, 'WorkDetailPage places top cast before intro and bottom cast after intro');
+  const workEditorSrc = readFileSync(new URL('../src/pages/WorkEditorPage.tsx', import.meta.url), 'utf8');
+  assert.ok(workEditorSrc.includes('등장인물 키 비교표') && workEditorSrc.includes('최상단') && workEditorSrc.includes('최하단') && workEditorSrc.includes('끄기'), 'WorkEditorPage basic tab exposes top/bottom/hidden cast lineup options');
+
   console.log('Stage config & prompt scoping tests passed.');
 } finally {
   unlinkSync(tempFile);

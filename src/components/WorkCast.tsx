@@ -3,32 +3,54 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { arrangeCast, castMembers, measureCast, withCastBounds } from '@/lib/castLineup';
-import { normalizeStageCharacters, stageStandingFadeMaskStyle, type StageCharacter } from '@/lib/stageConfig';
+import { normalizeCastLineupPosition, normalizeStageCharacters, stageStandingFadeMaskStyle, type StageCastLineupPosition, type StageCharacter } from '@/lib/stageConfig';
 import CachedImage from './CachedImage';
 import './WorkCast.css';
 
-export default function WorkCast({ workId }: { workId: string }) {
+export interface WorkCastData {
+  position: StageCastLineupPosition;
+  characters: StageCharacter[];
+}
+
+export function useWorkCast(workId: string | undefined, enabled = true) {
+  return useQuery<WorkCastData>({
+    queryKey: ['work', workId, 'cast'],
+    enabled: !!workId && enabled,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase.from('work_stage_configs')
+        .select('characters:config->characters, cast_lineup_position:config->>cast_lineup_position')
+        .eq('work_id', workId!)
+        .abortSignal(signal)
+        .maybeSingle();
+      if (error) throw error;
+      const position = normalizeCastLineupPosition(data?.cast_lineup_position);
+      if (position === 'hidden') return { position, characters: [] };
+      const members = castMembers(normalizeStageCharacters(data?.characters));
+      return { position, characters: members.map(c => ({ ...c, emotions: [] })) };
+    },
+  });
+}
+
+export function WorkCastSection({ characters }: { characters: StageCharacter[] }) {
   const anchor = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
+    const target = anchor.current;
+    if (!target) return;
+    const root = target.closest('.app-main');
     const observer = new IntersectionObserver(entries => {
       if (entries.some(e => e.isIntersecting)) { setNear(true); observer.disconnect(); }
-    }, { rootMargin: '500px' });
-    observer.observe(anchor.current!);
+    }, { root, rootMargin: '500px' });
+    observer.observe(target);
     return () => observer.disconnect();
   }, []);
-  const { data } = useQuery({
-    queryKey: ['work', workId, 'cast'], enabled: near,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase.from('work_stage_configs')
-        .select('characters:config->characters').eq('work_id', workId)
-        .eq('config->>enabled', 'true').abortSignal(signal).maybeSingle();
-      if (error) throw error;
-      const members = castMembers(normalizeStageCharacters(data?.characters));
-      return members.map(c => ({ ...c, emotions: [] }));
-    },
-  });
-  return <div ref={anchor}>{data && data.length > 0 && <CastLineup characters={data} />}</div>;
+  return <div ref={anchor}>{near && characters.length > 0 && <CastLineup characters={characters} />}</div>;
+}
+
+export default function WorkCast({ workId }: { workId: string }) {
+  const { data } = useWorkCast(workId);
+  if (!data || data.position === 'hidden' || data.characters.length === 0) return null;
+  return <WorkCastSection characters={data.characters} />;
 }
 
 export function CastLineup({ characters }: { characters: StageCharacter[] }) {
