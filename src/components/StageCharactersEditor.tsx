@@ -72,6 +72,7 @@ export function CharacterScaleComparison({
   const ratio = useStageVirtualOrientation(virtualSize);
   const peers = allCharacters.filter(c => c.id !== character.id);
   const [compareId, setCompareId] = useState<string>('__guide__');
+  const [dimComparison, setDimComparison] = useState(false);
 
   const comparePeer = peers.find(c => c.id === compareId) ?? null;
   const activeUrl = resolveCharacterImageUrl(character, previewEmotion);
@@ -129,7 +130,7 @@ export function CharacterScaleComparison({
             label="비교 대상 선택"
             available={compareChoices}
             value={comparePeer ? comparePeer.id : '__guide__'}
-            onChange={setCompareId}
+            onChange={id => { setCompareId(id); setDimComparison(false); }}
             triggerClass="rounded-lg bg-surface px-2.5 py-1.5 text-xs text-slate-200"
           />
           <button
@@ -150,6 +151,11 @@ export function CharacterScaleComparison({
         onSizeChange={onVirtualSizeChange}
         style={dialoguePreviewStyle}
         backgroundImage={`url(${sampleBg})`}
+        previewToggle={comparePeer ? {
+          label: '비화자 어둡게 미리보기',
+          pressed: dimComparison,
+          onToggle: () => setDimComparison(previous => !previous),
+        } : undefined}
       >
 
         {/* Top corner scale pills so they never cover the dialogue box */}
@@ -169,13 +175,13 @@ export function CharacterScaleComparison({
           {comparePeer ? (
             <div style={stagePreviewSlotStyle('left', ratio, comparePeer.layer_priority)}>
               <div
-                className={`stage-breathe-wrap ${breathingEnabled ? 'is-breathing' : ''}`}
+                className={`stage-breathe-wrap stage-preview-standing ${breathingEnabled ? 'is-breathing' : ''} ${dimComparison ? 'is-dimmed' : ''}`}
                 style={{ '--stage-breathe-delay': '-1.7s' } as CSSProperties}
               >
                 <CachedImage
                   src={isValidExternalImageUrl(peerUrl) ? peerUrl : STAGE_FALLBACK_ASSETS.char2}
                   alt={comparePeer.name || '비교 인물'}
-                  className="stage-standing-figure h-full w-auto max-w-none object-contain object-bottom opacity-75 brightness-75"
+                  className="stage-standing-figure h-full w-auto max-w-none object-contain object-bottom"
                   style={{
                     ...stageStandingFadeMaskStyle(comparePeer),
                     '--stage-scale': stageStandingRenderScale(peerScale),
@@ -199,7 +205,7 @@ export function CharacterScaleComparison({
 
           <div style={stagePreviewSlotStyle('right', ratio, character.layer_priority, true)}>
             <div
-              className={`stage-breathe-wrap ${breathingEnabled ? 'is-breathing' : ''}`}
+              className={`stage-breathe-wrap stage-preview-standing ${breathingEnabled ? 'is-breathing' : ''}`}
               style={{ '--stage-breathe-delay': '0s' } as CSSProperties}
             >
               <CachedImage
