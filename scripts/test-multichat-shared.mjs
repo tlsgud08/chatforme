@@ -201,7 +201,7 @@ try{
   else if(table==='multichat_members')value=[{slot:1,user_note:'PC1 NOTE',personas:{name:'누리',description:'HOST DESCRIPTION'}},{slot:2,user_note:'PC2 NOTE',personas:{name:'소희',description:'GUEST DESCRIPTION'}}];
   else if(table==='messages')value=transcript;
   else if(table==='plugins'){
-   assert.equal(select,'id,work_id,name,description,prompt');
+   assert.equal(select,'id,work_id,name,description,prompt,stage_characters');
    assert.equal(url.searchParams.get('id'),'in.(plugin)');
    value=pluginSource?[pluginSource]:[];
   }
