@@ -885,6 +885,8 @@ if (sceneLoopOnly || composerOnly || gradientOnly || headerOnly || cinemaOnly) {
 try {
     await verifyPersonaOrderAndWeather();
     await verifyFlatChatHeader();
+    // Exclude requests made by the independent cinema and header fixtures.
+    const routeStart = requests.length;
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await setup(context);
     const page = await context.newPage();
@@ -906,7 +908,7 @@ try {
     const listMs = Date.now() - start;
     await page.getByRole('link', { name: '작품', exact: true }).first().click();
     await page.getByText('Test work', { exact: true }).first().waitFor();
-    const sidebarReloads = requests.filter(r => r.path === 'sessions' && r.search.includes('limit=8')).length;
+    const sidebarReloads = requests.slice(routeStart).filter(r => r.path === 'sessions' && r.search.includes('limit=8')).length;
     // The previous build remains open while the server and worker update.
     version = 'v2';
     const workerState = await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); const old = r.active; await r.update(); const until = Date.now() + 15000; while (Date.now() < until) {
@@ -954,7 +956,7 @@ try {
         assert.equal(await page.getByRole('alert').count(), 0);
         assert(listMs < 1200, 'counts must not block the room list');
         assert.equal(sidebarReloads, 1, 'route changes must not refetch a fresh sidebar');
-        assert.equal(requests.filter(r => r.path === 'sessions' && r.method === 'PATCH').length, 0, 'opening a room must not rewrite its model settings');
+        assert.equal(requests.slice(beforeRoomRead).filter(r => r.path === 'sessions' && r.method === 'PATCH').length, 0, 'opening a room must not rewrite its model settings');
     }
     const result = { label, listMs, sidebarReloads, workerState, failedAssets, errors };
     console.log(JSON.stringify(result));
