@@ -92,6 +92,22 @@ try {
     ],
   });
 
+  const emptySides = { left: null, right: null };
+  const rightOnly = mod.toggleStagePreviewSide(emptySides, 'right', 'lucy');
+  assert.deepEqual(rightOnly, { left: null, right: 'lucy' });
+  const pair = mod.toggleStagePreviewSide(rightOnly, 'left', 'natalie');
+  assert.deepEqual(pair, { left: 'natalie', right: 'lucy' });
+  assert.deepEqual(mod.toggleStagePreviewSide(pair, 'left', 'lucy'), { left: 'lucy', right: 'natalie' });
+  assert.deepEqual(mod.toggleStagePreviewSide(pair, 'right', 'shifty'), { left: 'natalie', right: 'shifty' });
+  assert.deepEqual(mod.toggleStagePreviewSide(pair, 'left', 'natalie'), rightOnly);
+  assert.deepEqual(mod.toggleStagePreviewSide(rightOnly, 'right', 'lucy'), emptySides);
+
+  const preview = mod.buildStagePreviewSlot(stageConfig.characters[0]);
+  assert.equal(preview.characterId, 'lucy');
+  assert.equal(preview.imageUrl, 'https://cdn.test/lucy_base.png');
+  assert.equal(preview.scale, 92);
+  assert.equal(preview.displayStyle, 'standing');
+
   // 1. Real-world inuchat sample (legacy message without any Stage tags)
   const realSample = `*루시는 앨리스의 외박 선언을 듣자마자 입꼬리를 끌어올렸다.*
 
@@ -284,7 +300,9 @@ NODE 04: COMPROMISED
   assert.ok(stageAssembled.messages[0].content.includes('{{theme::밤의거리}}'), 'stage mode keeps theme tags when autoThemeEnabled');
   assert.ok(stageAssembled.messages[0].content.includes('{{bg::연구 기지:밤}}'), 'stage mode keeps stage tags for continuity');
   assert.ok(stageAssembled.systemParts.core.includes('# Theme Change Rules'), 'theme rules remain active in Stage Mode');
-  assert.ok(stageAssembled.systemParts.core.includes('# Stage Mode Rules'));
+  assert.ok(stageAssembled.systemParts.core.includes('# Cinema Mode Rules'));
+  assert.ok(stageAssembled.systemParts.core.includes('시네마 모드'));
+  assert.ok(stageAssembled.systemParts.core.includes('# Cinema Mode Assets'));
   assert.ok(stageAssembled.systemParts.core.includes('루시 (다른 이름: 루시 하퍼트)'));
 
   const exported = mod.formatConversationText([
@@ -365,6 +383,9 @@ NODE 04: COMPROMISED
     },
   );
   assert.equal(convoWithPersona.allBeats[0].state.slots.left?.characterId, '__persona__', 'persona standing image enters on user turn');
+  assert.equal(convoWithPersona.allBeats[0].state.slots.left?.bottomFade, true, 'persona defaults to bottom fade on');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.left?.bottomFade, true, 'standing character defaults to bottom fade on');
+  assert.equal(mod.buildPersonaStageSlot({ name: '앨리스', stageImage: { enabled: true, image_url: 'https://cdn.test/alice_pc.png', bottom_fade: false } }).bottomFade, false, 'explicit persona off is preserved');
   assert.equal(convoWithPersona.allBeats[0].state.slots.left?.flip, true, 'left-facing persona auto-flips on left slot to face center');
   assert.equal(convoWithPersona.allBeats[1].state.slots.left?.characterId, 'lucy', 'NPC stages cleanly on assistant turn');
   assert.equal(convoWithPersona.allBeats[2].state.slots.right?.characterId, 'natalie');
@@ -589,7 +610,7 @@ NODE 04: COMPROMISED
   const rulesOn = mod.buildStageDirectionRules(affConfig);
   assert.ok(!rulesOff.includes('{{aff::'), 'affinity rule omitted when affinity_enabled is false');
   assert.ok(rulesOn.includes('{{aff::'), 'affinity rule appended when affinity_enabled is true');
-  assert.ok(rulesOff.includes('`center` 사용 금지'), 'direction rules explicitly forbid @center');
+  assert.ok(rulesOff.includes('태그로 등장이나 위치를 지정하지 마세요'), 'direction rules forbid manual character placement');
 
   const catalogWithDesc = mod.stageAssetCatalogPrompt(affConfig);
   assert.ok(catalogWithDesc.includes('사용 가능 상태:'), 'catalog uses state label');

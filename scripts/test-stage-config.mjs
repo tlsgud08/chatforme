@@ -25,6 +25,15 @@ writeFileSync(tempFile, bundle.outputFiles[0].text, 'utf8');
 try {
   const mod = await import(pathToFileURL(tempFile).href);
 
+  assert.equal(mod.normalizeLandscapePercent(undefined), 90);
+  assert.equal(mod.normalizeLandscapePercent(NaN), 90);
+  assert.equal(mod.normalizeLandscapePercent(10), 50);
+  assert.equal(mod.normalizeLandscapePercent(200), 150);
+  assert.equal(mod.stageOrientation(449, 500, 90), 'portrait');
+  assert.equal(mod.stageOrientation(450, 500, 90), 'landscape');
+  assert.equal(mod.stageOrientation(450, 500, 100), 'portrait');
+  assert.equal(mod.stageOrientation(500, 500, 100), 'landscape');
+
   // 1. Default & normalization
   const def = mod.createDefaultStageConfig();
   assert.equal(def.enabled, false);
@@ -99,6 +108,11 @@ try {
   assert.equal(normalized.characters[0].scale, 150, 'scale clamped to max 150');
   assert.equal(normalized.characters[0].offset_y, -30, 'offset_y clamped to min -30');
   assert.equal(normalized.characters[0].flip, true, 'flip preserved');
+  assert.equal(normalized.characters[0].bottom_fade, true, 'missing bottom fade defaults to on');
+  assert.equal(mod.normalizeStageCharacters([{ bottom_fade: false }])[0].bottom_fade, false, 'explicit off is preserved');
+  assert.equal(mod.createDefaultPersonaStageImage().bottom_fade, true);
+  assert.equal(mod.normalizePersonaStageImage({}).bottom_fade, true);
+  assert.equal(mod.normalizePersonaStageImage({ bottom_fade: false }).bottom_fade, false);
   assert.deepEqual(normalized.characters[0].aliases, ['루시 하퍼트'], 'legacy full_name migrated to aliases');
   assert.deepEqual(normalized.characters[1].aliases, ['세라 린', '코드명 S', '은빛 여우']);
   assert.equal(normalized.ui.accent_color, '#ff00aa');
@@ -262,15 +276,16 @@ try {
   assert.equal(mod.clampSideFade(-5), 0);
   assert.equal(mod.clampSideFade(80), 50);
   assert.equal(mod.clampSideFade('nope'), 0);
-  assert.equal(mod.stageStandingFadeMaskStyle({}), undefined, 'no fades = no mask (previous rendering)');
-  assert.equal(mod.stageStandingFadeMaskStyle({ left_fade: 0, right_fade: 0 }), undefined);
-  const sideOnly = mod.stageStandingFadeMaskStyle({ left_fade: 12, right_fade: 20 });
+  assert.ok(mod.stageStandingFadeMaskStyle({}).maskImage.includes('linear-gradient(to top'), 'bottom fade is on by default');
+  assert.equal(mod.stageStandingFadeMaskStyle({ bottom_fade: false }), undefined, 'explicitly disabling all fades removes the mask');
+  assert.equal(mod.stageStandingFadeMaskStyle({ bottom_fade: false, left_fade: 0, right_fade: 0 }), undefined);
+  const sideOnly = mod.stageStandingFadeMaskStyle({ bottom_fade: false, left_fade: 12, right_fade: 20 });
   assert.equal(
     sideOnly.maskImage,
     'linear-gradient(to right, transparent 0%, #000 12%, #000 80%, transparent 100%)',
     'side fade is transparent only inside the configured widths',
   );
-  const leftOnly = mod.stageStandingFadeMaskStyle({ left_fade: 15 });
+  const leftOnly = mod.stageStandingFadeMaskStyle({ bottom_fade: false, left_fade: 15 });
   assert.equal(
     leftOnly.maskImage,
     'linear-gradient(to right, transparent 0%, #000 15%, #000 100%)',
@@ -430,8 +445,8 @@ try {
   // and derive the landscape/portrait editing target from that size, using
   // the real StageView slot geometry instead of fixed aspect ratios.
   const virtualPreview = readFileSync(new URL('../src/components/StageVirtualPreview.tsx', import.meta.url), 'utf8');
-  assert.ok(virtualPreview.includes('stageVirtualOrientation'), 'orientation derived from virtual size');
-  assert.ok(virtualPreview.includes('size.width >= 768'), 'landscape rule matches StageView media query');
+  assert.ok(virtualPreview.includes('useStageVirtualOrientation'), 'orientation derived from virtual size');
+  assert.ok(virtualPreview.includes('stageOrientation(size.width, size.height,'), 'preview uses shared orientation rule');
   assert.ok(virtualPreview.includes('--stage-${p}-multi-height') && virtualPreview.includes("'88%'") && virtualPreview.includes("'78%'"), 'slot heights use operator layout vars with StageView defaults');
   assert.ok(virtualPreview.includes('StagePreviewChrome') && virtualPreview.includes('stage-dialogue-body') && virtualPreview.includes('stage-composer-dock'), 'preview includes real dialogue + composer chrome');
   // StageView.css .stage-topbar/.stage-bottom-dock are position:relative for
@@ -477,8 +492,8 @@ try {
   assert.equal(mod.stageStandingLayerZIndex(3, { speaking: true }), 6, 'default speaking order preserved');
   const layerAt = charactersEditor.indexOf('레이어 우선순위 (0~8, 높을수록 앞)');
   const facingAt = charactersEditor.indexOf('이미지 기본 방향');
-  const bottomFadeAt = charactersEditor.indexOf('하단부 페이드');
-  assert.ok(facingAt < layerAt && layerAt < bottomFadeAt, 'layer input below basic facing, above bottom fade');
+  const bottomFadeAt = charactersEditor.indexOf('>하단부 페이드</span>');
+  assert.ok(facingAt >= 0 && facingAt < layerAt && layerAt < bottomFadeAt, 'layer input below basic facing, above bottom fade');
   assert.ok(charactersEditor.includes('inputMode="numeric"') && charactersEditor.includes('maxLength={1}'), 'small text input for layer priority');
   const stageViewSrc = readFileSync(new URL('../src/components/stage/StageView.tsx', import.meta.url), 'utf8');
   assert.ok(stageViewSrc.includes('stageStandingLayerZIndex(slot.layerPriority'), 'real stage applies layer priority');

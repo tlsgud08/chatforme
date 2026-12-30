@@ -349,6 +349,24 @@ function normalizePeriod(raw: string | undefined): 'day' | 'night' | null {
   return null;
 }
 
+export type StagePreviewSides = Record<'left' | 'right', string | null>;
+
+export function toggleStagePreviewSide(
+  sides: StagePreviewSides,
+  side: keyof StagePreviewSides,
+  id: string,
+): StagePreviewSides {
+  const other = side === 'left' ? 'right' : 'left';
+  if (sides[side] === id) return { ...sides, [side]: null };
+  // Moving a character across an occupied stage swaps the two positions.
+  if (sides[other] === id) return { left: sides.right, right: sides.left };
+  return { ...sides, [side]: id };
+}
+
+export function buildStagePreviewSlot(character: StageCharacter): StageSlotCharacter {
+  return makeSlotCharacter(character, '인물', '기본', null, 0);
+}
+
 function makeSlotCharacter(
   character: StageCharacter | null,
   fallbackName: string,
@@ -407,7 +425,7 @@ function makeSlotCharacter(
       ? (character.portrait_edge_offset ?? character.edge_offset ?? 0)
       : (character?.edge_offset ?? 0),
     layerPriority: clampStageLayerPriority(character?.layer_priority),
-    bottomFade: character?.bottom_fade === true,
+    bottomFade: character?.bottom_fade !== false,
     leftFade: character?.left_fade ?? 0,
     rightFade: character?.right_fade ?? 0,
     flip: manualFlip,
@@ -1189,7 +1207,7 @@ function buildPersonaStageCharacter(persona?: StagePersonaOption | null): StageC
     offset_y: img.offset_y,
     auto_flip: img.auto_flip === true,
     facing: img.facing === 'left' ? 'left' : 'right',
-    bottom_fade: img.bottom_fade === true,
+    bottom_fade: img.bottom_fade !== false,
     left_fade: img.left_fade ?? 0,
     right_fade: img.right_fade ?? 0,
     emotions: [],

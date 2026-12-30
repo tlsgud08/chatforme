@@ -19,7 +19,7 @@ import StageVirtualPreview, {
   StagePreviewChrome,
   initialStageVirtualSize,
   stagePreviewSlotStyle,
-  stageVirtualOrientation,
+  useStageVirtualOrientation,
   type StageVirtualSize,
 } from './StageVirtualPreview';
 import './StageModeEditor.css';
@@ -33,7 +33,7 @@ interface Props {
 export default function PersonaStageImageEditor({ value, personaName, onChange }: Props) {
   const cfg = normalizePersonaStageImage(value);
   const [virtualSize, setVirtualSize] = useState<StageVirtualSize>(() => initialStageVirtualSize());
-  const ratio = stageVirtualOrientation(virtualSize);
+  const ratio = useStageVirtualOrientation(virtualSize);
 
   function patch(change: Partial<PersonaStageImageConfig>) {
     onChange({ ...cfg, ...change });
@@ -54,11 +54,11 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
   return (
     <div className="space-y-2.5 rounded-lg border border-surface2 bg-surface2/25 px-3 py-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-slate-200">스테이지 모드 이미지 사용</span>
+        <span className="text-xs font-medium text-slate-200">시네마 모드 이미지 사용</span>
         <Toggle
           checked={cfg.enabled}
           onChange={enabled => patch({ enabled })}
-          aria-label="스테이지 모드 이미지 사용"
+          aria-label="시네마 모드 이미지 사용"
         />
       </div>
 
@@ -113,7 +113,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
             <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-1.5">
               <span className="text-xs text-slate-300">하단부 페이드</span>
               <Toggle
-                checked={cfg.bottom_fade === true}
+                checked={cfg.bottom_fade !== false}
                 onChange={bottom_fade => patch({ bottom_fade })}
                 aria-label="페르소나 하단부 페이드"
               />
@@ -189,7 +189,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
               style={dialoguePreviewStyle}
               backgroundImage={`url(${sampleBg})`}
             >
-                <div style={stagePreviewSlotStyle('left', virtualSize)}>
+                <div style={stagePreviewSlotStyle('left', ratio)}>
                   <CachedImage
                     src={STAGE_FALLBACK_ASSETS.char1}
                     alt="기준 실루엣"
@@ -197,7 +197,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
                     style={{ '--stage-scale': 1, '--stage-offset-y': '0%', '--stage-flip': 1 } as CSSProperties}
                   />
                 </div>
-                <div style={stagePreviewSlotStyle('right', virtualSize)}>
+                <div style={stagePreviewSlotStyle('right', ratio)}>
                   <CachedImage
                     src={validUrl || STAGE_FALLBACK_ASSETS.char2}
                     alt={displayName}

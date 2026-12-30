@@ -1,3 +1,4 @@
+import { usePersonas } from '@/hooks/usePersonas';
 import ChoiceDropdown from '@/components/ChoiceDropdown';
 import WorkThumbnail from '@/components/WorkThumbnail';
 import InterfaceIcon from '@/components/InterfaceIcon';
@@ -9,7 +10,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { formatCount, WORK_LIST_COLUMNS, type WorkListItem } from '@/lib/works';
-import type { Persona, StartConfig, Work } from '@/types/db';
+import type { StartConfig, Work } from '@/types/db';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { showToast } from '@/lib/toast';
 
@@ -87,15 +88,7 @@ export default function WorkDetailPage() {
     enabled: !!workId,
   });
 
-  const { data: personas = [], isLoading: personasLoading, isError: personasError, refetch: refetchPersonas } = useQuery({
-    queryKey: ['personas', user?.id],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase.from('personas').select('*').eq('user_id', user!.id).order('created_at').abortSignal(signal);
-      if (error) throw error;
-      return (data as Persona[]) ?? [];
-    },
-    enabled: !!user,
-  });
+  const { data: personas = [], isLoading: personasLoading, isError: personasError, refetch: refetchPersonas } = usePersonas(user?.id);
 
   const { data: favoriteCount = 0 } = useQuery({
     queryKey: ['work-fav-count', workId],

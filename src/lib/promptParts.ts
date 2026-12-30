@@ -53,7 +53,7 @@ export function swapParts(parts: PromptPart[], index: number, target: number) {
 export const promptScopes: { value: PromptPartScope; label: string }[] = [
   { value: 'common', label: '공통' },
   { value: 'standard', label: '일반' },
-  { value: 'stage', label: '스테이지' },
+  { value: 'stage', label: '시네마' },
 ];
 
 export const kinds = { system:'시스템', world:'세계관', character:'인물', other:'기타' };

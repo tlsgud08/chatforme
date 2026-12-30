@@ -33,7 +33,7 @@ import StageVirtualPreview, {
   StagePreviewChrome,
   initialStageVirtualSize,
   stagePreviewSlotStyle,
-  stageVirtualOrientation,
+  useStageVirtualOrientation,
   type StageVirtualSize,
 } from './StageVirtualPreview';
 import './StageModeEditor.css';
@@ -69,7 +69,7 @@ export function CharacterScaleComparison({
   showEmotePreview: boolean;
   onToggleEmotePreview: () => void;
 }) {
-  const ratio = stageVirtualOrientation(virtualSize);
+  const ratio = useStageVirtualOrientation(virtualSize);
   const peers = allCharacters.filter(c => c.id !== character.id);
   const [compareId, setCompareId] = useState<string>('__guide__');
 
@@ -167,7 +167,7 @@ export function CharacterScaleComparison({
 
         {/* Standing figures — real StageView slot geometry at the virtual size */}
           {comparePeer ? (
-            <div style={stagePreviewSlotStyle('left', virtualSize, comparePeer.layer_priority)}>
+            <div style={stagePreviewSlotStyle('left', ratio, comparePeer.layer_priority)}>
               <div
                 className={`stage-breathe-wrap ${breathingEnabled ? 'is-breathing' : ''}`}
                 style={{ '--stage-breathe-delay': '-1.7s' } as CSSProperties}
@@ -187,7 +187,7 @@ export function CharacterScaleComparison({
               </div>
             </div>
           ) : (
-            <div style={stagePreviewSlotStyle('left', virtualSize)}>
+            <div style={stagePreviewSlotStyle('left', ratio)}>
               <CachedImage
                 src={STAGE_FALLBACK_ASSETS.char1}
                 alt="기준 실루엣"
@@ -197,7 +197,7 @@ export function CharacterScaleComparison({
             </div>
           )}
 
-          <div style={stagePreviewSlotStyle('right', virtualSize, character.layer_priority, true)}>
+          <div style={stagePreviewSlotStyle('right', ratio, character.layer_priority, true)}>
             <div
               className={`stage-breathe-wrap ${breathingEnabled ? 'is-breathing' : ''}`}
               style={{ '--stage-breathe-delay': '0s' } as CSSProperties}
@@ -247,6 +247,7 @@ export default function StageCharactersEditor({
 }: Props) {
   const [previewEmotions, setPreviewEmotions] = useState<Record<string, string>>({});
   const [virtualSize, setVirtualSize] = useState<StageVirtualSize>(() => initialStageVirtualSize());
+  const ratio = useStageVirtualOrientation(virtualSize);
   const [emotePreviews, setEmotePreviews] = useState<Record<string, boolean>>({});
   // Collapse state is editor-only UI state (like locations / prompt blocks):
   // it is never written into the saved stage config.
@@ -271,7 +272,7 @@ export default function StageCharactersEditor({
       auto_flip: false,
       facing: 'right',
       layer_priority: 3,
-      bottom_fade: false,
+      bottom_fade: true,
       left_fade: 0,
       right_fade: 0,
       emote_offset_x: 0,
@@ -591,7 +592,6 @@ export default function StageCharactersEditor({
 
             {/* 크기 · 위치 조절 (가로/세로 동기화 토글 + 모서리 밀착도 + 감정 아이콘 위치) */}
             {(() => {
-              const ratio = stageVirtualOrientation(virtualSize);
               const syncOrientation = ch.sync_orientation !== false;
               const editingPortrait = !syncOrientation && ratio === 'portrait';
               const activeScaleVal = editingPortrait ? (ch.portrait_scale ?? ch.scale) : ch.scale;
@@ -696,7 +696,7 @@ export default function StageCharactersEditor({
                     </p>
                   </div>
                   <Toggle
-                    checked={ch.bottom_fade === true}
+                    checked={ch.bottom_fade !== false}
                     onChange={bottom_fade => patchCharacter(ch.id, { bottom_fade })}
                     aria-label={`${ch.name || `인물 ${idx + 1}`} 하단부 페이드`}
                   />

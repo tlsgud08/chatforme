@@ -215,7 +215,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
       <div className="rounded-xl border border-surface2 bg-surface p-3.5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-white">스테이지 모드</h2>
+            <h2 className="text-sm font-semibold text-white">시네마 모드</h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-400">
               외부 이미지 링크로 인물·장소·특수 컷신을 등록해 비주얼 노벨처럼 연출해요. 채팅방에서 언제든 일반 채팅과 자유롭게 전환할 수 있습니다.
             </p>
@@ -223,13 +223,13 @@ export default function StageModeEditor({ config, onChange }: Props) {
           <Toggle
             checked={stage.enabled}
             onChange={enabled => update({ enabled })}
-            aria-label="스테이지 모드 설정 활성화"
+            aria-label="시네마 모드 설정 활성화"
           />
         </div>
       </div>
 
       {/* 하위 탭 */}
-      <div className="flex flex-wrap gap-1.5" aria-label="스테이지 모드 설정 분류">
+      <div className="flex flex-wrap gap-1.5" aria-label="시네마 모드 설정 분류">
         {([
           ['general', '기본 · 디자인', null],
           ['characters', '인물', stage.characters.length],
@@ -264,7 +264,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
               <div className="grid grid-cols-2 gap-2">
                 {([
                   ['standard', '일반 채팅', '기존 텍스트·이미지 화면으로 시작'],
-                  ['stage', '스테이지 모드', '비주얼 노벨 연출 화면으로 시작'],
+                  ['stage', '시네마 모드', '비주얼 노벨 연출 화면으로 시작'],
                 ] as const).map(([value, title, desc]) => (
                   <button
                     key={value}
@@ -364,7 +364,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
           <section className="space-y-4 rounded-xl bg-surface p-4">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-semibold text-white">스테이지 UI 모양 & 색상</h3>
+                <h3 className="text-sm font-semibold text-white">시네마 UI 모양 & 색상</h3>
                 <p className="mt-0.5 text-xs text-slate-400">대사창 모양과 상태창 스타일, 포인트 색상을 취향에 맞게 조합해 보세요.</p>
               </div>
               <button
@@ -444,10 +444,10 @@ export default function StageModeEditor({ config, onChange }: Props) {
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface2/40 p-3">
               <div>
                 <p className="text-xs font-medium text-white">상태창(STATUS) · 연출 패널 모양</p>
-                <p className="mt-0.5 text-[11px] text-slate-400">기존 상태창 디자인 테마를 스테이지 상태창과 해킹/단말기 패널에 그대로 적용해요.</p>
+                <p className="mt-0.5 text-[11px] text-slate-400">기존 상태창 디자인 테마를 시네마 상태창과 해킹/단말기 패널에 그대로 적용해요.</p>
               </div>
               <ChoiceDropdown
-                label="스테이지 상태창 모양"
+                label="시네마 상태창 모양"
                 available={statusStyleChoices}
                 value={stage.ui.status_style}
                 onChange={status_style => updateUi({ status_style })}
@@ -494,7 +494,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
 
           <section className="space-y-2 rounded-xl bg-surface p-4">
             <label className="block text-xs font-medium text-slate-300">
-              스테이지 연출 참고 메모 (선택 · 스테이지 모드 AI에게 함께 전달)
+              시네마 연출 참고 메모 (선택 · 시네마 모드에서 AI에게 함께 전달)
             </label>
             <textarea
               rows={3}
@@ -504,7 +504,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
               className="w-full resize-y rounded-lg bg-surface2 px-3 py-2 text-sm text-white outline-none"
             />
             <p className="text-[11px] text-slate-500">
-              일반 모드와 스테이지 모드의 시스템 프롬프트 자체를 분리하려면 <strong>메인 프롬프트</strong> 탭의 블록별 적용 모드(공통 / 일반 / 스테이지)를 사용해 주세요.
+              일반 모드와 시네마 모드의 시스템 프롬프트 자체를 분리하려면 <strong>메인 프롬프트</strong> 탭의 블록별 적용 모드(공통 / 일반 / 시네마)를 사용해 주세요.
             </p>
           </section>
         </div>

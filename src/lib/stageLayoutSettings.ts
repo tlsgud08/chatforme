@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { normalizeLandscapePercent, STAGE_LANDSCAPE_PERCENT } from './stageConfig';
 import { supabase } from './supabase';
 
 export interface StagePortraitLayoutConfig {
@@ -122,11 +123,13 @@ export const DEFAULT_STAGE_LANDSCAPE_LAYOUT: StageLayoutConfig = {
 };
 
 export interface StageLayoutSettings {
+  landscapePercent: number;
   portrait: StageLayoutConfig;
   landscape: StageLayoutConfig;
 }
 
 export const DEFAULT_STAGE_LAYOUT_SETTINGS: StageLayoutSettings = {
+  landscapePercent: STAGE_LANDSCAPE_PERCENT.default,
   portrait: DEFAULT_STAGE_PORTRAIT_LAYOUT,
   landscape: DEFAULT_STAGE_LANDSCAPE_LAYOUT,
 };
@@ -156,6 +159,7 @@ function normalizeLayoutWithDefaults(
 export function normalizeStageLayoutSettings(raw: unknown): StageLayoutSettings {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   return {
+    landscapePercent: normalizeLandscapePercent(obj.landscapePercent),
     portrait: normalizeLayoutWithDefaults(obj, DEFAULT_STAGE_PORTRAIT_LAYOUT),
     landscape: normalizeLayoutWithDefaults(obj.landscape, DEFAULT_STAGE_LANDSCAPE_LAYOUT),
   };
@@ -203,13 +207,13 @@ export async function saveStageLayoutSettings(
 ): Promise<StageLayoutSettings> {
   const portrait = normalizeLayoutWithDefaults(next.portrait, DEFAULT_STAGE_PORTRAIT_LAYOUT);
   const landscape = normalizeLayoutWithDefaults(next.landscape, DEFAULT_STAGE_LANDSCAPE_LAYOUT);
-  const normalized = { ...portrait, landscape };
+  const normalized = { ...portrait, landscape, landscapePercent: normalizeLandscapePercent(next.landscapePercent) };
   const { data, error } = await supabase
     .from('stage_layout_settings')
     .update({ portrait_layout: normalized, updated_at: new Date().toISOString() })
     .eq('id', 1)
     .select('portrait_layout')
     .single();
-  if (error || !data) throw error ?? new Error('스테이지 세로 레이아웃 설정을 저장하지 못했습니다.');
+  if (error || !data) throw error ?? new Error('시네마 세로 레이아웃 설정을 저장하지 못했습니다.');
   return normalizeStageLayoutSettings(data.portrait_layout);
 }

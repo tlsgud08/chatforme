@@ -62,16 +62,16 @@ export default function StagePromptSettings() {
 
   return (
     <form className="rounded-lg border border-yellow-600/30 bg-yellow-950/20 p-4" onSubmit={handleSubmit}>
-      <h3 className="mb-1 font-semibold text-yellow-400">스테이지 모드 프롬프트</h3>
+      <h3 className="mb-1 font-semibold text-yellow-400">시네마 모드 프롬프트</h3>
       <p className="mb-4 text-xs text-slate-400">
-        스테이지 모드가 켜진 채팅방에서 AI에게 전달되는 연출 규칙 프롬프트를 열람하고 편집할 수 있어요. 작품별 등장인물·장소·컷신 목록과 추가 연출 지침은 이 규칙 바로 아래에 자동으로 붙습니다.
+        시네마 모드가 켜진 채팅방에서 AI에게 전달되는 연출 규칙 프롬프트를 열람하고 편집할 수 있어요. 작품별 등장인물·장소·컷신 목록과 추가 연출 지침은 이 규칙 바로 아래에 자동으로 붙습니다.
       </p>
 
       <fieldset className="flex flex-col gap-4" disabled={unavailable}>
         <div>
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <label htmlFor="stage-direction-rules-input" className="text-xs font-semibold text-slate-200">
-              스테이지 모드 기본 연출 규칙 (Stage Mode Rules)
+              시네마 모드 기본 연출 규칙 (Cinema Mode Rules)
             </label>
             <span className="text-[11px] tabular-nums text-slate-500">
               {current.direction_rules.length.toLocaleString('ko-KR')}자
@@ -79,7 +79,7 @@ export default function StagePromptSettings() {
           </div>
           <textarea
             id="stage-direction-rules-input"
-            aria-label="스테이지 모드 기본 연출 규칙"
+            aria-label="시네마 모드 기본 연출 규칙"
             rows={14}
             value={current.direction_rules}
             onChange={e => updateField('direction_rules', e.target.value)}
@@ -105,7 +105,7 @@ export default function StagePromptSettings() {
           </div>
           <textarea
             id="stage-affinity-rule-input"
-            aria-label="스테이지 모드 호감도 추가 규칙"
+            aria-label="시네마 모드 호감도 추가 규칙"
             rows={3}
             value={current.affinity_rule}
             onChange={e => updateField('affinity_rule', e.target.value)}
@@ -126,7 +126,7 @@ export default function StagePromptSettings() {
             disabled={unavailable || !changed}
             className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
           >
-            {mutation.isPending ? '저장 중…' : '스테이지 프롬프트 저장'}
+            {mutation.isPending ? '저장 중…' : '시네마 프롬프트 저장'}
           </button>
           {query.isPending && <span role="status" className="text-xs text-slate-400">설정을 불러오는 중…</span>}
           {query.isError && (
@@ -136,12 +136,12 @@ export default function StagePromptSettings() {
           )}
           {mutation.isError && (
             <span role="alert" className="text-xs text-red-300">
-              스테이지 프롬프트를 저장하지 못했습니다. 다시 시도해 주세요.
+              시네마 프롬프트를 저장하지 못했습니다. 다시 시도해 주세요.
             </span>
           )}
           {mutation.isSuccess && (
             <span role="status" className="text-xs text-emerald-300">
-              스테이지 프롬프트를 저장했습니다. 다음 요청부터 적용됩니다.
+              시네마 프롬프트를 저장했습니다. 다음 요청부터 적용됩니다.
             </span>
           )}
         </div>

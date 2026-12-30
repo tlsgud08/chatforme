@@ -1,3 +1,4 @@
+import { usePersonas } from '@/hooks/usePersonas';
 import { useSceneHistory } from '@/hooks/useSceneHistory';
 import { useSceneEdges } from '@/hooks/useSceneEdges';
 import { sceneStyle, chatGradientStyle } from '@/lib/sceneStyles';
@@ -42,7 +43,7 @@ import InterfaceIcon from '@/components/InterfaceIcon';
 import { SameWorkFriends } from '@/components/Friends';
 import { usePlayingActivity } from '@/hooks/useFriends';
 import type { ErrorEntry } from './ChatPage';
-import type { Command, MultichatMember, MultichatRoom, Persona, Profile, Session, StartConfig, StoryNote, SummaryVersion } from '@/types/db';
+import type { Command, MultichatMember, MultichatRoom, Profile, Session, StartConfig, StoryNote, SummaryVersion } from '@/types/db';
 import './ChatPage.css';
 
 interface GameMessage { id: string; room_id: string; round_number: number; role: 'user' | 'assistant'; content: string; generation_status: 'streaming' | 'complete' | 'interrupted'; reroll_index: number; is_active_variant: boolean; generation_slot: 1 | 2 | null; generation_user_id: string | null; claimed_at: string | null; input_tokens: number; output_tokens: number; cost: number; cache_read_tokens: number | null; cache_write_tokens: number | null; created_at: string; }
@@ -80,7 +81,8 @@ export default function MultichatPage() {
   const [commandOpen, setCommandOpen] = useState(false), [command, setCommand] = useState<Command | null>(null);
   const [editing, setEditing] = useState<{ kind: MultichatItemKind; id: string; content: string; original: string } | null>(null);
   const [pending, setPending] = useState<Completion | null>(null), [exporting, setExporting] = useState(false);
-  const [personas, setPersonas] = useState<Persona[]>([]), [starts, setStarts] = useState<StartConfig[]>([]);
+  const { data: personas = [] } = usePersonas(user?.id);
+  const [starts, setStarts] = useState<StartConfig[]>([]);
   const [summaryPending, setSummaryPending] = useState<Record<string, unknown> | null>(null);
   const summaryAttempt = useRef('');
   const [, setClock] = useState(0);
@@ -179,7 +181,6 @@ export default function MultichatPage() {
   }, [data]);
   useEffect(() => {
     if (!user || !data) return;
-    void supabase.from('personas').select('*').eq('user_id', user.id).order('is_default', { ascending: false }).then(({ data: rows }) => setPersonas((rows ?? []) as Persona[]));
     if (data.room.status === 'lobby') void supabase.from('start_configs').select('*').eq('work_id', data.room.work_id).order('sort_order').then(({ data: rows }) => setStarts((rows ?? []) as StartConfig[]));
   }, [user?.id, data?.room.work_id, data?.room.status]);
   async function commit(completion: Completion) {

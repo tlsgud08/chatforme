@@ -54,7 +54,7 @@ export function useStageDisplayPrefs() {
           data: { [STAGE_DISPLAY_PREFS_KEY]: next },
         });
         if (error && userIdRef.current === owner) {
-          showToast('스테이지 표시 설정 저장 실패: ' + error.message);
+          showToast('시네마 표시 설정 저장 실패: ' + error.message);
           if (operation === versionRef.current) {
             const { data, error: readError } = await supabase.auth.getUser();
             if (!readError && data.user?.id === owner && operation === versionRef.current) {
@@ -72,7 +72,7 @@ export function useStageDisplayPrefs() {
       })
       .catch(() => {
         if (userIdRef.current === owner) {
-          showToast('스테이지 표시 설정을 저장하지 못했습니다.');
+          showToast('시네마 표시 설정을 저장하지 못했습니다.');
         }
       });
   }, []);

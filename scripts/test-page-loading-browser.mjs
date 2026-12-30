@@ -15,12 +15,13 @@ const baseline = process.argv.includes('--baseline');
 const sceneLoopOnly = process.argv.includes('--scene-loop-only');
 const gradientOnly = process.argv.includes('--gradient-only');
 const composerOnly = process.argv.includes('--composer-only');
+const cinemaOnly = process.argv.includes('--cinema-only');
 const headerOnly = process.argv.includes('--header-only');
 const label = baseline ? 'before' : 'after';
 process.env.VITE_SUPABASE_URL = 'https://loading-check.test';
 process.env.VITE_SUPABASE_ANON_KEY = 'mock-anon-key';
 process.env.VITE_ADMIN_EMAIL = 'admin@example.test';
-for (const version of sceneLoopOnly || composerOnly || gradientOnly || headerOnly ? ['v1'] : ['v1', 'v2']) {
+for (const version of sceneLoopOnly || composerOnly || gradientOnly || headerOnly || cinemaOnly ? ['v1'] : ['v1', 'v2']) {
     await build({ root, configFile: root + '/vite.config.ts', logLevel: 'error', build: { outDir: base + '/' + label + '/' + version, emptyOutDir: true }, plugins: [{ name: 'deployment-fixture', transform(code, id) {
         if (id.endsWith('/pages/ChatPage.tsx')) {
             // Use equivalent, freshly allocated palette snapshots during the
@@ -708,6 +709,77 @@ async function verifyChatGradient() {
     }
 }
 
+async function verifyPersonaOrderAndWeather() {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const previousMessages = messages;
+    const previousMode = session.stage_mode;
+    try {
+        await setup(context);
+        const personas = ['하늘', '나래', '연우'].map((name, i) => ({
+            id: 'persona-' + i, name, description: '테스트 페르소나 ' + (i + 1), is_default: i === 0, user_id: userId,
+        }));
+        let saves = 0;
+        await context.route('https://loading-check.test/rest/v1/personas?*', route => route.fulfill({ json: personas }));
+        await context.route('https://loading-check.test/rest/v1/rpc/reorder_personas', route => {
+            const { expected_ids, ordered_ids } = route.request().postDataJSON();
+            assert.deepEqual(expected_ids, personas.map(p => p.id));
+            assert.deepEqual(ordered_ids, ['persona-1', 'persona-0', 'persona-2']);
+            if (++saves === 1) return route.fulfill({ status: 503, json: { message: 'offline' } });
+            personas.forEach(p => { p.sort_order = ordered_ids.indexOf(p.id) + 1; });
+            return route.fulfill({ status: 204 });
+        });
+        const page = await context.newPage();
+        const section = page.locator('.my-personas');
+        const click = name => section.getByRole('button', { name, exact: true }).click();
+        const names = () => section.locator('li p.font-semibold').allTextContents();
+        await page.goto(origin + '/my');
+        await click('순서 변경');
+        assert(await section.getByLabel('하늘 위로 이동').isDisabled());
+        assert(await section.getByLabel('연우 아래로 이동').isDisabled());
+        await click('하늘 아래로 이동');
+        await click('취소');
+        assert.equal(saves, 0);
+        assert.deepEqual(await names(), ['하늘', '나래', '연우']);
+        await click('순서 변경');
+        await click('나래 위로 이동');
+        await click('저장');
+        await section.getByRole('alert').waitFor();
+        assert.deepEqual(await names(), ['나래', '하늘', '연우']);
+        await click('저장');
+        await section.getByText('순서 변경').waitFor();
+        await page.reload();
+        await section.getByText('순서 변경').waitFor();
+        assert.deepEqual(await names(), ['나래', '하늘', '연우']);
+        assert(await section.locator('li').nth(1).getByText('기본', { exact: true }).isVisible());
+
+        session.stage_mode = 'stage';
+        messages = [{ ...previousMessages.at(-1), content: '{{fx::rain, sparkle, embers}}\n**하늘** | "비가 온다."\n\n{{fx::clear}}\n*다시 개었다.*' }];
+        await page.goto(origin + '/chat/' + sessionId);
+        const canvas = page.locator('.stage-particle-canvas');
+        await canvas.waitFor();
+        assert(await canvas.evaluate(el => {
+            const z = selector => Number(getComputedStyle(document.querySelector(selector)).zIndex);
+            const storm = getComputedStyle(document.querySelector('.stage-bg-layer'), '::before');
+            return z('.stage-particle-canvas') > z('.stage-standing-layer') && storm.backdropFilter.includes('blur');
+        }));
+        await page.getByLabel('세션 메뉴 열기').click();
+        const options = page.locator('select[aria-label="페르소나 선택"] option');
+        await options.nth(3).waitFor({ state: 'attached' });
+        assert.deepEqual((await options.allTextContents()).slice(1), ['나래', '하늘', '연우']);
+        await page.getByLabel('세션 메뉴 닫기').first().click();
+        await page.locator('.session-menu').waitFor({ state: 'detached' });
+        await page.getByLabel('마지막 컷으로 건너뛰기').click();
+        await canvas.waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.fx-rain, .fx-embers').count(), 0);
+        console.log('Persona order, cancel, retry, reload, session picker, foreground weather and clear passed.');
+    } finally {
+        messages = previousMessages;
+        if (previousMode === undefined) delete session.stage_mode;
+        else session.stage_mode = previousMode;
+        await context.close();
+    }
+}
+
 async function verifyFlatChatHeader() {
     for (const width of [390, 1280]) {
         const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
@@ -735,6 +807,24 @@ async function verifyFlatChatHeader() {
                     composerBlur: composer ? getComputedStyle(composer).backdropFilter : null,
                     headerTop: bounds.top };
             });
+            const sidebarToggle = page.locator('.desktop-sidebar [aria-keyshortcuts="M"]');
+            const expanded = () => sidebarToggle.getAttribute('aria-expanded');
+            await page.keyboard.press('m');
+            assert.equal(await expanded(), 'false', 'M collapses desktop navigation and leaves hidden mobile navigation alone');
+            await page.keyboard.press('m');
+            assert.equal(await expanded(), String(width === 1280));
+            if (width === 1280) {
+                await page.keyboard.press('Control+m');
+                await page.keyboard.press('Shift+m');
+                await page.locator('body').dispatchEvent('keydown', { key: 'm', code: 'KeyM', isComposing: true });
+                await page.locator('body').dispatchEvent('keydown', { key: 'm', code: 'KeyM', repeat: true });
+                const input = page.getByRole('textbox', { name: '메시지 입력', exact: true });
+                await input.press('m');
+                assert.equal(await input.inputValue(), 'm');
+                assert.equal(await expanded(), 'true');
+                await input.fill('');
+                await input.blur();
+            }
             const flat = await read();
             assert.match(flat.background, /0\.78/);
             assert.equal(flat.blur, 'blur(10px)');
@@ -758,6 +848,8 @@ async function verifyFlatChatHeader() {
             await page.locator('#header-status-fixture').evaluate(el => el.remove());
             await menu.click();
             await page.getByRole('dialog', { name: '세션 메뉴', exact: true }).waitFor();
+            await page.keyboard.press('m');
+            assert.equal(await expanded(), String(width === 1280), 'menu dialog blocks the sidebar shortcut');
             await page.goto(origin + '/chat/' + sessionId);
             await menu.waitFor();
             await page.waitForFunction(() => !document.querySelector('.chat-header button[disabled]'));
@@ -770,20 +862,31 @@ async function verifyFlatChatHeader() {
             assert.equal(liquid.background, flat.background);
             assert.equal(liquid.blur, flat.blur);
             assert.notEqual(liquid.composerBlur, flat.composerBlur, 'Liquid composer remains Liquid');
+            if (width === 1280) {
+                await page.getByRole('button', { name: '시네마 모드로 전환' }).click();
+                await page.locator('[data-stage-mode]').waitFor();
+                await page.keyboard.press('m');
+                assert.equal(await expanded(), 'false');
+                await page.keyboard.press('m');
+                assert.equal(await expanded(), 'true');
+            }
             assert.deepEqual(pageErrors, []);
         } finally { await context.close(); }
     }
     console.log(JSON.stringify({ flatHeaderGlass: true, mobileAndDesktop: true, headerActions: true, noticesPreserved: true, composersUnchanged: true }));
 }
 
-if (sceneLoopOnly || composerOnly || gradientOnly || headerOnly) {
-    try { if(headerOnly) await verifyFlatChatHeader(); else if(gradientOnly) await verifyChatGradient(); else if(composerOnly) await verifyComposerOutline(); else await verifySceneLayoutDuringSend(); }
+if (sceneLoopOnly || composerOnly || gradientOnly || headerOnly || cinemaOnly) {
+    try { if(cinemaOnly) await verifyPersonaOrderAndWeather(); else if(headerOnly) await verifyFlatChatHeader(); else if(gradientOnly) await verifyChatGradient(); else if(composerOnly) await verifyComposerOutline(); else await verifySceneLayoutDuringSend(); }
     finally { await browser.close(); await new Promise(resolve => server.close(resolve)); await rm(base, { recursive: true, force: true }); }
     process.exit(0);
 }
 
 try {
+    await verifyPersonaOrderAndWeather();
     await verifyFlatChatHeader();
+    // Exclude requests made by the independent cinema and header fixtures.
+    const routeStart = requests.length;
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await setup(context);
     const page = await context.newPage();
@@ -805,7 +908,7 @@ try {
     const listMs = Date.now() - start;
     await page.getByRole('link', { name: '작품', exact: true }).first().click();
     await page.getByText('Test work', { exact: true }).first().waitFor();
-    const sidebarReloads = requests.filter(r => r.path === 'sessions' && r.search.includes('limit=8')).length;
+    const sidebarReloads = requests.slice(routeStart).filter(r => r.path === 'sessions' && r.search.includes('limit=8')).length;
     // The previous build remains open while the server and worker update.
     version = 'v2';
     const workerState = await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); const old = r.active; await r.update(); const until = Date.now() + 15000; while (Date.now() < until) {
@@ -853,7 +956,7 @@ try {
         assert.equal(await page.getByRole('alert').count(), 0);
         assert(listMs < 1200, 'counts must not block the room list');
         assert.equal(sidebarReloads, 1, 'route changes must not refetch a fresh sidebar');
-        assert.equal(requests.filter(r => r.path === 'sessions' && r.method === 'PATCH').length, 0, 'opening a room must not rewrite its model settings');
+        assert.equal(requests.slice(beforeRoomRead).filter(r => r.path === 'sessions' && r.method === 'PATCH').length, 0, 'opening a room must not rewrite its model settings');
     }
     const result = { label, listMs, sidebarReloads, workerState, failedAssets, errors };
     console.log(JSON.stringify(result));

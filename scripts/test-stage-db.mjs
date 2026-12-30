@@ -59,6 +59,27 @@ try {
 
   await login(owner);
 
+  // Order belongs to the account, independently of the selected or default persona.
+  const [a, b, c, other] = [1, 2, 3, 4].map(n => '40000000-0000-0000-0000-00000000000' + n);
+  await query("insert into personas(id, user_id, name, is_default) values ($1,$3,'A',true),($2,$3,'B',false)", [a,b,owner]);
+  const reorder = (before, after) => query('select reorder_personas($1::uuid[], $2::uuid[])', [before, after]);
+  const readOrder = async () => (await query('select id, is_default from personas where user_id=$1 order by sort_order nulls last, created_at, id', [owner]));
+  await reorder([a,b], [b,a]);
+  await query("insert into personas(id, user_id, name) values ($1,$2,'C')", [c,owner]);
+  await assert.rejects(reorder([a,b], [a,b]), /Persona list changed/);
+  await assert.rejects(reorder([b,a,c], [a,c,c]), /Invalid persona list/);
+  await assert.rejects(reorder([b,a,c], [b,c]), /Invalid persona list/);
+  await login(viewer);
+  await query("insert into personas(id, user_id, name) values ($1,$2,'Other')", [other,viewer]);
+  await assert.rejects(reorder([b,a,c], [a,b,c]), /Persona list changed/);
+  await login(owner);
+  await assert.rejects(reorder([b,a,c], [other,a,c]), /Invalid persona list/);
+  assert.deepEqual(await readOrder(), [
+    { id: b, is_default: false }, { id: a, is_default: true }, { id: c, is_default: false },
+  ]);
+  await reorder([b,a,c], [c,a,b]);
+  assert.deepEqual((await readOrder()).map(row => row.id), [c,a,b]);
+
   // 1. Session preference columns & constraints
   assert.deepEqual(
     await query('select stage_mode, stage_cut_mode, stage_breathing_enabled from sessions where id=$1', [room]),
@@ -149,7 +170,7 @@ try {
     /inaccessible/,
   );
 
-  console.log('Stage Mode DB: migration idempotency, session columns, atomic save RPC, replay/conflict guard (3 conflicts, 10-minute stale-snapshot block, corrected save allowed), and RLS passed.');
+  console.log('Cinema Mode DB: persona ordering, migration idempotency, session columns, atomic save RPC, replay/conflict guard (3 conflicts, 10-minute stale-snapshot block, corrected save allowed), and RLS passed.');
 } finally {
   await db.close();
 }

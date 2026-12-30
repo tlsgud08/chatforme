@@ -7,7 +7,7 @@ import {
   stageLayoutSettingsQueryKey,
   stageLayoutSettingsStaleTime,
 } from '@/lib/stageLayoutSettings';
-import { stageStandingLayerZIndex } from '@/lib/stageConfig';
+import { stageOrientation, stageStandingLayerZIndex } from '@/lib/stageConfig';
 import './stage/StageView.css';
 
 export interface StageVirtualSize {
@@ -32,14 +32,18 @@ export function initialStageVirtualSize(): StageVirtualSize {
   };
 }
 
-/**
- * Matches the real stage media query in StageView.css:
- * `@media (min-width: 768px) and (orientation: landscape)`.
- * Anything else uses the portrait slot rules, so the editing target
- * (landscape vs portrait values) is derived from the virtual size.
- */
-export function stageVirtualOrientation(size: StageVirtualSize): 'landscape' | 'portrait' {
-  return size.width >= 768 && size.width > size.height ? 'landscape' : 'portrait';
+function useStageLayout() {
+  const { data: layoutSettings = DEFAULT_STAGE_LAYOUT_SETTINGS } = useQuery({
+    queryKey: stageLayoutSettingsQueryKey,
+    queryFn: fetchStageLayoutSettings,
+    staleTime: stageLayoutSettingsStaleTime,
+  });
+  return layoutSettings;
+}
+
+export function useStageVirtualOrientation(size: StageVirtualSize) {
+  const { landscapePercent } = useStageLayout();
+  return stageOrientation(size.width, size.height, landscapePercent);
 }
 
 /**
@@ -50,11 +54,11 @@ export function stageVirtualOrientation(size: StageVirtualSize): 'landscape' | '
  */
 export function stagePreviewSlotStyle(
   position: 'left' | 'right',
-  size: StageVirtualSize,
+  orientation: 'landscape' | 'portrait',
   layerPriority?: number,
   speaking?: boolean,
 ): CSSProperties {
-  const landscape = stageVirtualOrientation(size) === 'landscape';
+  const landscape = orientation === 'landscape';
   const p = landscape ? 'l' : 'p';
   return {
     position: 'absolute',
@@ -162,11 +166,7 @@ export default function StageVirtualPreview({
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [frameWidth, setFrameWidth] = useState(0);
-  const { data: layoutSettings = DEFAULT_STAGE_LAYOUT_SETTINGS } = useQuery({
-    queryKey: stageLayoutSettingsQueryKey,
-    queryFn: fetchStageLayoutSettings,
-    staleTime: stageLayoutSettingsStaleTime,
-  });
+  const layoutSettings = useStageLayout();
 
   useEffect(() => {
     const el = frameRef.current;
@@ -179,7 +179,7 @@ export default function StageVirtualPreview({
   }, []);
 
   const scale = frameWidth > 0 ? frameWidth / size.width : 0;
-  const orientation = stageVirtualOrientation(size);
+  const orientation = stageOrientation(size.width, size.height, layoutSettings.landscapePercent);
 
   return (
     <div className="space-y-2">
@@ -243,7 +243,7 @@ export default function StageVirtualPreview({
         </div>
       </div>
       <p className="text-[11px] text-slate-500">
-        {size.width}×{size.height} 실제 스테이지 영역 기준 · {orientation === 'landscape' ? '가로형 규칙 적용 중' : '세로형 규칙 적용 중'}
+        {size.width}×{size.height} 실제 시네마 모드 화면 기준 · {orientation === 'landscape' ? '가로형 규칙 적용 중' : '세로형 규칙 적용 중'}
       </p>
     </div>
   );

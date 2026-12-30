@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUp, Bug, ChevronDown, ChevronUp, EyeOff, FastForward, FileText, Play, RotateCcw, ScrollText, Square, Activity, MessageSquareText, ChevronLeft, CornerDownRight, X } from 'lucide-react';
 import type { Command, Message } from '@/types/db';
 import type { GenerationProgress } from '@/lib/generationProgress';
-import { getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, stageStandingFadeMaskStyle, stageStandingLayerZIndex, stageStandingRenderScale, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
+import { stageOrientation, getDefaultLocation, isValidStageImageUrl, normalizeStageConfig, resolveCharacterImageUrl, resolveLocationBackground, resolveStageColorCss, shouldAutoFlipForPosition, stageStandingFadeMaskStyle, stageStandingLayerZIndex, stageStandingRenderScale, STAGE_AFFINITY_ICONS, STAGE_FALLBACK_ASSETS, type PersonaStageImageConfig, type StageCutMode, type StageWorkConfig } from '@/lib/stageConfig';
 import { DEFAULT_STAGE_LAYOUT_SETTINGS, fetchStageLayoutSettings, stageLayoutCssVars, stageLayoutSettingsQueryKey, stageLayoutSettingsStaleTime } from '@/lib/stageLayoutSettings';
-import { buildLocationBackground, buildPersonaStageSlot, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
+import { buildStagePreviewSlot, toggleStagePreviewSide, type StagePreviewSides, buildLocationBackground, buildPersonaStageSlot, parseStageConversation, type StageBeat, type StageSceneState, type StageSlotCharacter, type StageSlotPosition } from '@/lib/stageScript';
 import { STAGE_EMOTES, STAGE_INSTANT_EFFECTS, STAGE_PARTICLE_EFFECTS, STAGE_PERSISTENT_EFFECTS, type StageEmote, type StageInstantEffect, type StageParticleEffect, type StagePersistentEffect } from '@/lib/stageTags';
 import { sliceMarkdownForTypewriter, STAGE_TYPEWRITER_CHAR_MS } from '@/lib/stageTypewriter';
 import CachedImage from '../CachedImage';
@@ -75,6 +75,7 @@ interface StageDebugOverride {
   charSilhouette: boolean;
   charFlip: boolean;
   commTest: boolean;
+  previewSides: StagePreviewSides;
   cutsceneId: string | null;
   locationOverride: { locationId: string; period: 'day' | 'night' } | null;
 }
@@ -100,6 +101,7 @@ const EMPTY_DEBUG_OVERRIDE: StageDebugOverride = {
   charSilhouette: false,
   charFlip: false,
   commTest: false,
+  previewSides: { left: null, right: null },
   cutsceneId: null,
   locationOverride: null,
 };
@@ -472,8 +474,15 @@ export default function StageView({
   const [statusOpen, setStatusOpen] = useState(false);
   const [interruptBusy, setInterruptBusy] = useState(false);
   const [exitingEntries, setExitingEntries] = useState<ExitingStageEntry[]>([]);
+  const { data: layoutSettings = DEFAULT_STAGE_LAYOUT_SETTINGS } = useQuery({
+    queryKey: stageLayoutSettingsQueryKey,
+    queryFn: fetchStageLayoutSettings,
+    staleTime: stageLayoutSettingsStaleTime,
+  });
+
+  const { landscapePercent } = layoutSettings;
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>(() =>
-    typeof window !== 'undefined' && window.innerWidth >= window.innerHeight ? 'landscape' : 'portrait',
+    typeof window !== 'undefined' ? stageOrientation(window.innerWidth, window.innerHeight, landscapePercent) : 'portrait',
   );
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -500,14 +509,14 @@ export default function StageView({
     const sync = () => {
       const { width, height } = el.getBoundingClientRect();
       if (width > 0 && height > 0) {
-        setOrientation(width >= height ? 'landscape' : 'portrait');
+        setOrientation(stageOrientation(width, height, landscapePercent));
       }
     };
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [landscapePercent]);
 
   // Preserve current beat when older messages are prepended, and clamp safely on deletes/rerolls.
   useEffect(() => {
@@ -588,6 +597,23 @@ export default function StageView({
 
   const baseState = currentBeat?.state ?? parsed.latestState;
 
+  const fallbackPersonaSlot = useMemo(
+    () => buildPersonaStageSlot({ name: personaName, stageImage: personaStageImage ?? null }),
+    [personaName, personaStageImage],
+  );
+
+  const { previewSides } = debugOverride;
+  const [previewLeft, previewRight] = useMemo(() => {
+    const resolve = (id: string | null) => {
+      if (!debugMode || !id) return null;
+      if (id === '__persona__') return fallbackPersonaSlot;
+      const character = config.characters.find(c => c.id === id);
+      return character ? buildStagePreviewSlot(character) : null;
+    };
+    return [resolve(previewSides.left), resolve(previewSides.right)];
+  }, [debugMode, previewSides, fallbackPersonaSlot, config.characters]);
+  const preview = !!(previewLeft || previewRight);
+
   const currentState: StageSceneState = useMemo(() => {
     if (!debugMode) return baseState;
     const hasSlotMod = !!debugOverride.charMotion || !!debugOverride.charEmote || debugOverride.charCloseup || debugOverride.charSilhouette || debugOverride.charFlip;
@@ -599,6 +625,7 @@ export default function StageView({
         emote: debugOverride.charEmote ? debugOverride.charEmote.emote : slot.emote,
         closeup: debugOverride.charCloseup ? true : slot.closeup,
         silhouette: debugOverride.charSilhouette ? true : slot.silhouette,
+        manualFlip: debugOverride.charFlip ? !slot.manualFlip : slot.manualFlip,
         flip: debugOverride.charFlip ? !slot.flip : slot.flip,
       };
     };
@@ -619,7 +646,7 @@ export default function StageView({
       }
     }
 
-    let cutscene = baseState.cutscene;
+    let cutscene = preview ? null : baseState.cutscene;
     if (debugOverride.cutsceneId) {
       const cg = config.cutscenes.find(c => c.id === debugOverride.cutsceneId);
       if (cg && cg.image_url.trim()) {
@@ -647,17 +674,22 @@ export default function StageView({
       comm,
       filters,
       instantEffects,
-      slots: {
+      activeSpeakerId: preview ? null : baseState.activeSpeakerId,
+      slots: preview ? {
+        left: applySlotMod(previewLeft),
+        center: null,
+        right: applySlotMod(previewRight),
+      } : {
         left: applySlotMod(baseState.slots.left),
         center: applySlotMod(baseState.slots.center),
         right: applySlotMod(baseState.slots.right),
       },
-      cards: {
+      cards: preview ? { left: null, right: null } : {
         left: applySlotMod(baseState.cards?.left ?? null),
         right: applySlotMod(baseState.cards?.right ?? null),
       },
     };
-  }, [baseState, config.characters, config.cutscenes, config.locations, debugMode, debugOverride]);
+  }, [baseState, config.characters, config.cutscenes, config.locations, debugMode, debugOverride, preview, previewLeft, previewRight]);
 
   const isLastBeat = totalBeats === 0 || beatIndex >= totalBeats - 1;
 
@@ -848,12 +880,6 @@ export default function StageView({
     onSend();
   }
 
-  const { data: layoutSettings = DEFAULT_STAGE_LAYOUT_SETTINGS } = useQuery({
-    queryKey: stageLayoutSettingsQueryKey,
-    queryFn: fetchStageLayoutSettings,
-    staleTime: stageLayoutSettingsStaleTime,
-  });
-
   const portraitLayoutVars = useMemo(
     () => stageLayoutCssVars(layoutSettings),
     [layoutSettings],
@@ -868,6 +894,11 @@ export default function StageView({
         '--stage-text': config.ui.text_color,
       } as CSSProperties);
 
+  // Scripted fades can persist in beat snapshots or replay on rewind.
+  // Only manual previews may draw a fade independently of the background.
+  const previewFadeout = debugMode && debugOverride.filters.includes('fadeout')
+    && debugOverride.instant?.name !== 'fadein';
+  const previewInstant = debugMode ? debugOverride.instant?.name : undefined;
   const hasFilter = (name: string) => currentState.filters.includes(name as never);
   const hasInstant = (name: string) => currentState.instantEffects.includes(name as never);
 
@@ -877,6 +908,8 @@ export default function StageView({
     hasFilter('mono') ? 'fx-mono' : '',
     hasFilter('sepia') ? 'fx-sepia' : '',
     hasFilter('blur') ? 'fx-blur' : '',
+    hasFilter('rain') ? 'fx-rain' : '',
+    hasFilter('embers') ? 'fx-embers' : '',
     hasInstant('shake') ? 'fx-shake' : '',
   ].filter(Boolean).join(' ');
 
@@ -905,33 +938,25 @@ export default function StageView({
   }, [currentState.background, config.locations, orientation]);
 
   const bgUrl = resolvedBg.url;
-  // Background changes pass through a brief blackout: fade to black, swap
-  // the image at the darkest point (preloaded, so it does not pop in), then
-  // fade back. An unchanged URL never triggers this, so re-applying the
-  // same background tag causes no reload, flicker, or capsule replay.
+  // Derive blackout from the pending swap so returning to the visible
+  // background cancels it immediately, even before the timer fires.
   const [displayedBg, setDisplayedBg] = useState(resolvedBg);
-  const [bgBlackout, setBgBlackout] = useState(false);
-  const bgTransitionRef = useRef(0);
-  useEffect(() => {
+  const bgBlackout = bgUrl !== displayedBg.url;
+  const matchedOrientation = resolvedBg.matchedOrientation;
+  useLayoutEffect(() => {
     if (bgUrl === displayedBg.url) {
-      if (resolvedBg.matchedOrientation !== displayedBg.matchedOrientation) {
-        setDisplayedBg(resolvedBg);
+      if (matchedOrientation !== displayedBg.matchedOrientation) {
+        setDisplayedBg({ url: bgUrl, matchedOrientation });
       }
       return;
     }
-    const token = ++bgTransitionRef.current;
-    setBgBlackout(true);
     const preload = new Image();
     preload.src = bgUrl;
-    const swap = () => {
-      if (bgTransitionRef.current !== token) return;
-      setDisplayedBg(resolvedBg);
-      setBgBlackout(false);
-    };
-    const timer = window.setTimeout(swap, 220);
+    const timer = window.setTimeout(() => {
+      setDisplayedBg({ url: bgUrl, matchedOrientation });
+    }, 220);
     return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bgUrl]);
+  }, [bgUrl, matchedOrientation, displayedBg]);
   const cgUrl = currentState.cutscene?.imageUrl ?? '';
   const showCg = isValidStageImageUrl(cgUrl);
   const showComm = !!currentState.comm && isValidStageImageUrl(currentState.comm.imageUrl);
@@ -970,11 +995,6 @@ export default function StageView({
     return () => window.clearTimeout(timer);
   }, [locationKey, currentState.background?.locationName, currentState.background?.period]);
 
-  const fallbackPersonaSlot = useMemo(
-    () => buildPersonaStageSlot({ name: personaName, stageImage: personaStageImage ?? null }),
-    [personaName, personaStageImage],
-  );
-
   const activeStageEntries = useMemo<ActiveStageEntry[]>(() => {
     const withPosFlip = (slot: StageSlotCharacter, pos: StageSlotPosition): StageSlotCharacter => {
       const auto = shouldAutoFlipForPosition({ auto_flip: slot.autoFlip, facing: slot.facing }, pos);
@@ -1001,6 +1021,13 @@ export default function StageView({
         slot: withPosFlip(slot, position),
       });
     };
+
+    if (preview) {
+      const { left, right } = currentState.slots;
+      if (left) pushStanding('left', left, !right);
+      if (right) pushStanding('right', right, !left);
+      return standingEntries;
+    }
 
     if (pcPriorityVisible && personaSlot) {
       if (npcStandings.length === 0) {
@@ -1043,7 +1070,7 @@ export default function StageView({
       pushStanding('right', npcStandings[1], false);
     }
 
-    // 2. Fallback card banners (max 2, always anchored strictly to left/right edge, independent of standings)
+    // Place a lone banner opposite the visible standing without changing scene history.
     const cardLeft = currentState.cards?.left && isValidStageImageUrl(currentState.cards.left.imageUrl)
       ? currentState.cards.left
       : null;
@@ -1076,29 +1103,25 @@ export default function StageView({
         });
       }
     } else {
-      const soloCard = (cardLeft ? 1 : 0) + (cardRight ? 1 : 0) === 1;
-      if (cardLeft) {
+      const soloCard = !(cardLeft && cardRight);
+      const soloPosition = standingEntries.length === 1 ? standingEntries[0].position : null;
+      const standingX = soloPosition ? layoutSettings[orientation][`${soloPosition}_x`] : 50;
+      const pushCard = (slot: StageSlotCharacter, original: 'left' | 'right') => {
+        const side = !soloCard || standingX === 50 ? original : standingX < 50 ? 'right' : 'left';
         cardEntries.push({
-          position: 'left',
-          align: 'left',
+          position: side,
+          align: side,
           isSolo: soloCard,
-          side: 'left',
-          slot: withPosFlip(cardLeft, 'left'),
+          side,
+          slot: withPosFlip(slot, side),
         });
-      }
-      if (cardRight) {
-        cardEntries.push({
-          position: 'right',
-          align: 'right',
-          isSolo: soloCard,
-          side: 'right',
-          slot: withPosFlip(cardRight, 'right'),
-        });
-      }
+      };
+      if (cardLeft) pushCard(cardLeft, 'left');
+      if (cardRight) pushCard(cardRight, 'right');
     }
 
     return [...standingEntries, ...cardEntries];
-  }, [currentState.slots, currentState.cards, currentState.activeSpeakerId, fallbackPersonaSlot, pcPriorityVisible, showComm]);
+  }, [currentState.slots, currentState.cards, currentState.activeSpeakerId, fallbackPersonaSlot, pcPriorityVisible, showComm, preview, layoutSettings, orientation]);
 
   // Track exiting characters so they slide cleanly off their side edge before unmounting.
   useEffect(() => {
@@ -1282,15 +1305,15 @@ export default function StageView({
         {hasFilter('danger') && <div className="stage-overlay-danger" />}
         {hasFilter('glitch') && <div className="stage-overlay-glitch" />}
         {activeParticles.length > 0 && <StageParticles effects={activeParticles} />}
-        {hasFilter('fadeout') && <div className="stage-overlay-fadeout" />}
+        {previewFadeout && <div className="stage-overlay-fadeout" />}
         {hasInstant('flash') && <div key={`flash:${instantKey}`} className="stage-overlay-flash" />}
-        {hasInstant('fade') && <div key={`fade:${instantKey}`} className="stage-overlay-fade" />}
-        {hasInstant('fadein') && <div key={`fadein:${instantKey}`} className="stage-overlay-fadein" />}
+        {previewInstant === 'fade' && <div key={`fade:${instantKey}`} className="stage-overlay-fade" />}
+        {previewInstant === 'fadein' && <div key={`fadein:${instantKey}`} className="stage-overlay-fadein" />}
         <div className={`stage-bg-blackout ${bgBlackout ? 'is-active' : ''}`} aria-hidden="true" />
       </div>
 
       {/* Location Change Title Banner (B-2) */}
-      {locationBanner && !hideUi && !hasFilter('fadeout') && (
+      {locationBanner && !hideUi && !previewFadeout && (
         <div key={locationBanner.seq} className="stage-location-banner" aria-live="polite">
           <span className="stage-location-banner-bar" aria-hidden="true" />
           <span className="stage-location-banner-text">{locationBanner.title}</span>
@@ -1359,7 +1382,7 @@ export default function StageView({
               onClick={() => setDebugOpen(v => !v)}
               className={`stage-hud-btn is-debug ${debugOpen ? 'is-active' : ''}`}
               aria-pressed={debugOpen}
-              aria-label="스테이지 디버그 메뉴"
+              aria-label="시네마 디버그 메뉴"
             >
               <Bug size={13} />
               <span className="hidden sm:inline">DEBUG</span>
@@ -1416,13 +1439,13 @@ export default function StageView({
       {debugMode && debugOpen && !hideUi && (
         <aside
           className="stage-debug-panel"
-          aria-label="스테이지 디버그 메뉴"
+          aria-label="시네마 디버그 메뉴"
           onClick={e => e.stopPropagation()}
         >
           <div className="flex items-center justify-between border-b border-yellow-400/20 px-3 py-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-yellow-300">
               <Bug size={13} />
-              스테이지 디버그
+              시네마 디버그
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -1624,7 +1647,51 @@ export default function StageView({
               </div>
             )}
 
-            {/* 5. Registered Cutscenes */}
+            <div>
+              <p className="mb-1.5 font-semibold text-slate-300">인물 미리보기</p>
+              <div className="space-y-1.5">
+                {[
+                  { id: '__persona__', name: `PC · ${personaName?.trim() || '나'}`, disabled: !fallbackPersonaSlot },
+                  ...config.characters.map((character, index) => ({
+                    id: character.id,
+                    name: character.name.trim() || character.full_name.trim() || character.aliases?.[0] || `인물 ${index + 1}`,
+                    disabled: false,
+                  })),
+                ].map(({ id, name, disabled }) => {
+                  return (
+                    <div key={id} className="flex items-center gap-1.5">
+                      <span className="min-w-0 flex-1 break-words">
+                        {name}
+                        {disabled && <small className="block text-slate-400">페르소나 시네마 모드 이미지를 설정하고 켜 주세요.</small>}
+                      </span>
+                      {(['left', 'right'] as const).map(side => {
+                        const active = !disabled && previewSides[side] === id;
+                        const label = side === 'left' ? '왼쪽' : '오른쪽';
+                        return (
+                          <button
+                            key={side}
+                            type="button"
+                            aria-label={`${name} ${label}`}
+                            disabled={disabled}
+                            aria-pressed={active}
+                            onClick={() => setDebugOverride(p => ({
+                              ...p,
+                              previewSides: toggleStagePreviewSide(p.previewSides, side, id),
+                              cutsceneId: null,
+                            }))}
+                            className={`w-16 shrink-0 rounded-md border py-1.5 disabled:opacity-40 ${active ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Registered Cutscenes */}
             {config.cutscenes.length > 0 && (
               <div>
                 <p className="mb-1.5 font-semibold text-slate-300">특수 컷신(CG)</p>
@@ -1635,7 +1702,7 @@ export default function StageView({
                       <button
                         key={cg.id}
                         type="button"
-                        onClick={() => setDebugOverride(p => ({ ...p, cutsceneId: active ? null : cg.id }))}
+                        onClick={() => setDebugOverride(p => ({ ...p, previewSides: EMPTY_DEBUG_OVERRIDE.previewSides, cutsceneId: active ? null : cg.id }))}
                         className={`rounded-md border px-2 py-1 ${active ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
                       >
                         {cg.name || '컷신'}
@@ -1832,7 +1899,7 @@ export default function StageView({
                   }
                 }}
                 rows={1}
-                aria-label="스테이지 메시지 입력"
+                aria-label="시네마 메시지 입력"
                 placeholder="메시지 입력"
                 className="max-h-28 flex-1 resize-none rounded-2xl bg-white/10 px-3.5 py-2 text-sm text-white placeholder-slate-400 outline-none focus:ring-1 focus:ring-brand/70"
               />
@@ -1867,7 +1934,7 @@ export default function StageView({
           className="stage-blur-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label="스테이지 대화 로그"
+          aria-label="시네마 대화 로그"
           onClick={e => e.stopPropagation()}
         >
           <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">

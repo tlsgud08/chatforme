@@ -1,5 +1,5 @@
 import WorkThumbnail from '@/components/WorkThumbnail';
-import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { Link, NavLink, matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
@@ -48,6 +48,26 @@ export default function InterfaceFrame({ children }: { children: ReactNode }) {
   const focusedView = /^\/(chat|multichat)\/(?!new(?:\/|$))/.test(pathname) ? 'chat'
     : /^\/create\/[^/]+/.test(pathname) ? 'editor' : undefined;
   const showNavigation = !!user && design === 'modern' && pathname !== '/login';
+  const sidebarToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!showNavigation) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.code !== 'KeyM' && event.key.toLowerCase() !== 'm') return;
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')) return;
+      // Container queries can hide the desktop sidebar even on a wide screen.
+      const toggle = sidebarToggle.current;
+      if (!toggle?.getClientRects().length) return;
+      event.preventDefault();
+      toggle.click();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showNavigation]);
+
   const sidebarQuery = useMemo(() => ({
     queryKey: ['sessions', userId, 'sidebar'],
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
@@ -115,7 +135,14 @@ export default function InterfaceFrame({ children }: { children: ReactNode }) {
               </Link>
             ))}
           </div>
-          <div className="desktop-sidebar-footer"><span>Inuchat</span><button type="button" onClick={() => setCollapsed(value => !value)} aria-label={collapsed ? '메뉴 펼치기' : '메뉴 접기'} aria-expanded={!collapsed} className="interface-icon-button"><InterfaceIcon name={collapsed ? 'expand' : 'collapse'} /></button></div>
+          <div className="desktop-sidebar-footer">
+            <span>Inuchat</span>
+            <button ref={sidebarToggle} type="button" onClick={() => setCollapsed(value => !value)}
+              aria-label={collapsed ? '메뉴 펼치기' : '메뉴 접기'} aria-expanded={!collapsed}
+              aria-keyshortcuts="M" title={collapsed ? '메뉴 펼치기 (M)' : '메뉴 접기 (M)'} className="interface-icon-button">
+              <InterfaceIcon name={collapsed ? 'expand' : 'collapse'} />
+            </button>
+          </div>
         </aside>
         <nav className="interface-mobile-tabs modern-only" aria-label="모바일 주요 화면">{v2 && <SelectionLens current={pathname} />}{navigation('interface-mobile-link')}</nav>
       </>}

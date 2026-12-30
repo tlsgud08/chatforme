@@ -44,10 +44,10 @@ function StageModeAccentIcon() {
       height="16"
       viewBox="0 0 24 24"
       fill="none"
-      aria-label="스테이지 모드"
+      aria-label="시네마 모드"
       className="h-4 w-4 shrink-0 text-brand"
     >
-      <title>스테이지 모드</title>
+      <title>시네마 모드</title>
       <rect x="2.5" y="4" width="19" height="14.5" rx="2.75" stroke="currentColor" strokeWidth="1.75" />
       <path d="M2.5 8.5C5.2 8.2 7 6.6 7.4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       <path d="M21.5 8.5C18.8 8.2 17 6.6 16.6 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
@@ -622,7 +622,7 @@ export default function SessionsPage() {
               <p className="flex items-center gap-1.5 font-semibold text-white">
                 {s.is_archived && <span className="inline-flex shrink-0 text-brand" title="북마크"><InterfaceIcon name="bookmark" filled /></span>}
                 <span className="truncate">{title}</span>
-                {stageEnabled && <span className="inline-flex shrink-0 items-center" title="스테이지 모드"><StageModeAccentIcon /></span>}
+                {stageEnabled && <span className="inline-flex shrink-0 items-center" title="시네마 모드"><StageModeAccentIcon /></span>}
                 {isMain && <span className="shrink-0 text-xs text-brand">메인</span>}
               </p>
               <p className="flex min-w-0 items-center gap-1 text-xs text-slate-500">

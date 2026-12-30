@@ -1,3 +1,4 @@
+import { usePersonas } from '@/hooks/usePersonas';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { loadPersonaArchiveContext } from '@/lib/personaDeath';
 import { summaryCompletionWarning } from '@/lib/summaryCompletion';
@@ -164,7 +165,7 @@ export default function SessionMenu({
     frequencyPenaltySend: (session.output_settings_override_enabled ? session.frequency_penalty_enabled_override : null) ?? profile?.default_frequency_penalty_enabled ?? false,
   }));
   const [hasExplicitOverride, setHasExplicitOverride] = useState(session.output_settings_override_enabled ?? session.output_tokens_override !== null);
-  const [personas, setPersonas] = useState<Persona[]>([]);
+  const { data: personas = [] } = usePersonas(user?.id);
   const [personaSaving, setPersonaSaving] = useState(false);
   const personaSavingRef = useRef(false);
   const queryClient = useQueryClient();
@@ -210,16 +211,6 @@ export default function SessionMenu({
   const [noteSaving, setNoteSaving] = useState(false);
   const scrollRef = useRef<HTMLElement>(null);
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [activeTab]);
-
-  useEffect(() => {
-    if (!user) return;
-    supabase
-      .from('personas')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at')
-      .then(({ data }) => setPersonas((data as Persona[]) ?? []));
-  }, [user]);
 
   async function saveNote() {
     if (noteSaving) return;
@@ -493,10 +484,10 @@ export default function SessionMenu({
       <div className="inu-content" id="session-panel-display" role="tabpanel" aria-labelledby="session-tab-display" hidden={activeTab !== 'display'}>
         {onStageModeToggle && (
           <section className="inu-section">
-            <h3><InterfaceIcon name="stage" />스테이지 모드</h3>
+            <h3><InterfaceIcon name="stage" />시네마 모드</h3>
             <label className="inu-switch-row inu-tall">
-              <span>스테이지 모드 사용<small>비주얼 노벨 무대로 감상 · 일반 모드와 언제든 전환 가능</small></span>
-              <Toggle aria-label="스테이지 모드 사용" checked={stageModeEnabled} onChange={onStageModeToggle} />
+              <span>시네마 모드 사용<small>비주얼 노벨 형식으로 감상 · 일반 모드와 언제든 전환 가능</small></span>
+              <Toggle aria-label="시네마 모드 사용" checked={stageModeEnabled} onChange={onStageModeToggle} />
             </label>
             {onStageCutModeChange && (
               <div className="inu-row">
@@ -525,7 +516,7 @@ export default function SessionMenu({
             )}
             {onStageDisableMutedEmphasisToggle && (
               <label className="inu-switch-row inu-tall">
-                <span>*흐리게* 문법 비활성화<small>스테이지에서 *지문*을 흐리게 처리하지 않고 일반 글씨로 표시합니다</small></span>
+                <span>*흐리게* 문법 비활성화<small>시네마 모드에서 *지문*을 흐리게 처리하지 않고 일반 글씨로 표시합니다</small></span>
                 <Toggle aria-label="*흐리게* 문법 비활성화" checked={stageDisableMutedEmphasis} onChange={onStageDisableMutedEmphasisToggle} />
               </label>
             )}
@@ -557,7 +548,7 @@ export default function SessionMenu({
           <label className="inu-switch-row inu-tall"><span>모바일 넓은 글 · 꽉 찬 이미지<small>모바일에서 글 폭을 넓히고 이미지를 화면 끝까지 표시 · 모든 채팅방 적용</small></span><Toggle aria-label="모바일 넓은 글 · 꽉 찬 이미지" checked={mobileChatMediaWide} disabled={mobileChatMediaWideBusy} onChange={v => onMobileChatMediaWideToggle?.(v)} /></label>
           <label className="inu-switch-row inu-tall"><span>이미지 보기<small>끄면 이미지를 흐린 링크로 표시</small></span><Toggle aria-label="마크다운 이미지 보기" checked={showImages} onChange={onShowImagesToggle} /></label>
           <label className="inu-switch-row inu-tall"><span>자랑모드<small>유저 말풍선의 내용을 스포일러로 가립니다. 누르면 볼 수 있어요</small></span><Toggle aria-label="자랑모드" checked={showOffMode} onChange={onShowOffModeToggle} /></label>
-          <label className="inu-switch-row inu-tall"><span>디버그 모드<small>숨겨진 메시지 및 스테이지 디버그 메뉴 표시</small></span><Toggle aria-label="디버그 모드" tone="amber" checked={debugMode} onChange={onDebugToggle} /></label>
+          <label className="inu-switch-row inu-tall"><span>디버그 모드<small>숨겨진 메시지 및 시네마 디버그 메뉴 표시</small></span><Toggle aria-label="디버그 모드" tone="amber" checked={debugMode} onChange={onDebugToggle} /></label>
         </section>
         <section className="inu-section"><h3><InterfaceIcon name="download" />대화 내보내기</h3><button type="button" className="inu-button inu-full" onClick={() => void onExportConversation()} disabled={sending || exportingConversation} aria-busy={exportingConversation}><InterfaceIcon name="download" />{exportingConversation ? '대화 추출 중…' : '대화 전체 추출'}</button><p className="inu-help">전체 대화를 TXT로 다운로드 · 테마 태그 제외</p>
           {canShareScene && <button type="button" className="inu-button inu-full" onClick={() => setSceneShareOpen(true)}>장면 공유</button>}
