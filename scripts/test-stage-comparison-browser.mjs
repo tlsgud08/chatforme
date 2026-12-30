@@ -94,7 +94,7 @@ try {
     assert.equal(await toggle.count(), 0);
     const cast = [
       { name: 'Middle', offset_y: 0, top: 20 },
-      { name: 'Tall', offset_y: -10, scale: 110, top: 25 },
+      { name: 'Tall', offset_y: -10, scale: 110, top: 25, bottom_fade: false },
       { name: 'Short', offset_y: 5, top: 35 },
       { name: 'Secret', hide_from_cast: true, top: 0 },
       { name: 'Empty', top: 100 },
@@ -136,8 +136,31 @@ try {
       return rect.top + rect.height * [0, 0.35, 0.2, 0.25][i];
     }));
     assert(peaks[0] > peaks[1] && peaks[1] > peaks[2] && peaks[2] > peaks[3]);
+    const checkLineupFade = async () => {
+      const layout = await page.locator('.cast-track').evaluate(track => {
+        const art = [...track.querySelectorAll('.cast-art')];
+        const blur = getComputedStyle(track, '::after');
+        const end = track.getBoundingClientRect().top + parseFloat(blur.top) + parseFloat(blur.height);
+        return {
+          unit: parseFloat(getComputedStyle(track).fontSize),
+          height: art[0].getBoundingClientRect().height,
+          masks: art.map(el => getComputedStyle(el).maskImage),
+          blur: blur.backdropFilter,
+          end,
+          imageBottoms: art.map(el => el.querySelector('img').getBoundingClientRect().bottom),
+          captionTop: track.querySelector('figcaption').getBoundingClientRect().top,
+        };
+      });
+      assert(Math.abs(layout.height - layout.unit * 0.9) < 1, 'keep nine original grid intervals');
+      assert.match(layout.blur, /blur\(/);
+      assert.match(layout.masks[0], /linear-gradient/);
+      assert.equal(new Set(layout.masks).size, 1, 'use one fade across different offsets and chat fade settings');
+      assert(layout.end <= Math.min(...layout.imageBottoms, layout.captionTop) + 1, 'fade before cut edges and names');
+    };
+    await checkLineupFade();
     assert(await page.getByText(/투명 여백을 읽을 수 없어/).isVisible());
     await page.getByLabel('등장인물 확대').click();
+    await checkLineupFade();
     if (width === 390) {
       await page.getByLabel('다음 인물').click();
       await page.waitForFunction(() => document.querySelector('.cast-scroll').scrollLeft > 0);

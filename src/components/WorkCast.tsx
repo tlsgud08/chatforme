@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -95,6 +95,8 @@ export function CastLineup({ characters }: { characters: StageCharacter[] }) {
   }
   if (!members) return <p role="status" className="my-6 text-sm text-slate-400">등장인물을 불러오는 중…</p>;
   if (!rows.length) return null;
+  // Align the fade with the highest image bottom. Limit the crop for extreme offsets.
+  const highestBottom = (Math.max(...rows.map(r => r.bottom)) - base) / (top - base);
   return <section className="work-cast" aria-label="등장인물">
     <div className="cast-heading">
       <h2>등장인물</h2>
@@ -106,19 +108,24 @@ export function CastLineup({ characters }: { characters: StageCharacter[] }) {
       </>}
     </div>
     <div className="cast-scroll" ref={strip} tabIndex={0} role="region" aria-label="등장인물 목록">
-      <div className="cast-track" style={{ fontSize: `clamp(${220*zoom}px, ${36*zoom}vw, ${360*zoom}px)` }}>
+      <div className="cast-track" style={{
+        fontSize: `clamp(${220*zoom}px, ${36*zoom}vw, ${360*zoom}px)`,
+        '--cast-bottom': `${Math.min(0.25, highestBottom)}em`,
+      } as CSSProperties}>
         {rows.map(({ character: c, scale, bottom }) => {
           const height = scale / (top - base);
           const width = Math.min(1.25, Math.max(0.36, height * (c.standing_bounds?.aspect ?? 0.65) * 0.88));
           const name = c.name.trim() || c.aliases.find(a => a.trim()) || c.full_name || '이름 없는 인물';
           return <figure key={c.id} style={{ width: `max(76px, ${width}em)` }}>
             <div className="cast-figure">
-              <CachedImage src={c.default_image_url.trim()} alt="" loading="lazy" decoding="async" draggable={false}
-                referrerPolicy="no-referrer" style={{
-                  ...stageStandingFadeMaskStyle(c), height: `${height * 100}%`,
-                  bottom: `${(bottom - base) / (top - base) * 100}%`,
-                  transform: `translateX(-50%) scaleX(${c.flip ? -1 : 1})`,
-                }} />
+              <div className="cast-art">
+                <CachedImage src={c.default_image_url.trim()} alt="" loading="lazy" decoding="async" draggable={false}
+                  referrerPolicy="no-referrer" style={{
+                    ...stageStandingFadeMaskStyle(c), height: `${height}em`,
+                    top: `${(top - bottom - scale) / (top - base)}em`,
+                    transform: `scaleX(${c.flip ? -1 : 1})`,
+                  }} />
+              </div>
             </div>
             <figcaption title={name}>{name}</figcaption>
           </figure>;
