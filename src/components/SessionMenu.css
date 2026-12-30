@@ -212,7 +212,6 @@
 .session-menu .app-toggle-thumb{top:3px;left:3px;box-shadow:none}
 
 .session-menu .inu-editor>section>header{display:none}
-.session-menu .inu-plugin-catalog>section>div:nth-child(2)>button[aria-pressed='true']{background:var(--inu-brand);color:var(--inu-onbrand)}
 .session-menu .inu-plugin-catalog>section>div:nth-child(3) input{border:1px solid var(--inu-line);padding:9px 11px;margin:0 0 12px}
 .session-menu .inu-plugin-catalog>section>div:nth-child(3)>div{gap:0}
 

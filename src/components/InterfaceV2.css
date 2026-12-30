@@ -397,7 +397,7 @@
     & input[type=search] { font-size: 14px; height: 42px; padding: 0; background: transparent; }
     & > :is(nav, div):has(> button[aria-pressed]) { order: -1; display: flex; justify-content: space-between; padding: 0; gap: 10px; margin: 6px 0 9px; border-bottom: 1px solid var(--v-glass-edge); }
     & > :is(nav, div) > button[aria-pressed] { border-radius: 0; background: none; padding: 13px 0; font-size: 12px; white-space: nowrap; border-bottom: 2px solid transparent; color: var(--interface-muted); }
-    & > :is(nav, div) > button[aria-pressed=true] { background: none; border-color: var(--v-brand); color: var(--v-ink); font-weight: 600; }
+    & > :is(nav, div) > button[aria-pressed=true] { border-color: var(--v-brand); color: var(--v-ink); font-weight: 600; }
     & .relative:has(.catalog-label), & .theme-entry { padding: 18px 2px; border-bottom: 1px solid var(--v-glass-edge); gap: 0; position: relative; }
     & .relative:has(.catalog-label) > button.self-start, & .theme-entry > .flex > button[aria-label] { width: 32px; height: 28px; display: grid; place-items: center; color: var(--interface-muted); }
     & button[aria-pressed=true] svg { color: #fbbf55; }
