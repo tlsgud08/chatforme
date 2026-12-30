@@ -425,7 +425,7 @@ function makeSlotCharacter(
       ? (character.portrait_edge_offset ?? character.edge_offset ?? 0)
       : (character?.edge_offset ?? 0),
     layerPriority: clampStageLayerPriority(character?.layer_priority),
-    bottomFade: character?.bottom_fade === true,
+    bottomFade: character?.bottom_fade !== false,
     leftFade: character?.left_fade ?? 0,
     rightFade: character?.right_fade ?? 0,
     flip: manualFlip,
@@ -1207,7 +1207,7 @@ function buildPersonaStageCharacter(persona?: StagePersonaOption | null): StageC
     offset_y: img.offset_y,
     auto_flip: img.auto_flip === true,
     facing: img.facing === 'left' ? 'left' : 'right',
-    bottom_fade: img.bottom_fade === true,
+    bottom_fade: img.bottom_fade !== false,
     left_fade: img.left_fade ?? 0,
     right_fade: img.right_fade ?? 0,
     emotions: [],

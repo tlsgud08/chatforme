@@ -89,7 +89,7 @@ export interface StageCharacter {
   facing?: StageCharacterFacing;
   /** Standing layer priority (0~8, default 3); higher renders in front of other standings, always above fallback banners. */
   layer_priority?: number;
-  /** Softly fade out the lower edge of cowboy-shot standing artwork (default false). */
+  /** Softly fade out the lower edge of cowboy-shot standing artwork (default true). */
   bottom_fade?: boolean;
   /** Left-edge fade width as % of image width (0~50, default 0 = off). */
   left_fade?: number;
@@ -181,7 +181,7 @@ export function createDefaultPersonaStageImage(): PersonaStageImageConfig {
     offset_y: 0,
     auto_flip: false,
     facing: 'right',
-    bottom_fade: false,
+    bottom_fade: true,
     left_fade: 0,
     right_fade: 0,
   };
@@ -216,7 +216,7 @@ export function normalizePersonaStageImage(raw: unknown): PersonaStageImageConfi
     offset_y: clampOffsetY(obj.offset_y),
     auto_flip: obj.auto_flip === true,
     facing: obj.facing === 'left' ? 'left' : 'right',
-    bottom_fade: obj.bottom_fade === true,
+    bottom_fade: obj.bottom_fade !== false,
     left_fade: clampSideFade(obj.left_fade),
     right_fade: clampSideFade(obj.right_fade),
   };
@@ -337,7 +337,7 @@ export function stageStandingFadeMaskStyle(fade: StageStandingFade): {
 } | undefined {
   const left = clampSideFade(fade.left_fade);
   const right = clampSideFade(fade.right_fade);
-  if (!fade.bottom_fade && left === 0 && right === 0) return undefined;
+  if (fade.bottom_fade === false && left === 0 && right === 0) return undefined;
   const layers: string[] = [];
   if (left > 0 || right > 0) {
     const stops = [
@@ -346,7 +346,7 @@ export function stageStandingFadeMaskStyle(fade: StageStandingFade): {
     ];
     layers.push(`linear-gradient(to right, ${stops.join(', ')})`);
   }
-  if (fade.bottom_fade) {
+  if (fade.bottom_fade !== false) {
     layers.push('linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.45) 3.5%, #000 8.5%, #000 100%)');
   }
   const maskImage = layers.join(', ');
@@ -427,7 +427,7 @@ export function normalizeStageCharacters(raw: unknown): StageCharacter[] {
         auto_flip: item.auto_flip === true,
         facing: item.facing === 'left' ? 'left' : 'right',
         layer_priority: clampStageLayerPriority(item.layer_priority),
-        bottom_fade: item.bottom_fade === true,
+        bottom_fade: item.bottom_fade !== false,
         left_fade: clampSideFade(item.left_fade),
         right_fade: clampSideFade(item.right_fade),
         emote_offset_x: clampEmoteOffsetX(item.emote_offset_x),

@@ -272,7 +272,7 @@ export default function StageCharactersEditor({
       auto_flip: false,
       facing: 'right',
       layer_priority: 3,
-      bottom_fade: false,
+      bottom_fade: true,
       left_fade: 0,
       right_fade: 0,
       emote_offset_x: 0,
@@ -696,7 +696,7 @@ export default function StageCharactersEditor({
                     </p>
                   </div>
                   <Toggle
-                    checked={ch.bottom_fade === true}
+                    checked={ch.bottom_fade !== false}
                     onChange={bottom_fade => patchCharacter(ch.id, { bottom_fade })}
                     aria-label={`${ch.name || `인물 ${idx + 1}`} 하단부 페이드`}
                   />

@@ -113,7 +113,7 @@ export default function PersonaStageImageEditor({ value, personaName, onChange }
             <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-1.5">
               <span className="text-xs text-slate-300">하단부 페이드</span>
               <Toggle
-                checked={cfg.bottom_fade === true}
+                checked={cfg.bottom_fade !== false}
                 onChange={bottom_fade => patch({ bottom_fade })}
                 aria-label="페르소나 하단부 페이드"
               />

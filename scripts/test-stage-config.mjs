@@ -108,6 +108,11 @@ try {
   assert.equal(normalized.characters[0].scale, 150, 'scale clamped to max 150');
   assert.equal(normalized.characters[0].offset_y, -30, 'offset_y clamped to min -30');
   assert.equal(normalized.characters[0].flip, true, 'flip preserved');
+  assert.equal(normalized.characters[0].bottom_fade, true, 'missing bottom fade defaults to on');
+  assert.equal(mod.normalizeStageCharacters([{ bottom_fade: false }])[0].bottom_fade, false, 'explicit off is preserved');
+  assert.equal(mod.createDefaultPersonaStageImage().bottom_fade, true);
+  assert.equal(mod.normalizePersonaStageImage({}).bottom_fade, true);
+  assert.equal(mod.normalizePersonaStageImage({ bottom_fade: false }).bottom_fade, false);
   assert.deepEqual(normalized.characters[0].aliases, ['루시 하퍼트'], 'legacy full_name migrated to aliases');
   assert.deepEqual(normalized.characters[1].aliases, ['세라 린', '코드명 S', '은빛 여우']);
   assert.equal(normalized.ui.accent_color, '#ff00aa');
@@ -271,15 +276,16 @@ try {
   assert.equal(mod.clampSideFade(-5), 0);
   assert.equal(mod.clampSideFade(80), 50);
   assert.equal(mod.clampSideFade('nope'), 0);
-  assert.equal(mod.stageStandingFadeMaskStyle({}), undefined, 'no fades = no mask (previous rendering)');
-  assert.equal(mod.stageStandingFadeMaskStyle({ left_fade: 0, right_fade: 0 }), undefined);
-  const sideOnly = mod.stageStandingFadeMaskStyle({ left_fade: 12, right_fade: 20 });
+  assert.ok(mod.stageStandingFadeMaskStyle({}).maskImage.includes('linear-gradient(to top'), 'bottom fade is on by default');
+  assert.equal(mod.stageStandingFadeMaskStyle({ bottom_fade: false }), undefined, 'explicitly disabling all fades removes the mask');
+  assert.equal(mod.stageStandingFadeMaskStyle({ bottom_fade: false, left_fade: 0, right_fade: 0 }), undefined);
+  const sideOnly = mod.stageStandingFadeMaskStyle({ bottom_fade: false, left_fade: 12, right_fade: 20 });
   assert.equal(
     sideOnly.maskImage,
     'linear-gradient(to right, transparent 0%, #000 12%, #000 80%, transparent 100%)',
     'side fade is transparent only inside the configured widths',
   );
-  const leftOnly = mod.stageStandingFadeMaskStyle({ left_fade: 15 });
+  const leftOnly = mod.stageStandingFadeMaskStyle({ bottom_fade: false, left_fade: 15 });
   assert.equal(
     leftOnly.maskImage,
     'linear-gradient(to right, transparent 0%, #000 15%, #000 100%)',

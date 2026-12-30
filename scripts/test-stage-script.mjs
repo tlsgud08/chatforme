@@ -383,6 +383,9 @@ NODE 04: COMPROMISED
     },
   );
   assert.equal(convoWithPersona.allBeats[0].state.slots.left?.characterId, '__persona__', 'persona standing image enters on user turn');
+  assert.equal(convoWithPersona.allBeats[0].state.slots.left?.bottomFade, true, 'persona defaults to bottom fade on');
+  assert.equal(convoWithPersona.allBeats[1].state.slots.left?.bottomFade, true, 'standing character defaults to bottom fade on');
+  assert.equal(mod.buildPersonaStageSlot({ name: '앨리스', stageImage: { enabled: true, image_url: 'https://cdn.test/alice_pc.png', bottom_fade: false } }).bottomFade, false, 'explicit persona off is preserved');
   assert.equal(convoWithPersona.allBeats[0].state.slots.left?.flip, true, 'left-facing persona auto-flips on left slot to face center');
   assert.equal(convoWithPersona.allBeats[1].state.slots.left?.characterId, 'lucy', 'NPC stages cleanly on assistant turn');
   assert.equal(convoWithPersona.allBeats[2].state.slots.right?.characterId, 'natalie');
