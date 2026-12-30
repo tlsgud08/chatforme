@@ -155,12 +155,14 @@ export default function StageVirtualPreview({
   size,
   onSizeChange,
   backgroundImage,
+  previewToggle,
   style,
   children,
 }: {
   size: StageVirtualSize;
   onSizeChange: (next: StageVirtualSize) => void;
   backgroundImage?: string;
+  previewToggle?: { label: string; pressed: boolean; onToggle: () => void };
   style?: CSSProperties;
   children: ReactNode;
 }) {
@@ -185,7 +187,7 @@ export default function StageVirtualPreview({
     <div className="space-y-2">
       <div ref={frameRef} className="w-full">
         <div
-          className="stage-preview-stage relative w-full overflow-hidden"
+          className="stage-preview-stage relative isolate w-full overflow-hidden"
           style={{ height: scale > 0 ? size.height * scale : undefined, aspectRatio: scale > 0 ? undefined : `${size.width} / ${size.height}` }}
         >
           <div
@@ -205,6 +207,16 @@ export default function StageVirtualPreview({
             <div className="stage-bg-vignette" />
             {children}
           </div>
+          {previewToggle && (
+            <button
+              type="button"
+              aria-label={previewToggle.label}
+              aria-pressed={previewToggle.pressed}
+              title={previewToggle.label}
+              onClick={previewToggle.onToggle}
+              className="absolute inset-0 z-50 cursor-pointer rounded-[inherit] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+            />
+          )}
         </div>
       </div>
 
