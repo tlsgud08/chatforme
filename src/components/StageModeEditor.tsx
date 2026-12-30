@@ -513,6 +513,7 @@ export default function StageModeEditor({ config, onChange }: Props) {
       {/* 2. 인물 탭 */}
       {subTab === 'characters' && (
         <StageCharactersEditor
+          workCast
           characters={stage.characters}
           onChange={characters => update({ characters })}
           locations={stage.locations}
@@ -815,6 +816,12 @@ export default function StageModeEditor({ config, onChange }: Props) {
               </section>
             );
           })}
+          {stage.locations.length > 0 && (
+            <button type="button" onClick={addLocation}
+              className="w-full rounded-xl border border-dashed border-brand/50 bg-brand/5 py-3 text-sm font-semibold text-brand hover:bg-brand/15">
+              + 장소 추가
+            </button>
+          )}
         </div>
       )}
 

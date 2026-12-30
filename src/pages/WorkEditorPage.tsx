@@ -21,6 +21,7 @@ import CommandMenu from '@/components/CommandMenu';
 import PluginMenu from '@/components/PluginMenu';
 import StageModeEditor from '@/components/StageModeEditor';
 import { normalizeStageConfig } from '@/lib/stageConfig';
+import { withCastBounds } from '@/lib/castLineup';
 import { saveWorkEditor, serializedStageConfig, type WorkEditorState } from '@/lib/workSave';
 
 type Tab = 'basic' | 'prompt' | 'stage' | 'start' | 'keywords' | 'extensions';
@@ -319,7 +320,11 @@ export default function WorkEditorPage() {
       if (noConfigs || hasConfigErrors) setTab('start');
       return;
     }
-    const submitted: WorkEditorState = { work, starts: startConfigs, keywords: keywordBooks };
+    const stage = work.stage_config;
+    const submitted: WorkEditorState = {
+      work: stage ? { ...work, stage_config: { ...stage, characters: stage.characters.map(withCastBounds) } } : work,
+      starts: startConfigs, keywords: keywordBooks,
+    };
     const submittedSnapshot = snapshot(work, startConfigs, keywordBooks);
     saveLockRef.current = true;
     setSaving(true);

@@ -1,4 +1,5 @@
-import { useState, type CSSProperties } from 'react';
+import { measureCast } from '@/lib/castLineup';
+import { useEffect, useState, type CSSProperties } from 'react';
 import CachedImage, { useCachedImageUrl } from './CachedImage';
 import {
   clampEmoteOffsetX,
@@ -39,6 +40,7 @@ import StageVirtualPreview, {
 import './StageModeEditor.css';
 
 interface Props {
+  workCast?: boolean;
   characters: StageCharacter[];
   onChange: (next: StageCharacter[]) => void;
   locations?: StageLocation[];
@@ -245,6 +247,7 @@ export function CharacterScaleComparison({
 }
 
 export default function StageCharactersEditor({
+  workCast = false,
   characters,
   onChange,
   locations = [],
@@ -259,6 +262,15 @@ export default function StageCharactersEditor({
   // it is never written into the saved stage config.
   const [expandedCharacterIds, setExpandedCharacterIds] = useState<Record<string, boolean>>({});
   const [expandedEmotionIds, setExpandedEmotionIds] = useState<Record<string, boolean>>({});
+
+  // Precompute on the editor tab without making the draft dirty or blocking save.
+  const sources = workCast ? JSON.stringify(characters.map(c => [c.default_image_url, c.hide_from_cast])) : '';
+  useEffect(() => {
+    if (!sources) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => void measureCast(characters, controller.signal), 450);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [sources]);
 
   function addCharacter() {
     const next: StageCharacter = {
@@ -590,11 +602,19 @@ export default function StageCharactersEditor({
               <label className="mb-1 block text-xs text-slate-400">기본 스탠딩 이미지 (외부 URL · 미등록 상태 폴백용)</label>
               <input
                 value={ch.default_image_url}
-                onChange={e => patchCharacter(ch.id, { default_image_url: e.target.value })}
+                onChange={e => patchCharacter(ch.id, { default_image_url: e.target.value, standing_bounds: undefined })}
                 placeholder="https://example.com/character_default.png"
                 className="w-full rounded-lg bg-surface2 px-3 py-2 text-sm text-white outline-none"
               />
             </div>
+
+            {workCast && (
+              <label className="flex items-center justify-between gap-2 text-xs text-slate-300">
+                작품 소개에 표시
+                <Toggle aria-label={charLabel + ' 작품 소개에 표시'} checked={!ch.hide_from_cast}
+                  onChange={visible => patchCharacter(ch.id, { hide_from_cast: !visible })} />
+              </label>
+            )}
 
             {/* 크기 · 위치 조절 (가로/세로 동기화 토글 + 모서리 밀착도 + 감정 아이콘 위치) */}
             {(() => {
@@ -1056,6 +1076,12 @@ export default function StageCharactersEditor({
           </section>
         );
       })}
+      {characters.length > 0 && (
+        <button type="button" onClick={addCharacter}
+          className="w-full rounded-xl border border-dashed border-brand/50 bg-brand/5 py-3 text-sm font-semibold text-brand hover:bg-brand/15">
+          + 인물 추가
+        </button>
+      )}
     </div>
   );
 }

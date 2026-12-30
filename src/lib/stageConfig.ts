@@ -69,6 +69,8 @@ export interface StageCharacter {
   /** Speaker nameplate color: 'theme' (active theme accent) or '#rrggbb'. */
   color: string;
   default_image_url: string;
+  standing_bounds?: { top: number; aspect: number };
+  hide_from_cast?: boolean;
   /** Standing size percentage (50~150, default 100) for natural height comparison. */
   scale: number;
   /** Vertical offset percentage (-30~30, default 0) for framing alignment. */
@@ -392,6 +394,14 @@ export function normalizeAffinityIcon(value: unknown): StageAffinityIcon {
     : 'heart';
 }
 
+function normalizeStandingBounds(value: unknown) {
+  if (!value || typeof value !== 'object') return {};
+  const { top, aspect } = value as Record<string, unknown>;
+  return typeof top === 'number' && top >= 0 && top <= 1 &&
+    typeof aspect === 'number' && Number.isFinite(aspect) && aspect > 0
+    ? { standing_bounds: { top, aspect } } : {};
+}
+
 export function normalizeStageCharacters(raw: unknown): StageCharacter[] {
   const rawChars = Array.isArray(raw) ? raw : [];
   return rawChars
@@ -411,6 +421,8 @@ export function normalizeStageCharacters(raw: unknown): StageCharacter[] {
         aliases: rawAliases,
         color: normalizeSpeakerColor(item.color, STAGE_THEME_COLOR),
         default_image_url: normalizeText(item.default_image_url),
+        ...(item.hide_from_cast === true ? { hide_from_cast: true } : {}),
+        ...normalizeStandingBounds(item.standing_bounds),
         scale: clampScale(item.scale),
         offset_y: clampOffsetY(item.offset_y),
         edge_offset: clampOffsetY(item.edge_offset),
