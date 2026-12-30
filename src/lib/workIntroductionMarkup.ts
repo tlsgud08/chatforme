@@ -32,7 +32,7 @@ const safeProperties = new Set((
   'box-shadow box-sizing width max-width min-width height max-height min-height aspect-ratio ' +
   'display flex flex-direction flex-wrap flex-grow flex-shrink flex-basis align-items justify-content align-self align-content gap row-gap column-gap ' +
   'grid-template-columns grid-template-rows grid-column grid-row object-fit object-position opacity border-collapse border-spacing list-style-type ' +
-  'transition transform transform-origin cursor overflow overflow-x overflow-y position visibility'
+  'transition transform transform-origin cursor overflow overflow-x overflow-y position visibility background-clip -webkit-background-clip -webkit-text-fill-color'
 ).split(/\s+/));
 const safeFunctions = new Set('rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix linear-gradient radial-gradient conic-gradient repeating-linear-gradient repeating-radial-gradient repeating-conic-gradient calc min max clamp repeat minmax fit-content var translate translatex translatey scale scalex scaley rotate'.split(' '));
 
@@ -89,7 +89,7 @@ function hash(value: string) {
 function scopedSelector(selector: string, scope: string) {
   const trimmed = selector.trim();
   if (!trimmed || /[\\{};]/.test(trimmed)) return '';
-  if (/^:root$/i.test(trimmed)) return `.${scope}`;
+  if (/^(?::root|html|body)$/i.test(trimmed)) return `.${scope}`;
   if (/^(?:html|body)(?:\b|[.#[:])/i.test(trimmed)) return '';
   const renamed = trimmed
     .replace(/\.(-?[_a-zA-Z][\w-]*)/g, `.${scope}-$1`)
