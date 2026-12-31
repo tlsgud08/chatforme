@@ -627,14 +627,71 @@ export default function ChatPage() {
     if (user && sessionId && !sending) setPendingSave(pendingResponse(user.id, sessionId));
   }, [user?.id, sessionId, sending]);
 
+  // Inactive reroll drafts also own the session lock.
+  const remoteId = !sending && !activeGenerations.has(sessionId ?? '')
+    ? messages.find(m => m.generation_status === 'streaming')?.id : undefined;
+  const [stoppingRemote, setStoppingRemote] = useState(false);
+  const stopLock = useRef(false);
+  const roomReady = !!session;
+
   useEffect(() => {
-    if (!sessionId || !session || activeGenerations.has(sessionId)) return;
-    let live = true;
-    void recoverExpiredResponses(sessionId).then(changed => {
-      if (live && changed) void loadLatestMessages().catch(error => addError('중단된 대화 다시 불러오기 실패: ' + describeUnknownError(error)));
-    }).catch(error => { if (live) addError('중단된 생성 확인 실패: ' + describeUnknownError(error)); });
-    return () => { live = false; };
-  }, [session?.id, sessionId, loadLatestMessages]);
+    if (!sessionId || !roomReady || sending || activeGenerations.has(sessionId)) return;
+    let live = true, checking = false, nextRecovery = 0;
+    const check = async () => {
+      if (!live || checking || document.hidden || activeGenerations.has(sessionId)) return;
+      checking = true;
+      try {
+        if (remoteId && Date.now() >= nextRecovery) {
+          await recoverExpiredResponses(sessionId);
+          nextRecovery = Date.now() + 12000;
+        }
+        const { data, error } = await supabase.from('messages').select('id')
+          .eq('session_id', sessionId).eq('generation_status', 'streaming').limit(1);
+        if (error || !live || activeGenerations.has(sessionId)) return;
+        if (data?.[0]?.id !== remoteId) await loadLatestMessages();
+      } catch { /* Retry on foreground or the next poll without resetting the composer. */ }
+      finally { checking = false; }
+    };
+    void check();
+    const timer = window.setInterval(check, remoteId ? 3000 : 20000);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('pageshow', check);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('pageshow', check);
+    };
+  }, [sessionId, roomReady, sending, remoteId, loadLatestMessages]);
+
+  async function stopRemote() {
+    if (!sessionId || !remoteId || stopLock.current) return;
+    stopLock.current = true;
+    setStoppingRemote(true);
+    try {
+      const { error } = await supabase.rpc('cancel_session_response', {
+        target_session: sessionId, target_message: remoteId,
+      });
+      if (error) throw error;
+      await loadLatestMessages();
+    } catch (error) {
+      addError('중지 상태를 확인하지 못했어요. ' + describeUnknownError(error));
+    } finally {
+      stopLock.current = false;
+      setStoppingRemote(false);
+    }
+  }
+
+  const remoteBar = remoteId ? (
+    <div className="remote-response flex shrink-0 items-center gap-2 text-xs">
+      <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full border-2 border-current border-t-transparent text-brand motion-safe:animate-spin" />
+      <span role="status" className="flex-1">{stoppingRemote ? '응답을 중지하고 있어요…' : '다른 창에서 응답 생성 중'}</span>
+      <button type="button" disabled={stoppingRemote} onClick={() => void stopRemote()}
+        className="flex items-center gap-1.5 rounded-full bg-brand/15 px-3 py-2 font-semibold text-brand disabled:opacity-50">
+        <Square size={10} fill="currentColor" />중지
+      </button>
+    </div>
+  ) : null;
 
   function applyCommittedResponse(result: CommittedResponse) {
     const message = result.message;
@@ -659,7 +716,13 @@ export default function ChatPage() {
       forgetResponse(user.id, pendingSave);
       setPendingSave(null);
       showToast('답변 저장을 확인했습니다.');
-    } catch (error) { addError('답변 저장 확인 실패: ' + describeUnknownError(error)); }
+    } catch (error) {
+      if ((error as {code?: string})?.code === 'PT410') {
+        forgetResponse(user.id, pendingSave);
+        setPendingSave(null);
+        showToast('다른 창에서 중지한 응답이에요.');
+      } else addError('답변 저장 확인 실패: ' + describeUnknownError(error));
+    }
     finally { pendingSaveLockRef.current = false; setRecoveringSave(false); }
   }
 
@@ -1043,6 +1106,7 @@ export default function ChatPage() {
   }
 
   async function send(options?: { reroll?: boolean; rerollDirection?: string }) {
+    if (remoteId || stopLock.current) return;
     if (pendingSave || (user && sessionId && pendingResponse(user.id, sessionId))) { showToast('보관한 답변의 저장 상태를 먼저 확인해 주세요.'); return; }
     if (!contextReady) { showToast('대화 설정을 모두 불러온 뒤 전송해 주세요.'); return; }
     if (editInFlightRef.current || deleteInFlightRef.current || branchInFlightRef.current) { showToast('대화 변경을 마친 뒤 전송해 주세요.'); return; }
@@ -1221,12 +1285,29 @@ export default function ChatPage() {
     let partialText = '';
     let lastPaint = 0;
     let draftMessageId: string | null = null;
+    let heartbeat: number | undefined;
+    let remoteStopped = false;
+    let touching = false;
+    const touch = async () => {
+      if (touching || !draftMessageId || controller.signal.aborted) return;
+      touching = true;
+      try {
+        const { data, error } = await supabase.rpc('touch_session_response', {
+          target_session: session.id, target_message: draftMessageId,
+        });
+        if (!error && data === false && heartbeat !== undefined) {
+          remoteStopped = true;
+          controller.abort();
+        }
+      } catch { /* A network failure is not a stop signal. */ }
+      finally { touching = false; }
+    };
     let startAttempted = false;
     let completionForRecovery: ResponseCommit | null = null;
     let retainedOnDisk = false;
     const draftWriter = createDraftWriter(async text => {
       if (!draftMessageId) return;
-      const { error } = await supabase.from('messages').update({ content: text }).eq('id', draftMessageId);
+      const { error } = await supabase.from('messages').update({ content: text }).eq('id', draftMessageId).eq('generation_status', 'streaming');
       if (error) throw error;
     }, DRAFT_SAVE_INTERVAL_MS);
     const onChunk = (t: string) => {
@@ -1332,6 +1413,8 @@ export default function ChatPage() {
       }
       if (draft.generation_status !== 'streaming') { await loadLatestMessages(); sendCompleted = draft.generation_status === 'complete'; return; }
       if (controller.signal.aborted) throw new DOMException('생성을 중단했습니다.', 'AbortError');
+      heartbeat = window.setInterval(touch, 8000);
+      void touch();
       themeRequestScopeRef.current={messageId:draft.id,scope:workThemeScopeKey(liveTheme.session)};
       startGenerationTimeout();
       let outgoing = semiContext ? assembled : withoutSyncDateTags(assembled);
@@ -1342,6 +1425,7 @@ export default function ChatPage() {
       setStreamingContent(result.text);
       if (sessionId) publishGeneration(sessionId, result.text);
       await draftWriter.stop();
+      if (remoteStopped) { await loadLatestMessages(); return; }
       completionForRecovery = {
         target_session: session.id, target_message: draftMessageId, response_text: result.text,
         in_tokens: result.usage.inputTokens, out_tokens: result.usage.outputTokens, response_cost: result.usage.cost,
@@ -1373,6 +1457,12 @@ export default function ChatPage() {
         });
       }
     } catch (err) {
+      if (remoteStopped || (err as { code?: string })?.code === 'PT410') {
+        if (completionForRecovery) forgetResponse(session.user_id, completionForRecovery);
+        setPendingSave(null);
+        await loadLatestMessages().catch(() => showToast('대화를 다시 열어 최신 상태를 확인해 주세요.'));
+        return;
+      }
       if (completionForRecovery) {
         setPendingSave(completionForRecovery);
         reportSendError(`답변 저장을 확인하지 못했습니다. ${retainedOnDisk ? '답변은 이 기기에 보관했습니다.' : '브라우저 보관 공간을 사용할 수 없어 현재 화면에만 남아 있어요. TXT로 보관해 주세요.'} ${describeUnknownError(err)}`);
@@ -1401,11 +1491,21 @@ export default function ChatPage() {
           if (generationTimedOut) reportSendError('모델 응답이 8분 안에 완료되지 않아 수신한 내용까지만 저장했습니다.');
           else if (!isAbort) reportSendError(partialText ? '연결이 중단되어 수신한 내용까지만 저장했습니다: ' + describeUnknownError(err) : 'AI 응답 생성에 실패했습니다: ' + describeUnknownError(err));
         } catch (saveError) {
+          if ((saveError as { code?: string })?.code === 'PT410') {
+            forgetResponse(session.user_id, interrupted);
+            setPendingSave(null);
+            await loadLatestMessages().catch(() => showToast('대화를 다시 열어 최신 상태를 확인해 주세요.'));
+            return;
+          }
           reportSendError(`수신한 답변의 저장을 확인하지 못했습니다. ${durable ? '이 기기 사본을 보관했습니다.' : '화면을 닫기 전에 TXT로 보관해 주세요.'} ${describeUnknownError(saveError)}`);
         }
+      } else if ((err as { code?: string })?.code === 'REMOTE_GENERATION') {
+        await loadLatestMessages().catch(() => showToast('대화를 다시 열어 최신 상태를 확인해 주세요.'));
       } else if (!isAbort) reportSendError(describeUnknownError(err));
     } finally {
       await draftWriter.stop();
+      window.clearInterval(heartbeat);
+      heartbeat = undefined;
       if (generationTimeout) clearTimeout(generationTimeout);
       // The user turn exists even when the model or final save failed.
       if (startAttempted) {
@@ -1552,7 +1652,7 @@ export default function ChatPage() {
   function variantsFor(message: Message) {
     const groupId = message.reroll_group_id ?? message.id;
     return messages
-      .filter((item) => item.role === 'assistant' && (item.reroll_group_id ?? item.id) === groupId)
+      .filter((item) => item.generation_status !== 'streaming' && item.role === 'assistant' && (item.reroll_group_id ?? item.id) === groupId)
       .sort((a, b) => (a.reroll_index ?? 1) - (b.reroll_index ?? 1));
   }
 
@@ -1583,7 +1683,7 @@ export default function ChatPage() {
 
   const currentSession = session;
 
-  const hasLocalGeneration = !!sessionId && activeGenerations.has(sessionId);
+
   const live = activeGenerations.get(sessionId ?? '');
   const liveId = live ? live.messageId : streamMessageId.current;
   const sceneHistory = useSceneHistory(session, work, profile, workThemes, messages, hasOlderServerMessages, sending ? liveId : undefined);
@@ -1598,7 +1698,7 @@ export default function ChatPage() {
     return () => { t.style.removeProperty('height'); t.parentElement?.style.removeProperty('--input-h'); };
   }, [v2, input, writing, selectedCommand, sessionId, work]);
   const sceneEdges = useSceneEdges(scrollRef, sceneHistory);
-  const displayableMessages = messages.filter((m) => !(hasLocalGeneration && m.generation_status === 'streaming') && !(sending && m.id === liveId) && m.is_active_variant !== false && (!m.is_hidden || debugMode));
+  const displayableMessages = messages.filter((m) => m.generation_status !== 'streaming' && !(sending && m.id === liveId) && m.is_active_variant !== false && (!m.is_hidden || debugMode));
   const hasOlderDisplayMessages = hasOlderServerMessages;
   const visibleMessages = displayableMessages;
   const lastVisibleMessage = visibleMessages[visibleMessages.length - 1];
@@ -1621,7 +1721,7 @@ export default function ChatPage() {
   const stageActive = activeStageMode === 'stage';
   const effectiveStageCutMode: StageCutMode = stageDisplayPrefs.prefs.cutMode ?? currentSession.stage_cut_mode ?? work.stage_config?.default_cut_mode ?? 'paragraph';
   const effectiveStageBreathing = stageDisplayPrefs.prefs.breathingEnabled ?? currentSession.stage_breathing_enabled ?? work.stage_config?.breathing_enabled ?? true;
-  const stageDisabledSend = workCombinationSaving || !contextReady || !!editingSavingId || !!deletingMessageId || !!selectingVariantId || summaryGenerating;
+  const stageDisabledSend = !!remoteId || workCombinationSaving || !contextReady || !!editingSavingId || !!deletingMessageId || !!selectingVariantId || summaryGenerating;
 
   return (
     <div
@@ -1694,6 +1794,7 @@ export default function ChatPage() {
             generationProgress={generationProgress}
             contextReady={contextReady}
             disabledSend={stageDisabledSend}
+            remoteBar={remoteBar}
             input={input}
             onInputChange={setInput}
             selectedCommand={selectedCommand}
@@ -1778,7 +1879,7 @@ export default function ChatPage() {
                   <div className="flex items-center justify-end gap-2">
                     {editingCommandName && <button onClick={() => setEditingCommandName(null)} className="mr-auto rounded-lg border border-brand/60 bg-brand/15 px-3 py-1.5 text-xs font-semibold text-brand" aria-label={`/${editingCommandName} 명령어 제거`}>×　/{editingCommandName}</button>}
                     <button disabled={editingSavingId === m.id} onClick={() => setEditingId(null)} className="rounded-lg bg-surface2 px-3 py-1.5 text-xs text-slate-300 disabled:opacity-50">취소</button>
-                    <button disabled={sending || editingSavingId === m.id} onClick={() => saveEdit(m.id)} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{editingSavingId === m.id ? '저장 중…' : '저장'}</button>
+                    <button disabled={!!remoteId || sending || editingSavingId === m.id} onClick={() => saveEdit(m.id)} className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{editingSavingId === m.id ? '저장 중…' : '저장'}</button>
                   </div>
                 </div>
               ) : (
@@ -1805,15 +1906,15 @@ export default function ChatPage() {
                   {debugMode && m.role === 'assistant' && cacheDiagnostics[m.id] && <CacheDiagnosticPanel diagnostic={cacheDiagnostics[m.id]} />}
                   {!m.is_hidden && (
                     <div className={`chat-message-actions flex min-w-0 items-center gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                      <button disabled={sending || !contextReady || summaryGenerating || !!deletingMessageId} onClick={() => { setEditingId(m.id); setEditingContent(m.content); setEditingCommandName(m.command_name); }} aria-label="메시지 편집" title="편집" className="chat-message-action text-slate-500 disabled:opacity-50"><InterfaceIcon name="edit" /></button>
+                      <button disabled={!!remoteId || sending || !contextReady || summaryGenerating || !!deletingMessageId} onClick={() => { setEditingId(m.id); setEditingContent(m.content); setEditingCommandName(m.command_name); }} aria-label="메시지 편집" title="편집" className="chat-message-action text-slate-500 disabled:opacity-50"><InterfaceIcon name="edit" /></button>
                       <button onClick={() => openBranchDialog(m)} aria-label="여기서 분기" title="분기" className="chat-message-action text-slate-500"><InterfaceIcon name="branch" /></button>
-                      <button disabled={sending || !contextReady || summaryGenerating || !!editingSavingId || deletingMessageId === m.id} onClick={() => void deleteMsg(m.id)} aria-label="메시지 삭제" title="삭제" className="chat-message-action text-[#DA7F88] disabled:opacity-50"><InterfaceIcon name="delete" /></button>
+                      <button disabled={!!remoteId || sending || !contextReady || summaryGenerating || !!editingSavingId || deletingMessageId === m.id} onClick={() => void deleteMsg(m.id)} aria-label="메시지 삭제" title="삭제" className="chat-message-action text-[#DA7F88] disabled:opacity-50"><InterfaceIcon name="delete" /></button>
                       {m.role === 'assistant' && <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5">
                         {showCost && <span className="text-right text-[10px] text-slate-500"><span className={isTurnPriceWarning(m.cost, turnPriceWarning, exchange.rate) ? 'text-yellow-400' : undefined}>{showCostKrw ? formatKrw(m.cost, exchange.rate) : `$${m.cost.toFixed(6)}`}</span> {showCostKrw && exchange.fallback ? '(폴백 환율)' : ''} · 출력 {m.output_tokens.toLocaleString()} tokens</span>}
                         {showCacheTokens && <span className="text-right text-[10px] text-slate-500">캐시 읽기 {m.cache_read_tokens == null ? '미보고' : m.cache_read_tokens.toLocaleString()} · 쓰기 {m.cache_write_tokens == null ? '미보고' : m.cache_write_tokens.toLocaleString()}</span>}
-                        {variantsFor(m).length > 1 && <select disabled={sending || !contextReady || summaryGenerating || !!editingSavingId || !!deletingMessageId || !!selectingVariantId} aria-label="리롤 답변 선택" value={m.id} onChange={(event) => void selectVariant(m, event.target.value)} className="max-w-28 bg-transparent text-xs text-slate-400 outline-none">{variantsFor(m).map((variant, index, variants) => <option key={variant.id} value={variant.id}>답변 비교 {index + 1}/{variants.length}</option>)}</select>}
+                        {variantsFor(m).length > 1 && <select disabled={!!remoteId || sending || !contextReady || summaryGenerating || !!editingSavingId || !!deletingMessageId || !!selectingVariantId} aria-label="리롤 답변 선택" value={m.id} onChange={(event) => void selectVariant(m, event.target.value)} className="max-w-28 bg-transparent text-xs text-slate-400 outline-none">{variantsFor(m).map((variant, index, variants) => <option key={variant.id} value={variant.id}>답변 비교 {index + 1}/{variants.length}</option>)}</select>}
                         <span className="text-[10px] font-medium text-slate-500">{assistantTurnNumbers.get(m.id) ?? 0}턴</span>
-                        {m.id === [...visibleMessages].reverse().find((item) => item.role === 'assistant')?.id && <button onClick={() => setRerollSessionId(sessionId ?? null)} disabled={sending || !contextReady || summaryGenerating || !!editingSavingId || !!deletingMessageId} className="text-lg text-brand disabled:opacity-50" aria-label="다시 생성"><InterfaceIcon name="reroll" /></button>}
+                        {m.id === [...visibleMessages].reverse().find((item) => item.role === 'assistant')?.id && <button onClick={() => setRerollSessionId(sessionId ?? null)} disabled={!!remoteId || sending || !contextReady || summaryGenerating || !!editingSavingId || !!deletingMessageId} className="text-lg text-brand disabled:opacity-50" aria-label="다시 생성"><InterfaceIcon name="reroll" /></button>}
                       </div>}
                     </div>
                   )}
@@ -1844,6 +1945,7 @@ export default function ChatPage() {
       </div>}
       </div>
 
+      {remoteBar}
       {selectedCommand && <div className="chat-command-banner flex shrink-0 items-center gap-2 border-t border-surface2 bg-brand/10 px-3 py-2 text-sm">
         <span className="font-semibold text-brand">/{selectedCommand.name}</span>
         <span className="min-w-0 flex-1 truncate text-xs text-slate-400">{selectedCommand.description}</span>
@@ -1863,7 +1965,9 @@ export default function ChatPage() {
           placeholder={v2 && !writing ? '':'메시지 입력…'}
           className="max-h-32 flex-1 resize-none rounded-2xl bg-surface px-4 py-2.5 text-sm outline-none"
         />
-        {sending ? (
+        {remoteId ? (
+          <button type="button" disabled={stoppingRemote} aria-label="다른 창 응답 중지" onClick={() => void stopRemote()} className="chat-send-button rounded-full bg-brand p-3 text-white"><Square size={15} fill="currentColor" /></button>
+      ) : sending ? (
           <button
             aria-label="응답 생성 중단"
             onClick={() => (sessionId ? activeGenerations.get(sessionId)?.controller : abortControllerRef.current)?.abort('사용자가 응답 생성을 중단했습니다.')}
@@ -1889,7 +1993,7 @@ export default function ChatPage() {
 
       {rerollSessionId === sessionId && session?.id === sessionId && <RerollDialog
         key={sessionId}
-        disabled={sending || !contextReady || summaryGenerating || !!editingSavingId || !!deletingMessageId || !!selectingVariantId || workCombinationSaving}
+        disabled={!!remoteId || sending || !contextReady || summaryGenerating || !!editingSavingId || !!deletingMessageId || !!selectingVariantId || workCombinationSaving}
         onCancel={() => setRerollSessionId(null)}
         onSubmit={direction => {
           setRerollSessionId(null);
@@ -1900,7 +2004,7 @@ export default function ChatPage() {
       {branchMessage && branchMessage.session_id === sessionId && session?.id === sessionId && <RerollDialog
         key={branchMessage.id}
         mode="branch"
-        disabled={sending || !canBranch()}
+        disabled={!!remoteId || sending || !canBranch()}
         onCancel={() => setBranchMessage(null)}
         onSubmit={title => {
           setBranchMessage(null);

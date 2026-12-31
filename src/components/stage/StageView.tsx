@@ -42,6 +42,7 @@ interface Props {
   generationProgress?: GenerationProgress;
   contextReady: boolean;
   disabledSend: boolean;
+  remoteBar?: import('react').ReactNode;
   input: string;
   onInputChange: (value: string) => void;
   selectedCommand: Command | null;
@@ -397,6 +398,7 @@ export default function StageView({
   generationProgress,
   contextReady,
   disabledSend,
+  remoteBar,
   input,
   onInputChange,
   selectedCommand,
@@ -1189,7 +1191,10 @@ export default function StageView({
       className={`stage-root ${config.ui.use_theme_colors ? 'use-theme-colors' : ''}`}
       style={rootStyle}
       onClick={handleStageAdvance}
-      data-stage-mode="true"
+      onContextMenu={event => {
+        if (event.target instanceof Element && event.target.closest('img, .stage-bg-layer')) event.preventDefault();
+      }}
+      data-stage-mode="true" 
       data-stage-orientation={orientation}
     >
       {/* Visual Stage Canvas (re-keyed only when shake fires so shake replays cleanly) */}
@@ -1836,6 +1841,7 @@ export default function StageView({
         {/* Always-Visible Bottom Composer (mid-turn submit seamlessly cuts remaining unread beats) */}
         <div className="stage-composer-dock px-3 py-2">
           <div className="mx-auto flex w-full max-w-[860px] flex-col gap-1.5">
+            {remoteBar}
             {selectedCommand && (
               <div className="flex items-center gap-2 rounded-lg bg-brand/15 px-2.5 py-1 text-xs">
                 <span className="font-semibold text-brand">/{selectedCommand.name}</span>
@@ -1870,7 +1876,7 @@ export default function StageView({
                 placeholder="메시지 입력"
                 className="max-h-28 flex-1 resize-none rounded-2xl bg-white/10 px-3.5 py-2 text-sm text-white placeholder-slate-400 outline-none focus:ring-1 focus:ring-brand/70"
               />
-              {sending ? (
+              {remoteBar ? null : sending ? (
                 <button
                   type="button"
                   onClick={onStop}

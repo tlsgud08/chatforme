@@ -53,6 +53,8 @@ try {
   const env = {
     CONTINUE_MESSAGE, resolveChatSubmission, appendPersonaTransition, generationProgress: createGenerationProgress(),
     AbortController, DOMException, crypto, performance, setTimeout, clearTimeout,
+    remoteId: undefined, stopLock: {current:false}, window: {setInterval, clearInterval},
+    supabase: {rpc: async () => ({data:true, error:null})},
     GENERATION_TIMEOUT_MS: 60_000, DRAFT_SAVE_INTERVAL_MS: 1000,
     pendingSave: null, user: { id: 'owner' }, sessionId: 'room', session, work: { id: 'work', main_prompt: 'main prompt' },
     profile: { default_output_tokens: 256 }, sessionModel: 'test/model', sessionReasoning: { send: false },
@@ -84,6 +86,10 @@ try {
   };
   const send = vm.runInNewContext(compile(sendSource) + '\nsend', env);
   const legacy = 'original input\n\n[Selected Command /scene]\noriginal command';
+  env.remoteId = 'remote-draft';
+  await send({ reroll: true });
+  assert.equal(bodies.length, 0, 'remote generation blocks duplicate requests');
+  env.remoteId = undefined;
   await send({ reroll: true });
   const baseline = structuredClone(bodies.at(-1));
   assert.equal(baseline.messages.at(-1).content, legacy);

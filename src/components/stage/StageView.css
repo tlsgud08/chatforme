@@ -1262,3 +1262,11 @@
   color: rgba(226, 232, 240, 0.78);
   white-space: nowrap;
 }
+
+/* Keep iOS image previews off the scene without changing text-editing gestures. */
+.stage-root img, .stage-root .stage-bg-layer {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -webkit-user-select: none;
+  user-select: none;
+}

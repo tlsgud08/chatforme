@@ -49,6 +49,7 @@ export async function commitResponse(args: ResponseCommit): Promise<CommittedRes
       target_group: args.target_group, previous_message: args.previous_message,
     }) : supabase.rpc('finish_session_response', finished);
     const { data, error } = await request;
+    if (error?.code === 'PT410') throw error;
     if (!error && data?.message && data?.session) return data as CommittedResponse;
     const { data: row, error: readError } = await supabase.from('messages').select('*').eq('id', args.target_message).eq('session_id', args.target_session).maybeSingle();
     if (!readError && row && (row.usage_accounted || (args.interrupted && row.generation_status === 'interrupted' && row.content === args.response_text && (!args.target_group || row.is_active_variant || row.generation_context_conflict)))) {
@@ -79,7 +80,7 @@ export async function beginResponse(args: {
     const { data, error } = await supabase.rpc(reuse_user_message ? 'resume_session_response' : 'begin_session_response', request);
     if (!error && data?.draft?.id === args.response_id) return data;
     if (error?.code === '40001' || error?.code === 'PT409') {
-      if (/generating/i.test(error.message ?? '')) throw new Error('이 채팅방에 생성 중으로 남은 답변이 있습니다. 생성 상태를 확인해 주세요. 입력은 보존했습니다.');
+      if (/generating/i.test(error.message ?? '')) throw Object.assign(new Error('다른 창에서 응답 생성 중'), {code: 'REMOTE_GENERATION'});
       throw new Error('전송 준비 중 대화 또는 요약이 변경되었습니다. 입력은 보존했으니 대화를 다시 확인해 주세요.');
     }
     if (error?.code === 'PGRST202') throw new Error('대화 저장을 위한 서버 업데이트가 필요합니다. 입력은 보존했습니다.');

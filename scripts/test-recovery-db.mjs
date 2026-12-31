@@ -85,6 +85,9 @@ try {
  await assert.rejects(db.query('select save_work_editor($1,$2,$3)',[work,next,deniedChange]),/write denied/);
  assert.deepEqual(await snapshot(),next);
  await db.exec('reset role;drop trigger skip_work_write on works');await login(a);
+ await db.exec('reset role');
+ await db.exec(readFileSync(new URL('20261231000000_remote_response_stop.sql',dir),'utf8'));
+ await login(a);
  const sources=async()=>(await query(`select coalesce(jsonb_agg(jsonb_build_object('id',id,'version',content_version,'active',is_active_variant)),'[]'::jsonb) v from messages where session_id=$1`,[room]))[0].v;
  const response='30000000-0000-0000-0000-000000000001',userMessage='40000000-0000-0000-0000-000000000001';
  const initialSources=await sources();
@@ -123,7 +126,7 @@ try {
  await query("select interrupt_session_response($1,$2,'Partial reroll',$3,$3)",[room,reroll,response2]);
  assert.equal((await query('select total_cost from sessions where id=$1',[room]))[0].total_cost,'0.03','interrupt does not invent usage');
  await assert.rejects(db.query("select interrupt_session_response($1,$2,'different content',$3,$3)",[room,reroll,response2]),/changed/);
- await db.query("insert into messages(session_id,role,content,turn_index,generation_status,created_at)values($1,'assistant','KEEP PARTIAL',3,'streaming',now()-interval '16 minutes')",[room]);
+ await db.query("insert into messages(session_id,role,content,turn_index,generation_status,created_at)values($1,'assistant','KEEP PARTIAL',3,'streaming',now()-interval '121 seconds')",[room]);
  assert.equal((await query('select recover_expired_session_responses($1) n',[room]))[0].n,1);
  assert.equal((await query("select generation_status from messages where content='KEEP PARTIAL'"))[0].generation_status,'interrupted');
  assert.equal((await query('select recover_expired_session_responses($1) n',[room]))[0].n,0);
@@ -132,6 +135,17 @@ try {
  await login(b);await assert.rejects(db.query('select recover_expired_session_responses($1)',[room]),/inaccessible/);
  await login(null);await assert.rejects(db.query('select recover_expired_session_responses($1)',[room]),/permission denied/);
  await login(a);
+ const liveId=(await query("select id from messages where content='LIVE'"))[0].id;
+ const cancel=id=>query("select cancel_session_response($1,$2) as ok",[room,id]);
+ await login(b);await assert.rejects(cancel(liveId),/inaccessible/);await login(a);
+ assert.equal((await cancel(response2))[0].ok,false);
+ assert.equal((await query("select touch_session_response($1,$2) as ok",[room,liveId]))[0].ok,true);
+ assert.equal((await cancel(liveId))[0].ok,true);
+ assert.equal((await cancel(liveId))[0].ok,false);
+ assert.equal((await query("select touch_session_response($1,$2) as ok",[room,liveId]))[0].ok,false);
+ await assert.rejects(query("select finish_session_response($1,$2,'late',1,2,0,null,null)",[room,liveId]),/cancelled/);
+ await assert.rejects(query("select interrupt_session_response($1,$2,'late')",[room,liveId]),/cancelled/);
+ assert.equal((await query("select content from messages where id=$1",[liveId]))[0].content,'LIVE');
  const config={system_prompt:'',theme_prompt:'',multichat_system_prompt:''};
  await assert.rejects(db.query('select save_platform_prompts($1,$2)',[config,config]),/Administrator/);
  await db.exec('reset role');
