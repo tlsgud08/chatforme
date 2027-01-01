@@ -80,7 +80,7 @@ export function CastLineup({ characters }: { characters: StageCharacter[] }) {
     const controller = new AbortController();
     // Show a provisional lineup on slow hosts, then sort once when all measurements finish.
     const timer = window.setTimeout(() => {
-      setSnapshot({ source: characters, members: castMembers(characters).map(withCastBounds), loading: true });
+      setSnapshot({ source: characters, members: castMembers(characters).map(c => withCastBounds(c)), loading: true });
     }, 1200);
     measureCast(characters, controller.signal).then(result => {
       clearTimeout(timer);
