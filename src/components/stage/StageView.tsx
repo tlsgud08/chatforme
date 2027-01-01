@@ -578,10 +578,10 @@ export default function StageView({
       if (!debugMode || !id) return null;
       if (id === '__persona__') return fallbackPersonaSlot;
       const character = config.characters.find(c => c.id === id);
-      return character ? buildStagePreviewSlot(character) : null;
+      return character ? buildStagePreviewSlot(character, config) : null;
     };
     return [resolve(previewSides.left), resolve(previewSides.right)];
-  }, [debugMode, previewSides, fallbackPersonaSlot, config.characters]);
+  }, [debugMode, previewSides, fallbackPersonaSlot, config]);
   const preview = !!(previewLeft || previewRight);
 
   const currentState: StageSceneState = useMemo(() => {
@@ -626,13 +626,13 @@ export default function StageView({
 
     let comm = baseState.comm;
     if (debugOverride.commTest && !comm) {
-      const firstChar = config.characters.find(c => resolveCharacterImageUrl(c, ''));
+      const firstChar = config.characters.find(c => resolveCharacterImageUrl(c, '', config));
       const activeSlot = baseState.slots.center ?? baseState.slots.left ?? baseState.slots.right;
       comm = {
         characterId: firstChar?.id ?? activeSlot?.characterId ?? '__debug_comm__',
         name: firstChar?.name.trim() || activeSlot?.name || '통신 테스트',
         emotion: '기본',
-        imageUrl: (firstChar ? resolveCharacterImageUrl(firstChar, '') : '') || activeSlot?.imageUrl || STAGE_FALLBACK_ASSETS.char2,
+        imageUrl: (firstChar ? resolveCharacterImageUrl(firstChar, '', config) : '') || activeSlot?.imageUrl || STAGE_FALLBACK_ASSETS.char2,
         color: firstChar?.color ?? activeSlot?.color ?? '#eab308',
       };
     }

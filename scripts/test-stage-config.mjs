@@ -531,6 +531,136 @@ try {
   const workEditorSrc = readFileSync(new URL('../src/pages/WorkEditorPage.tsx', import.meta.url), 'utf8');
   assert.ok(workEditorSrc.includes('등장인물 키 비교표') && workEditorSrc.includes('최상단') && workEditorSrc.includes('최하단') && workEditorSrc.includes('끄기'), 'WorkEditorPage basic tab exposes top/bottom/hidden cast lineup options');
 
+  // Shared status slots & legacy image link URL template
+  const sharedAndLegacy = mod.normalizeStageConfig({
+    enabled: true,
+    shared_emotions_enabled: true,
+    shared_emotions: [
+      { id: 'sh-smile', name: '웃음', description: '미소 짓는 표정', legacy_code: '2' },
+      { id: 'sh-angry', name: '분노', description: '화난 표정', legacy_code: '3' },
+      { id: 'sh-battle', name: '전투', legacy_code: 'battle' },
+    ],
+    legacy_image_link: {
+      enabled: true,
+      url_template: 'https://cyberpunk.cheongwon2.uk/{char 변수}/{var 변수}.webp',
+      default_slot_code: '1',
+    },
+    characters: [
+      {
+        id: 'ak',
+        name: '아리사카 쿠즈노하',
+        legacy_code: 'ak',
+        scale: 100,
+        offset_y: 0,
+        shared_emotion_overrides: {
+          'sh-battle': { image_url: 'https://custom.cdn/ak_battle.png', scale: 112 },
+        },
+        emotions: [
+          { id: 'ak-ex', name: '각성', image_url: '', legacy_code: '99' },
+        ],
+      },
+      {
+        id: 'am',
+        name: '아리사카 미키오',
+        legacy_code: 'Am',
+        scale: 100,
+        offset_y: 0,
+        shared_emotion_overrides: {
+          'sh-angry': { disabled: true },
+        },
+        emotions: [],
+      },
+      {
+        id: 'manual',
+        name: '수동인물',
+        default_image_url: 'https://manual.cdn/base.png',
+        scale: 100,
+        offset_y: 0,
+        shared_emotion_overrides: {
+          'sh-smile': { image_url: 'https://manual.cdn/smile.png' },
+        },
+        emotions: [],
+      },
+    ],
+  });
+
+  // Case-sensitive code preservation & template building
+  assert.equal(sharedAndLegacy.characters[0].legacy_code, 'ak');
+  assert.equal(sharedAndLegacy.characters[1].legacy_code, 'Am', 'character code preserves uppercase/lowercase');
+  assert.equal(
+    mod.resolveCharacterDefaultImageUrl(sharedAndLegacy.characters[0], sharedAndLegacy),
+    'https://cyberpunk.cheongwon2.uk/ak/1.webp',
+  );
+  assert.equal(
+    mod.resolveCharacterImageUrl(sharedAndLegacy.characters[0], '웃음', sharedAndLegacy),
+    'https://cyberpunk.cheongwon2.uk/ak/2.webp',
+  );
+  assert.equal(
+    mod.resolveCharacterImageUrl(sharedAndLegacy.characters[0], '전투', sharedAndLegacy),
+    'https://custom.cdn/ak_battle.png',
+    'direct override URL beats legacy template',
+  );
+  assert.equal(
+    mod.resolveCharacterScale(sharedAndLegacy.characters[0], '전투', sharedAndLegacy),
+    112,
+    'shared slot per-character scale override applies',
+  );
+  assert.equal(
+    mod.resolveCharacterImageUrl(sharedAndLegacy.characters[0], '각성', sharedAndLegacy),
+    'https://cyberpunk.cheongwon2.uk/ak/99.webp',
+    'character-specific extra emotion works with legacy code alongside shared slots',
+  );
+  assert.equal(
+    mod.resolveCharacterImageUrl(sharedAndLegacy.characters[1], '웃음', sharedAndLegacy),
+    'https://cyberpunk.cheongwon2.uk/Am/2.webp',
+    'case-sensitive char code appears verbatim in resolved URL',
+  );
+  assert.equal(
+    mod.resolveCharacterImageUrl(sharedAndLegacy.characters[1], '분노', sharedAndLegacy),
+    'https://cyberpunk.cheongwon2.uk/Am/1.webp',
+    'disabled shared slot falls back to default standing instead of legacy URL',
+  );
+  assert.equal(
+    mod.resolveCharacterImageUrl(sharedAndLegacy.characters[2], '웃음', sharedAndLegacy),
+    'https://manual.cdn/smile.png',
+    'manual shared slot override works without legacy code',
+  );
+  assert.equal(
+    mod.resolveCharacterImageUrl(sharedAndLegacy.characters[2], '분노', sharedAndLegacy),
+    'https://manual.cdn/base.png',
+    'blank shared slot falls back to character default standing',
+  );
+
+  // Reverse URL parsing & bulk code import
+  assert.deepEqual(
+    mod.parseLegacyImageUrl(sharedAndLegacy.legacy_image_link, 'https://cyberpunk.cheongwon2.uk/Am/2.webp'),
+    { charCode: 'Am', slotCode: '2' },
+  );
+  assert.equal(
+    mod.parseLegacyImageUrl(sharedAndLegacy.legacy_image_link, 'https://other.site/Am/2.webp'),
+    null,
+  );
+  assert.deepEqual(
+    mod.parseBulkLegacyCharacterCodes(`
+      # 치요다구 아리사카 마천루 수뇌부
+      아리사카 쿠즈노하=ak
+      아리사카 미키오=am
+      - 아리사카 미야코=ay
+    `),
+    [
+      { name: '아리사카 쿠즈노하', code: 'ak' },
+      { name: '아리사카 미키오', code: 'am' },
+      { name: '아리사카 미야코', code: 'ay' },
+    ],
+  );
+  assert.equal(mod.findStageCharacterByLegacyCode(sharedAndLegacy.characters, 'Am')?.id, 'am');
+  assert.equal(mod.findStageCharacterByLegacyCode(sharedAndLegacy.characters, 'am'), null, 'legacy code lookup is case-sensitive');
+
+  // Legacy UI strictly gated behind legacyEnabled toggle
+  const panelsSrc = readFileSync(new URL('../src/components/StageSlotSharingPanels.tsx', import.meta.url), 'utf8');
+  assert.ok(panelsSrc.includes('{legacyEnabled && ('), 'legacy panel hidden when toggle is off');
+  assert.ok(panelsSrc.includes('{sharedEmotionsEnabled && ('), 'shared slots panel hidden when toggle is off');
+
   console.log('Stage config & prompt scoping tests passed.');
 } finally {
   unlinkSync(tempFile);

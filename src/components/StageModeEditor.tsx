@@ -201,8 +201,8 @@ export default function StageModeEditor({ config, onChange }: Props) {
   const firstChar = stage.characters[0];
   const sampleSpeaker = firstChar?.name.trim() || '세라';
   const sampleSpeakerColor = firstChar ? resolveStageColorCss(firstChar.color) : 'var(--stage-accent)';
-  const sampleCharImg = (firstChar && isValidExternalImageUrl(resolveCharacterImageUrl(firstChar, '')))
-    ? resolveCharacterImageUrl(firstChar, '')
+  const sampleCharImg = (firstChar && isValidExternalImageUrl(resolveCharacterImageUrl(firstChar, '', stage)))
+    ? resolveCharacterImageUrl(firstChar, '', stage)
     : STAGE_FALLBACK_ASSETS.char2;
   const defaultLoc = getDefaultLocation(stage.locations);
   const rawSampleBgImg = (defaultLoc ? resolveLocationImageUrl(defaultLoc, 'day') : '')
@@ -516,6 +516,10 @@ export default function StageModeEditor({ config, onChange }: Props) {
           workCast
           characters={stage.characters}
           onChange={characters => update({ characters })}
+          sharedEmotionsEnabled={stage.shared_emotions_enabled === true}
+          sharedEmotions={stage.shared_emotions ?? []}
+          legacyImageLink={stage.legacy_image_link}
+          onConfigPatch={patch => update(patch)}
           locations={stage.locations}
           breathingEnabled={stage.breathing_enabled}
           ui={stage.ui}

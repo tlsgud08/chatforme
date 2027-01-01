@@ -1,13 +1,18 @@
 import { measureCast } from '@/lib/castLineup';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import CachedImage, { useCachedImageUrl } from './CachedImage';
 import {
+  buildLegacyImageUrl,
   clampEmoteOffsetX,
   clampEmoteOffsetY,
   clampOffsetY,
   clampStageLayerPriority,
   clampScale,
   clampSideFade,
+  extractSharedEmotionsFromCharacters,
+  findStageCharacterBySpeaker,
+  getEffectiveCharacterEmotions,
+  resolveCharacterDefaultImageUrl,
   stageStandingFadeMaskStyle,
   stageStandingRenderScale,
   DEFAULT_STAGE_UI,
@@ -22,13 +27,19 @@ import {
   STAGE_FALLBACK_ASSETS,
   STAGE_THEME_COLOR,
   type StageCharacter,
+  type StageCharacterResolutionContext,
+  type StageLegacyImageLinkConfig,
   type StageLocation,
+  type StageSharedEmotionOverride,
+  type StageSharedEmotionSlot,
   type StageUiAppearance,
+  type StageWorkConfig,
 } from '@/lib/stageConfig';
 import ChoiceDropdown from './ChoiceDropdown';
 import InterfaceIcon from './InterfaceIcon';
 import StageEmoteBadge from './stage/StageEmoteBadge';
 import StageNameColorPicker from './StageNameColorPicker';
+import StageSlotSharingPanels from './StageSlotSharingPanels';
 import Toggle from './Toggle';
 import StageVirtualPreview, {
   StagePreviewChrome,
@@ -43,6 +54,12 @@ interface Props {
   workCast?: boolean;
   characters: StageCharacter[];
   onChange: (next: StageCharacter[]) => void;
+  sharedEmotionsEnabled?: boolean;
+  sharedEmotions?: StageSharedEmotionSlot[];
+  legacyImageLink?: StageLegacyImageLinkConfig;
+  onConfigPatch?: (
+    patch: Partial<Pick<StageWorkConfig, 'characters' | 'shared_emotions_enabled' | 'shared_emotions' | 'legacy_image_link'>>,
+  ) => void;
   locations?: StageLocation[];
   breathingEnabled?: boolean;
   ui?: StageUiAppearance;
@@ -54,6 +71,7 @@ export function CharacterScaleComparison({
   locations,
   breathingEnabled,
   previewEmotion,
+  resolutionContext,
   ui,
   virtualSize,
   onVirtualSizeChange,
@@ -65,6 +83,7 @@ export function CharacterScaleComparison({
   locations: StageLocation[];
   breathingEnabled: boolean;
   previewEmotion: string;
+  resolutionContext?: StageCharacterResolutionContext | null;
   ui: StageUiAppearance;
   virtualSize: StageVirtualSize;
   onVirtualSizeChange: (next: StageVirtualSize) => void;
@@ -77,8 +96,8 @@ export function CharacterScaleComparison({
   const [dimComparison, setDimComparison] = useState(false);
 
   const comparePeer = peers.find(c => c.id === compareId) ?? null;
-  const activeUrl = resolveCharacterImageUrl(character, previewEmotion);
-  const peerUrl = comparePeer ? resolveCharacterImageUrl(comparePeer, '') : '';
+  const activeUrl = resolveCharacterImageUrl(character, previewEmotion, resolutionContext);
+  const peerUrl = comparePeer ? resolveCharacterImageUrl(comparePeer, '', resolutionContext) : '';
   const defaultLoc = getDefaultLocation(locations);
   const rawSampleBg = (defaultLoc ? resolveLocationImageUrl(defaultLoc, 'day') : '')
     || locations.map(l => resolveLocationImageUrl(l, 'day')).find(Boolean)
@@ -94,7 +113,7 @@ export function CharacterScaleComparison({
   const effectiveCharForScale = usePortraitTransform
     ? { ...character, scale: character.portrait_scale ?? character.scale }
     : character;
-  const activeScale = resolveCharacterScale(effectiveCharForScale, previewEmotion);
+  const activeScale = resolveCharacterScale(effectiveCharForScale, previewEmotion, resolutionContext);
   const activeOffsetY = usePortraitTransform ? (character.portrait_offset_y ?? character.offset_y) : character.offset_y;
   const activeEdge = usePortraitTransform ? (character.portrait_edge_offset ?? character.edge_offset ?? 0) : (character.edge_offset ?? 0);
 
@@ -250,6 +269,10 @@ export default function StageCharactersEditor({
   workCast = false,
   characters,
   onChange,
+  sharedEmotionsEnabled = false,
+  sharedEmotions = [],
+  legacyImageLink,
+  onConfigPatch,
   locations = [],
   breathingEnabled = true,
   ui = DEFAULT_STAGE_UI,
@@ -263,19 +286,31 @@ export default function StageCharactersEditor({
   const [expandedCharacterIds, setExpandedCharacterIds] = useState<Record<string, boolean>>({});
   const [expandedEmotionIds, setExpandedEmotionIds] = useState<Record<string, boolean>>({});
 
+  const legacyEnabled = legacyImageLink?.enabled === true;
+  const resolutionContext = useMemo<StageCharacterResolutionContext>(
+    () => ({
+      shared_emotions_enabled: sharedEmotionsEnabled,
+      shared_emotions: sharedEmotions,
+      legacy_image_link: legacyImageLink,
+    }),
+    [sharedEmotionsEnabled, sharedEmotions, legacyImageLink],
+  );
+
   // Precompute on the editor tab without making the draft dirty or blocking save.
-  const sources = workCast ? JSON.stringify(characters.map(c => [c.default_image_url, c.hide_from_cast])) : '';
+  const sources = workCast
+    ? JSON.stringify(characters.map(c => [resolveCharacterDefaultImageUrl(c, resolutionContext), c.hide_from_cast]))
+    : '';
   useEffect(() => {
     if (!sources) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => void measureCast(characters, controller.signal), 450);
+    const timer = window.setTimeout(() => void measureCast(characters, controller.signal, resolutionContext), 450);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [sources]);
 
-  function addCharacter() {
-    const next: StageCharacter = {
+  function makeEmptyCharacter(name = '', legacyCode?: string): StageCharacter {
+    return {
       id: crypto.randomUUID(),
-      name: '',
+      name,
       full_name: '',
       aliases: [],
       color: STAGE_THEME_COLOR,
@@ -295,8 +330,13 @@ export default function StageCharactersEditor({
       right_fade: 0,
       emote_offset_x: 0,
       emote_offset_y: 0,
+      ...(legacyCode?.trim() ? { legacy_code: legacyCode.trim() } : {}),
       emotions: [],
     };
+  }
+
+  function addCharacter() {
+    const next = makeEmptyCharacter();
     setExpandedCharacterIds(prev => ({ ...prev, [next.id]: true }));
     onChange([...characters, next]);
   }
@@ -333,7 +373,113 @@ export default function StageCharactersEditor({
   }
 
   function patchCharacter(id: string, change: Partial<StageCharacter>) {
-    onChange(characters.map(ch => (ch.id === id ? { ...ch, ...change } : ch)));
+    onChange(
+      characters.map(ch => {
+        if (ch.id !== id) return ch;
+        const next: StageCharacter = { ...ch, ...change };
+        if ('legacy_code' in change && !change.legacy_code?.trim()) {
+          delete next.legacy_code;
+        }
+        return next;
+      }),
+    );
+  }
+
+  function patchSharedEmotionOverride(
+    charId: string,
+    slotId: string,
+    change: Partial<StageSharedEmotionOverride>,
+  ) {
+    onChange(
+      characters.map(ch => {
+        if (ch.id !== charId) return ch;
+        const currentMap = { ...(ch.shared_emotion_overrides ?? {}) };
+        const prevEntry = currentMap[slotId] ?? {};
+        const nextEntry: StageSharedEmotionOverride = { ...prevEntry, ...change };
+        if ('image_url' in change && !change.image_url?.trim()) delete nextEntry.image_url;
+        if ('scale' in change && change.scale === undefined) delete nextEntry.scale;
+        if ('disabled' in change && change.disabled !== true) delete nextEntry.disabled;
+        if (Object.keys(nextEntry).length === 0) {
+          delete currentMap[slotId];
+        } else {
+          currentMap[slotId] = nextEntry;
+        }
+        const nextChar: StageCharacter = { ...ch };
+        if (Object.keys(currentMap).length > 0) {
+          nextChar.shared_emotion_overrides = currentMap;
+        } else {
+          delete nextChar.shared_emotion_overrides;
+        }
+        return nextChar;
+      }),
+    );
+  }
+
+  function handleImportSharedEmotions() {
+    if (!onConfigPatch) return;
+    const importedSlots = extractSharedEmotionsFromCharacters(characters);
+    if (importedSlots.length === 0) return;
+    const slotIdByName = new Map(
+      importedSlots.map(slot => [slot.name.trim().replace(/\s+/g, ' ').toLowerCase(), slot.id]),
+    );
+    const migratedCharacters = characters.map(ch => {
+      const nextOverrides: Record<string, StageSharedEmotionOverride> = {
+        ...(ch.shared_emotion_overrides ?? {}),
+      };
+      for (const em of ch.emotions) {
+        const key = em.name.trim().replace(/\s+/g, ' ').toLowerCase();
+        const targetSlotId = slotIdByName.get(key);
+        if (!targetSlotId) continue;
+        const existing = nextOverrides[targetSlotId] ?? {};
+        const entry: StageSharedEmotionOverride = {
+          ...existing,
+          ...(em.image_url.trim() && !existing.image_url ? { image_url: em.image_url.trim() } : {}),
+          ...(typeof em.scale === 'number' && existing.scale === undefined ? { scale: em.scale } : {}),
+        };
+        if (Object.keys(entry).length > 0) {
+          nextOverrides[targetSlotId] = entry;
+        }
+      }
+      return Object.keys(nextOverrides).length > 0
+        ? { ...ch, shared_emotion_overrides: nextOverrides }
+        : ch;
+    });
+    onConfigPatch({
+      shared_emotions_enabled: true,
+      shared_emotions: importedSlots,
+      characters: migratedCharacters,
+    });
+  }
+
+  function handleApplyBulkLegacyCodes(entries: { name: string; code: string }[], createMissing: boolean) {
+    if (entries.length === 0) return;
+    const nextCharacters = [...characters];
+    const indexById = new Map(nextCharacters.map((ch, idx) => [ch.id, idx]));
+
+    for (const entry of entries) {
+      const matched = findStageCharacterBySpeaker(nextCharacters, entry.name);
+      if (matched) {
+        const idx = indexById.get(matched.id);
+        if (idx !== undefined) {
+          const prev = nextCharacters[idx];
+          nextCharacters[idx] = {
+            ...prev,
+            legacy_code: entry.code,
+            ...(prev.legacy_code !== entry.code ? { standing_bounds: undefined } : {}),
+          };
+        }
+      } else if (createMissing) {
+        const created = makeEmptyCharacter(entry.name, entry.code);
+        indexById.set(created.id, nextCharacters.length);
+        nextCharacters.push(created);
+      }
+    }
+
+    if (onConfigPatch) {
+      onConfigPatch({ characters: nextCharacters });
+    } else {
+      onChange(nextCharacters);
+    }
   }
 
   function addCharacterAlias(charId: string) {
@@ -384,7 +530,11 @@ export default function StageCharactersEditor({
     );
   }
 
-  function patchEmotion(charId: string, emoId: string, change: { name?: string; image_url?: string; description?: string; scale?: number }) {
+  function patchEmotion(
+    charId: string,
+    emoId: string,
+    change: { name?: string; image_url?: string; description?: string; scale?: number; legacy_code?: string },
+  ) {
     onChange(
       characters.map(ch =>
         ch.id === charId
@@ -398,6 +548,9 @@ export default function StageCharactersEditor({
                 }
                 if ('description' in change && !change.description?.trim()) {
                   delete next.description;
+                }
+                if ('legacy_code' in change && !change.legacy_code?.trim()) {
+                  delete next.legacy_code;
                 }
                 return next;
               }),
@@ -425,6 +578,20 @@ export default function StageCharactersEditor({
 
   return (
     <div className="stage-mode-editor flex flex-col gap-4">
+      {onConfigPatch && (
+        <StageSlotSharingPanels
+          characters={characters}
+          sharedEmotionsEnabled={sharedEmotionsEnabled}
+          sharedEmotions={sharedEmotions}
+          legacyImageLink={legacyImageLink}
+          onToggleSharedEmotions={enabled => onConfigPatch({ shared_emotions_enabled: enabled })}
+          onChangeSharedEmotions={next => onConfigPatch({ shared_emotions: next })}
+          onImportSharedEmotions={handleImportSharedEmotions}
+          onChangeLegacyImageLink={next => onConfigPatch({ legacy_image_link: next })}
+          onApplyBulkLegacyCodes={handleApplyBulkLegacyCodes}
+        />
+      )}
+
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs text-slate-300">
@@ -465,9 +632,28 @@ export default function StageCharactersEditor({
         const aliasPreview = ch.aliases.map(a => a.trim()).filter(Boolean);
         const collapsed = !expandedCharacterIds[ch.id];
         const charLabel = ch.name.trim() || `인물 ${idx + 1}`;
-        const thumbUrl = [ch.default_image_url, ...ch.emotions.map(em => em.image_url)]
+        const effectiveEmotions = getEffectiveCharacterEmotions(ch, resolutionContext);
+        const resolvedDefaultUrl = resolveCharacterDefaultImageUrl(ch, resolutionContext);
+        const isLegacyDefaultUrl = !ch.default_image_url.trim() && legacyEnabled && !!resolvedDefaultUrl;
+        const thumbUrl = [resolvedDefaultUrl, ...effectiveEmotions.map(em => em.resolved_image_url)]
           .map(u => u.trim())
           .find(u => isValidExternalImageUrl(u)) ?? '';
+        const sharedResolvedSlots = effectiveEmotions.filter(em => em.is_shared);
+        const connectedSharedCount = sharedResolvedSlots.filter(em => !!em.resolved_image_url).length;
+        const extraIndividualEmotions = sharedEmotionsEnabled
+          ? (() => {
+              const sharedNameSet = new Set(
+                sharedEmotions.map(s => s.name.trim().replace(/\s+/g, ' ').toLowerCase()).filter(Boolean),
+              );
+              return ch.emotions.filter(em => {
+                const key = em.name.trim().replace(/\s+/g, ' ').toLowerCase();
+                return !key || !sharedNameSet.has(key);
+              });
+            })()
+          : ch.emotions;
+        const activeSlotNames = sharedEmotionsEnabled
+          ? effectiveEmotions.filter(em => em.name.trim() && (!em.is_shared || !!em.resolved_image_url)).map(em => em.name.trim())
+          : ch.emotions.map(em => em.name.trim()).filter(Boolean);
         return (
           <section key={ch.id} className="flex flex-col gap-3 rounded-xl bg-surface p-4">
             <div className="flex items-center justify-between gap-2">
@@ -484,6 +670,11 @@ export default function StageCharactersEditor({
                 </button>
                 <span className="h-3.5 w-1 shrink-0 rounded-full" style={{ backgroundColor: resolveStageColorCss(ch.color) }} />
                 <span className="text-sm font-semibold text-white">{charLabel}</span>
+                {legacyEnabled && ch.legacy_code?.trim() && (
+                  <span className="stage-char-code-badge rounded-md px-1.5 py-0.5 font-mono text-[11px] font-medium">
+                    {ch.legacy_code.trim()}
+                  </span>
+                )}
                 {aliasPreview.length > 0 && (
                   <span className="truncate text-xs text-slate-400">({aliasPreview.join(', ')})</span>
                 )}
@@ -536,24 +727,45 @@ export default function StageCharactersEditor({
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs text-slate-300">
-                    {ch.emotions.map(em => em.name.trim()).filter(Boolean).join(' · ') || '상태 슬롯 없음 · 눌러서 펼치기'}
+                    {activeSlotNames.join(' · ')
+                      || (sharedEmotionsEnabled
+                        ? '연결된 공용 슬롯 없음 (기본 스탠딩) · 눌러서 펼치기'
+                        : '상태 슬롯 없음 · 눌러서 펼치기')}
                   </p>
                   <p className="mt-0.5 text-[11px] text-slate-500">
-                    상태 {ch.emotions.length}개 · 크기 {ch.scale}%
+                    {sharedEmotionsEnabled
+                      ? `공용 ${connectedSharedCount}/${sharedEmotions.length}개${extraIndividualEmotions.length > 0 ? ` · 전용 ${extraIndividualEmotions.length}개` : ''} · 크기 ${ch.scale}%`
+                      : `상태 ${ch.emotions.length}개 · 크기 ${ch.scale}%`}
                   </p>
                 </div>
               </button>
             ) : (
             <>
 
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">대표 이름 *</label>
-              <input
-                value={ch.name}
-                onChange={e => patchCharacter(ch.id, { name: e.target.value })}
-                placeholder="예: 루시"
-                className="w-full rounded-lg bg-surface2 px-3 py-2 text-sm text-white outline-none"
-              />
+            <div className={legacyEnabled ? 'grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_minmax(0,11rem)]' : ''}>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">대표 이름 *</label>
+                <input
+                  value={ch.name}
+                  onChange={e => patchCharacter(ch.id, { name: e.target.value })}
+                  placeholder="예: 루시"
+                  className="w-full rounded-lg bg-surface2 px-3 py-2 text-sm text-white outline-none"
+                />
+              </div>
+              {legacyEnabled && (
+                <div>
+                  <label className="mb-1 block text-xs text-slate-400">
+                    인물 코드 <span className="stage-char-code-badge rounded px-1 font-mono text-[10px]">{'{char}'}</span>
+                  </label>
+                  <input
+                    value={ch.legacy_code ?? ''}
+                    onChange={e => patchCharacter(ch.id, { legacy_code: e.target.value, standing_bounds: undefined })}
+                    placeholder="예: ak (대소문자 구별)"
+                    aria-label={`${charLabel} 인물 코드`}
+                    className="w-full rounded-lg bg-surface2 px-3 py-2 font-mono text-sm text-white placeholder-slate-500 outline-none focus:ring-1 focus:ring-brand/60"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -598,14 +810,33 @@ export default function StageCharactersEditor({
               labelPrefix={ch.name || `인물 ${idx + 1}`}
             />
 
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">기본 스탠딩 이미지 (외부 URL · 미등록 상태 폴백용)</label>
+            <div className="space-y-1.5">
+              <label className="block text-xs text-slate-400">
+                기본 스탠딩 이미지 (외부 URL · 미등록 상태 폴백용)
+              </label>
               <input
                 value={ch.default_image_url}
                 onChange={e => patchCharacter(ch.id, { default_image_url: e.target.value, standing_bounds: undefined })}
-                placeholder="https://example.com/character_default.png"
+                placeholder={
+                  isLegacyDefaultUrl
+                    ? '직접 URL 덮어쓰기 (비워두면 아래 자동 조합 URL 사용)'
+                    : 'https://example.com/character_default.png'
+                }
                 className="w-full rounded-lg bg-surface2 px-3 py-2 text-sm text-white outline-none"
               />
+              {isLegacyDefaultUrl && (
+                <div className="flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-surface2/55 px-2.5 py-1.5">
+                  <div className="h-8 w-7 shrink-0 overflow-hidden rounded border border-white/10 bg-surface">
+                    <CachedImage src={resolvedDefaultUrl} alt={`${charLabel} 기본 스탠딩`} className="h-full w-full object-cover object-top" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="stage-legacy-badge inline-block rounded px-1.5 py-0.5 text-[10px] font-medium">
+                      자동 조합
+                    </span>
+                    <p className="mt-0.5 truncate font-mono text-[11px] text-slate-300">{resolvedDefaultUrl}</p>
+                  </div>
+                </div>
+              )}
             </div>
 
             {workCast && (
@@ -914,6 +1145,7 @@ export default function StageCharactersEditor({
                     locations={locations}
                     breathingEnabled={breathingEnabled}
                     previewEmotion={activeEmotion}
+                    resolutionContext={resolutionContext}
                     ui={ui}
                     virtualSize={virtualSize}
                     onVirtualSizeChange={setVirtualSize}
@@ -925,6 +1157,353 @@ export default function StageCharactersEditor({
             })()}
 
             {/* 상태 슬롯 */}
+            {sharedEmotionsEnabled ? (
+              <div className="space-y-3">
+                <div className="space-y-2 rounded-xl border border-brand/25 bg-surface2/20 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-medium text-slate-200">
+                        공용 상태 슬롯 ({connectedSharedCount}/{sharedEmotions.length})
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-500">비워두면 기본 스탠딩으로 표시</span>
+                  </div>
+
+                  {sharedEmotions.length === 0 ? (
+                    <p className="text-[11px] text-slate-500">
+                      상단 &lsquo;공용 상태 슬롯&rsquo;에서 상태를 추가하면 여기 모든 인물에 자동으로 표시돼요.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {sharedEmotions.map((def, defIdx) => {
+                        const override = ch.shared_emotion_overrides?.[def.id];
+                        const isDisabled = override?.disabled === true;
+                        const directUrl = override?.image_url ?? '';
+                        const autoLegacyUrl = legacyEnabled
+                          ? buildLegacyImageUrl(legacyImageLink, ch.legacy_code, def.legacy_code)
+                          : '';
+                        const resolvedUrl = isDisabled
+                          ? ''
+                          : (directUrl.trim() || autoLegacyUrl);
+                        const isLegacyAuto = !isDisabled && !directUrl.trim() && !!autoLegacyUrl;
+                        const isPreviewing = activeEmotion === def.name && !!def.name.trim();
+                        const effectiveScale = typeof override?.scale === 'number' ? override.scale : ch.scale;
+                        const hasCustomScale = typeof override?.scale === 'number';
+                        const rowKey = `shared:${ch.id}:${def.id}`;
+                        const slotCollapsed = !expandedEmotionIds[rowKey];
+                        const slotLabel = def.name.trim() || `공용 상태 ${defIdx + 1}`;
+                        const thumb = isValidExternalImageUrl(resolvedUrl) ? resolvedUrl : '';
+
+                        return (
+                          <div key={def.id} className="flex flex-col gap-2 rounded-lg bg-surface2/55 p-2.5">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-surface text-slate-300 hover:bg-slate-500/20"
+                                aria-expanded={!slotCollapsed}
+                                aria-label={slotCollapsed ? `${slotLabel} 펼치기` : `${slotLabel} 접기`}
+                                title={slotCollapsed ? '상태 펼치기' : '상태 접기'}
+                                onClick={() => toggleEmotionCollapsed(rowKey)}
+                              >
+                                <InterfaceIcon name={slotCollapsed ? 'down' : 'up'} />
+                              </button>
+                              {thumb ? (
+                                <div className="h-9 w-8 shrink-0 overflow-hidden rounded border border-white/10 bg-surface">
+                                  <CachedImage src={thumb} alt={slotLabel} className="h-full w-full object-cover object-top" />
+                                </div>
+                              ) : (
+                                <div className="flex h-9 w-8 shrink-0 items-center justify-center rounded border border-dashed border-white/10 bg-surface text-[9px] text-slate-500">
+                                  기본
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => toggleEmotionCollapsed(rowKey)}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate text-xs font-medium text-slate-200">{slotLabel}</span>
+                                  {legacyEnabled && def.legacy_code?.trim() && (
+                                    <span className="stage-legacy-code rounded bg-surface px-1.5 py-0.5 font-mono text-[10px]">
+                                      {def.legacy_code.trim()}
+                                    </span>
+                                  )}
+                                  {directUrl.trim() && !isDisabled ? (
+                                    <span className="rounded bg-brand/15 px-1.5 py-0.5 text-[10px] font-medium text-brand">
+                                      직접 지정
+                                    </span>
+                                  ) : isLegacyAuto ? (
+                                    <span className="stage-legacy-badge rounded px-1.5 py-0.5 text-[10px] font-medium">
+                                      자동 조합
+                                    </span>
+                                  ) : (
+                                    <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-slate-500">
+                                      기본 폴백
+                                    </span>
+                                  )}
+                                  <span className="text-[11px] font-normal text-slate-500">크기 {effectiveScale}%</span>
+                                </div>
+                              </button>
+                              {def.name.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewEmotions(prev => ({ ...prev, [ch.id]: isPreviewing ? '' : def.name }))}
+                                  className={`shrink-0 rounded-md px-2 py-1 text-[11px] transition-colors ${
+                                    isPreviewing ? 'bg-brand text-white' : 'bg-surface text-slate-300 hover:text-white'
+                                  }`}
+                                >
+                                  {isPreviewing ? '미리보기 중' : '보기'}
+                                </button>
+                              )}
+                            </div>
+
+                            {!slotCollapsed && (
+                              <div className="space-y-2 border-t border-white/5 pt-2">
+                                {def.description?.trim() && (
+                                  <p className="text-[11px] text-slate-400">
+                                    공용 설명: <span className="text-slate-300">{def.description.trim()}</span>
+                                  </p>
+                                )}
+
+                                <div className="space-y-1">
+                                  <input
+                                    value={directUrl}
+                                    disabled={isDisabled}
+                                    onChange={e => patchSharedEmotionOverride(ch.id, def.id, { image_url: e.target.value })}
+                                    placeholder={
+                                      isDisabled
+                                        ? '기본 스탠딩으로 표시되도록 비워둠'
+                                        : autoLegacyUrl
+                                          ? '직접 URL 덮어쓰기 (비워두면 아래 자동 조합 URL 사용)'
+                                          : 'https://example.com/state.png (비워두면 기본 스탠딩)'
+                                    }
+                                    aria-label={`${charLabel} ${slotLabel} 이미지 URL`}
+                                    className="w-full rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white placeholder-slate-500 outline-none disabled:opacity-45"
+                                  />
+                                  {isLegacyAuto && (
+                                    <p className="stage-legacy-code truncate font-mono text-[10px]">
+                                      자동 조합: {autoLegacyUrl}
+                                    </p>
+                                  )}
+                                </div>
+
+                                {legacyEnabled && (!!autoLegacyUrl || isDisabled) && (
+                                  <label className="flex items-center justify-between gap-2 rounded-lg bg-surface/70 px-2.5 py-1.5 text-[11px] text-slate-300">
+                                    <span>이 인물에서는 비우기 (기본 스탠딩 사용)</span>
+                                    <Toggle
+                                      checked={isDisabled}
+                                      onChange={disabled => patchSharedEmotionOverride(ch.id, def.id, { disabled })}
+                                      aria-label={`${charLabel} ${slotLabel} 비우기`}
+                                    />
+                                  </label>
+                                )}
+
+                                <div className="flex items-center gap-2 border-t border-white/5 pt-1.5 text-[11px]">
+                                  <span className="shrink-0 text-slate-400">개별 크기</span>
+                                  <input
+                                    type="range"
+                                    min={50}
+                                    max={150}
+                                    step={1}
+                                    value={effectiveScale}
+                                    aria-label={`${slotLabel} 이미지 크기`}
+                                    onChange={e => patchSharedEmotionOverride(ch.id, def.id, { scale: clampScale(Number(e.target.value)) })}
+                                    className="min-w-0 flex-1"
+                                  />
+                                  <span className="w-9 shrink-0 text-right tabular-nums text-slate-200">{effectiveScale}%</span>
+                                  {hasCustomScale && (
+                                    <button
+                                      type="button"
+                                      onClick={() => patchSharedEmotionOverride(ch.id, def.id, { scale: undefined })}
+                                      className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-white"
+                                    >
+                                      기본값
+                                    </button>
+                                  )}
+                                </div>
+
+                                <p className="text-[10px] text-slate-500">
+                                  이름·설명·순서{legacyEnabled ? '·슬롯 코드' : ''}는 상단 공용 상태 슬롯에서 일괄 관리돼요.
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 이 인물 전용 추가 상태 슬롯 */}
+                <div className="space-y-2 rounded-xl border border-surface2/80 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-300">
+                      이 인물 전용 상태 ({extraIndividualEmotions.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => addEmotion(ch.id)}
+                      className="rounded-lg bg-surface2 px-2.5 py-1 text-xs text-slate-300 hover:bg-brand/15 hover:text-brand"
+                    >
+                      + 전용 상태 추가
+                    </button>
+                  </div>
+                  {extraIndividualEmotions.length > 0 && (
+                    <div className="space-y-2">
+                      {extraIndividualEmotions.map((em, extraIdx) => {
+                        const rawIdx = ch.emotions.findIndex(item => item.id === em.id);
+                        const isPreviewing = activeEmotion === em.name && !!em.name.trim();
+                        const effectiveScale = typeof em.scale === 'number' ? em.scale : ch.scale;
+                        const hasCustomScale = typeof em.scale === 'number';
+                        const emoCollapsed = !expandedEmotionIds[em.id];
+                        const emoLabel = em.name.trim() || `전용 상태 ${extraIdx + 1}`;
+                        const autoLegacyUrl = !em.image_url.trim() && legacyEnabled
+                          ? buildLegacyImageUrl(legacyImageLink, ch.legacy_code, em.legacy_code)
+                          : '';
+                        const resolvedEmoUrl = em.image_url.trim() || autoLegacyUrl;
+                        const emoThumb = isValidExternalImageUrl(resolvedEmoUrl) ? resolvedEmoUrl : '';
+                        return (
+                          <div key={em.id} className="flex flex-col gap-2 rounded-lg bg-surface2/50 p-2.5">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-surface text-slate-300 hover:bg-slate-500/20"
+                                aria-expanded={!emoCollapsed}
+                                aria-label={emoCollapsed ? `${emoLabel} 펼치기` : `${emoLabel} 접기`}
+                                onClick={() => toggleEmotionCollapsed(em.id)}
+                              >
+                                <InterfaceIcon name={emoCollapsed ? 'down' : 'up'} />
+                              </button>
+                              {emoThumb ? (
+                                <div className="h-9 w-8 shrink-0 overflow-hidden rounded border border-white/10 bg-surface">
+                                  <CachedImage src={emoThumb} alt={emoLabel} className="h-full w-full object-cover object-top" />
+                                </div>
+                              ) : (
+                                <div className="flex h-9 w-8 shrink-0 items-center justify-center rounded border border-dashed border-white/10 bg-surface text-[9px] text-slate-500">
+                                  미등록
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => toggleEmotionCollapsed(em.id)}
+                                className="min-w-0 flex-1 truncate text-left text-xs font-medium text-slate-200"
+                              >
+                                {emoLabel}
+                                {legacyEnabled && em.legacy_code?.trim() && (
+                                  <span className="ml-1.5 rounded bg-surface px-1 py-0.5 font-mono text-[10px] stage-legacy-code">
+                                    {em.legacy_code.trim()}
+                                  </span>
+                                )}
+                                <span className="ml-1.5 text-[11px] font-normal text-slate-500">크기 {effectiveScale}%</span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`${emoLabel} 위로 이동`}
+                                disabled={rawIdx <= 0}
+                                onClick={() => moveEmotion(ch.id, rawIdx, rawIdx - 1)}
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-surface text-xs text-slate-200 hover:bg-slate-500/20 disabled:opacity-40"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`${emoLabel} 아래로 이동`}
+                                disabled={rawIdx < 0 || rawIdx === ch.emotions.length - 1}
+                                onClick={() => moveEmotion(ch.id, rawIdx, rawIdx + 1)}
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-surface text-xs text-slate-200 hover:bg-slate-500/20 disabled:opacity-40"
+                              >
+                                ↓
+                              </button>
+                            </div>
+                            {!emoCollapsed && (
+                              <>
+                                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                  <input
+                                    value={em.name}
+                                    onChange={e => patchEmotion(ch.id, em.id, { name: e.target.value })}
+                                    placeholder="상태 (예: 각성)"
+                                    className="w-full rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none sm:w-32"
+                                  />
+                                  {legacyEnabled && (
+                                    <input
+                                      value={em.legacy_code ?? ''}
+                                      onChange={e => patchEmotion(ch.id, em.id, { legacy_code: e.target.value })}
+                                      placeholder="코드"
+                                      aria-label={`${emoLabel} 슬롯 코드`}
+                                      className="w-full rounded-lg bg-surface px-2.5 py-1.5 font-mono text-xs stage-legacy-code placeholder-slate-500 outline-none sm:w-24"
+                                    />
+                                  )}
+                                  <input
+                                    value={em.image_url}
+                                    onChange={e => patchEmotion(ch.id, em.id, { image_url: e.target.value })}
+                                    placeholder={autoLegacyUrl ? '직접 URL 덮어쓰기 (비워두면 자동 조합)' : 'https://example.com/state.png'}
+                                    className="min-w-0 flex-1 rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none"
+                                  />
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    {em.name.trim() && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setPreviewEmotions(prev => ({ ...prev, [ch.id]: isPreviewing ? '' : em.name }))}
+                                        className={`rounded-md px-2 py-1 text-[11px] ${isPreviewing ? 'bg-brand text-white' : 'bg-surface text-slate-300'}`}
+                                      >
+                                        {isPreviewing ? '미리보기 중' : '보기'}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => removeEmotion(ch.id, em.id)}
+                                      aria-label="상태 슬롯 삭제"
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-surface text-red-400 hover:bg-red-500/15"
+                                    >
+                                      <InterfaceIcon name="close" />
+                                    </button>
+                                  </div>
+                                </div>
+                                {autoLegacyUrl && (
+                                  <p className="truncate font-mono text-[10px] stage-legacy-code">
+                                    자동 조합: {autoLegacyUrl}
+                                  </p>
+                                )}
+                                <input
+                                  value={em.description ?? ''}
+                                  onChange={e => patchEmotion(ch.id, em.id, { description: e.target.value })}
+                                  placeholder="설명 (선택 · 비워두면 생략)"
+                                  aria-label={`${em.name || '상태'} 설명`}
+                                  className="w-full rounded-lg bg-surface px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 outline-none"
+                                />
+                                <div className="flex items-center gap-2 border-t border-white/5 pt-1.5 text-[11px]">
+                                  <span className="shrink-0 text-slate-400">개별 크기</span>
+                                  <input
+                                    type="range"
+                                    min={50}
+                                    max={150}
+                                    step={1}
+                                    value={effectiveScale}
+                                    aria-label={`${em.name || '상태'} 이미지 크기`}
+                                    onChange={e => patchEmotion(ch.id, em.id, { scale: clampScale(Number(e.target.value)) })}
+                                    className="min-w-0 flex-1"
+                                  />
+                                  <span className="w-9 shrink-0 text-right tabular-nums text-slate-200">{effectiveScale}%</span>
+                                  {hasCustomScale && (
+                                    <button
+                                      type="button"
+                                      onClick={() => patchEmotion(ch.id, em.id, { scale: undefined })}
+                                      className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-white"
+                                    >
+                                      기본값
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
             <div className="space-y-2 rounded-xl border border-surface2 p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-slate-200">상태 슬롯 ({ch.emotions.length})</span>
@@ -946,7 +1525,11 @@ export default function StageCharactersEditor({
                     const hasCustomScale = typeof em.scale === 'number';
                     const emoCollapsed = !expandedEmotionIds[em.id];
                     const emoLabel = em.name.trim() || `상태 ${emoIdx + 1}`;
-                    const emoThumb = isValidExternalImageUrl(em.image_url.trim()) ? em.image_url.trim() : '';
+                    const autoLegacyUrl = !em.image_url.trim() && legacyEnabled
+                      ? buildLegacyImageUrl(legacyImageLink, ch.legacy_code, em.legacy_code)
+                      : '';
+                    const resolvedEmoUrl = em.image_url.trim() || autoLegacyUrl;
+                    const emoThumb = isValidExternalImageUrl(resolvedEmoUrl) ? resolvedEmoUrl : '';
                     return (
                       <div key={em.id} className="flex flex-col gap-2 rounded-lg bg-surface2/50 p-2.5">
                         <div className="flex items-center gap-1.5">
@@ -975,6 +1558,11 @@ export default function StageCharactersEditor({
                             className="min-w-0 flex-1 truncate text-left text-xs font-medium text-slate-200"
                           >
                             {emoLabel}
+                            {legacyEnabled && em.legacy_code?.trim() && (
+                              <span className="ml-1.5 rounded bg-surface px-1 py-0.5 font-mono text-[10px] stage-legacy-code">
+                                {em.legacy_code.trim()}
+                              </span>
+                            )}
                             <span className="ml-1.5 text-[11px] font-normal text-slate-500">크기 {effectiveScale}%</span>
                           </button>
                           <button
@@ -1007,10 +1595,19 @@ export default function StageCharactersEditor({
                             placeholder="상태 (예: 웃음, 교복)"
                             className="w-full rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none sm:w-32"
                           />
+                          {legacyEnabled && (
+                            <input
+                              value={em.legacy_code ?? ''}
+                              onChange={e => patchEmotion(ch.id, em.id, { legacy_code: e.target.value })}
+                              placeholder="코드"
+                              aria-label={`${emoLabel} 슬롯 코드`}
+                              className="w-full rounded-lg bg-surface px-2.5 py-1.5 font-mono text-xs stage-legacy-code placeholder-slate-500 outline-none sm:w-24"
+                            />
+                          )}
                           <input
                             value={em.image_url}
                             onChange={e => patchEmotion(ch.id, em.id, { image_url: e.target.value })}
-                            placeholder="https://example.com/state.png"
+                            placeholder={autoLegacyUrl ? '직접 URL 덮어쓰기 (비워두면 자동 조합)' : 'https://example.com/state.png'}
                             className="min-w-0 flex-1 rounded-lg bg-surface px-2.5 py-1.5 text-xs text-white outline-none"
                           />
                           <div className="flex items-center justify-end gap-1.5">
@@ -1033,6 +1630,11 @@ export default function StageCharactersEditor({
                             </button>
                           </div>
                         </div>
+                        {autoLegacyUrl && (
+                          <p className="truncate font-mono text-[10px] stage-legacy-code">
+                            자동 조합: {autoLegacyUrl}
+                          </p>
+                        )}
                         <input
                           value={em.description ?? ''}
                           onChange={e => patchEmotion(ch.id, em.id, { description: e.target.value })}
@@ -1071,6 +1673,7 @@ export default function StageCharactersEditor({
                 </div>
               )}
             </div>
+            )}
             </>
             )}
           </section>

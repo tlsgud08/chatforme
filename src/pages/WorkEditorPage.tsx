@@ -335,7 +335,7 @@ export default function WorkEditorPage() {
     }
     const stage = work.stage_config;
     const submitted: WorkEditorState = {
-      work: stage ? { ...work, stage_config: { ...stage, characters: stage.characters.map(withCastBounds) } } : work,
+      work: stage ? { ...work, stage_config: { ...stage, characters: stage.characters.map(c => withCastBounds(c, stage)) } } : work,
       starts: startConfigs, keywords: keywordBooks,
     };
     const submittedSnapshot = snapshot(work, startConfigs, keywordBooks);

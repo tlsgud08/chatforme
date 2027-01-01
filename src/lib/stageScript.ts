@@ -1,11 +1,13 @@
 import type { Message } from '@/types/db';
 import {
   fallbackCharacterImageForName,
+  findEmotionSlotByLegacyCode,
   findStageCharacterBySpeaker,
   getDefaultLocation,
   isValidExternalImageUrl,
   normalizePersonaStageImage,
   normalizeStageConfig,
+  parseLegacyImageUrl,
   resolveCharacterImageUrl,
   resolveCharacterScale,
   resolveLocationImageUrl,
@@ -16,6 +18,7 @@ import {
   type PersonaStageImageConfig,
   type StageCharacter,
   type StageCharacterFacing,
+  type StageCharacterResolutionContext,
   type StageCutMode,
   type StageCutsceneCategory,
   type StageLocation,
@@ -363,8 +366,11 @@ export function toggleStagePreviewSide(
   return { ...sides, [side]: id };
 }
 
-export function buildStagePreviewSlot(character: StageCharacter): StageSlotCharacter {
-  return makeSlotCharacter(character, '인물', '기본', null, 0);
+export function buildStagePreviewSlot(
+  character: StageCharacter,
+  context?: StageCharacterResolutionContext | null,
+): StageSlotCharacter {
+  return makeSlotCharacter(character, '인물', '기본', null, 0, null, null, context);
 }
 
 function makeSlotCharacter(
@@ -375,10 +381,11 @@ function makeSlotCharacter(
   seq: number,
   prevSlot?: StageSlotCharacter | null,
   overrideCardUrl?: string | null,
+  context?: StageCharacterResolutionContext | null,
 ): StageSlotCharacter {
   const name = character?.name.trim() || character?.aliases?.find(a => a.trim())?.trim() || character?.full_name.trim() || fallbackName;
   const resolvedEmotion = emotion.trim() || prevSlot?.emotion || '기본';
-  const registeredUrl = character ? resolveCharacterImageUrl(character, resolvedEmotion) : '';
+  const registeredUrl = character ? resolveCharacterImageUrl(character, resolvedEmotion, context) : '';
 
   let imageUrl = registeredUrl;
   let displayStyle: StageSlotDisplayStyle = 'standing';
@@ -409,14 +416,14 @@ function makeSlotCharacter(
     imageUrl,
     displayStyle,
     color: character?.color ?? prevSlot?.color ?? fallbackColorForName(name),
-    scale: character ? resolveCharacterScale(character, resolvedEmotion) : 100,
+    scale: character ? resolveCharacterScale(character, resolvedEmotion, context) : 100,
     offsetY: character?.offset_y ?? 0,
     edgeOffset: character?.edge_offset ?? 0,
     syncOrientation: character?.sync_orientation !== false,
     portraitScale: character
       ? (character.sync_orientation === false
-          ? resolveCharacterScale({ ...character, scale: character.portrait_scale ?? character.scale }, resolvedEmotion)
-          : resolveCharacterScale(character, resolvedEmotion))
+          ? resolveCharacterScale({ ...character, scale: character.portrait_scale ?? character.scale }, resolvedEmotion, context)
+          : resolveCharacterScale(character, resolvedEmotion, context))
       : 100,
     portraitOffsetY: character?.sync_orientation === false
       ? (character.portrait_offset_y ?? character.offset_y ?? 0)
@@ -621,6 +628,7 @@ function applyCharModifierToVisible(
   charName: string,
   modifier: StagePendingCharModifier,
   seq: number,
+  context?: StageCharacterResolutionContext | null,
 ): StageSlotCharacter | null {
   const charId = character?.id ?? `ad-hoc:${charName.toLowerCase()}`;
   const existingPos = findSlotOfCharacter(state.slots, charId);
@@ -639,6 +647,8 @@ function applyCharModifierToVisible(
     modifier.clear ? null : (modifier.motion ?? null),
     seq,
     prevSlot,
+    null,
+    context,
   );
   nextSlot.lastSpokenSeq = prevSlot.lastSpokenSeq;
   if (prevSlot.emote) nextSlot.emote = prevSlot.emote;
@@ -664,12 +674,29 @@ function consumePendingCharModifier(
   character: StageCharacter | null,
   speakerName: string,
   seq: number,
+  context?: StageCharacterResolutionContext | null,
 ): StageSlotCharacter | null {
   const charId = character?.id ?? `ad-hoc:${speakerName.toLowerCase()}`;
   const pending = pendingCharModifiersOf(state)[charId];
   if (!pending) return null;
   delete pendingCharModifiersOf(state)[charId];
-  return applyCharModifierToVisible(state, character, speakerName, pending, seq);
+  return applyCharModifierToVisible(state, character, speakerName, pending, seq, context);
+}
+
+function resolveLegacyInlineEmotion(
+  character: StageCharacter | null,
+  inlineUrl: string | null | undefined,
+  context?: StageCharacterResolutionContext | null,
+): string | null {
+  if (!character || !inlineUrl || !context?.legacy_image_link?.enabled) return null;
+  const charCode = character.legacy_code?.trim();
+  if (!charCode) return null;
+  const parsed = parseLegacyImageUrl(context.legacy_image_link, inlineUrl);
+  if (!parsed || parsed.charCode !== charCode) return null;
+  const matchedSlot = findEmotionSlotByLegacyCode(character, parsed.slotCode, context);
+  if (matchedSlot && matchedSlot.name.trim()) return matchedSlot.name.trim();
+  if (context.legacy_image_link.default_slot_code?.trim() === parsed.slotCode) return '기본';
+  return null;
 }
 
 function autoPlaceSpeaker(
@@ -678,10 +705,13 @@ function autoPlaceSpeaker(
   speakerName: string,
   seq: number,
   cardFallbackUrl?: string | null,
+  context?: StageCharacterResolutionContext | null,
 ): void {
   const characterId = character?.id ?? `ad-hoc:${speakerName.toLowerCase()}`;
   // Don't duplicate onto standing/card stage if currently displayed in the comm inset.
   if (state.comm?.characterId === characterId) return;
+
+  const legacyInlineEmotion = resolveLegacyInlineEmotion(character, cardFallbackUrl, context);
 
   const existingSlotPos = findSlotOfCharacter(state.slots, characterId);
   const existingCardSide = findCardOfCharacter(state.cards, characterId);
@@ -711,13 +741,17 @@ function autoPlaceSpeaker(
       placeStandingSlot(state, existing, rememberedSlotSide);
     }
     existing.lastSpokenSeq = seq;
-    existing = consumePendingCharModifier(state, character, speakerName, seq) ?? existing;
+    const hadPendingEmotion = !!pendingCharModifiersOf(state)[characterId]?.emotion;
+    existing = consumePendingCharModifier(state, character, speakerName, seq, context) ?? existing;
+    if (!hadPendingEmotion && legacyInlineEmotion) {
+      existing = applyCharModifierToVisible(state, character, speakerName, { emotion: legacyInlineEmotion }, seq, context) ?? existing;
+    }
     existing.lastSpokenSeq = seq;
     if (state.pendingEmotes[characterId]) {
       existing.emote = state.pendingEmotes[characterId];
       delete state.pendingEmotes[characterId];
     }
-    const hasRegisteredImg = !!character && !!resolveCharacterImageUrl(character, existing.emotion);
+    const hasRegisteredImg = !!character && !!resolveCharacterImageUrl(character, existing.emotion, context);
     if (!hasRegisteredImg && cardFallbackUrl && isValidExternalImageUrl(cardFallbackUrl)) {
       existing.imageUrl = cardFallbackUrl.trim();
       if (existing.displayStyle !== 'card') {
@@ -731,7 +765,7 @@ function autoPlaceSpeaker(
     return;
   }
 
-  let slot = makeSlotCharacter(character, speakerName, '기본', null, seq, null, cardFallbackUrl);
+  let slot = makeSlotCharacter(character, speakerName, legacyInlineEmotion ?? '기본', null, seq, null, cardFallbackUrl, context);
   if (state.pendingEmotes[characterId]) {
     slot.emote = state.pendingEmotes[characterId];
     delete state.pendingEmotes[characterId];
@@ -742,7 +776,7 @@ function autoPlaceSpeaker(
   } else {
     placeStandingSlot(state, slot, null);
   }
-  slot = consumePendingCharModifier(state, character, speakerName, seq) ?? slot;
+  slot = consumePendingCharModifier(state, character, speakerName, seq, context) ?? slot;
   slot.lastSpokenSeq = seq;
 }
 
@@ -868,7 +902,7 @@ function applyDirective(
       characterId: matched?.id ?? `ad-hoc:${name.toLowerCase()}`,
       name,
       emotion: emotionPart || '기본',
-      imageUrl: matched ? resolveCharacterImageUrl(matched, emotionPart) : '',
+      imageUrl: matched ? resolveCharacterImageUrl(matched, emotionPart, config) : '',
       color: matched?.color ?? fallbackColorForName(name),
     };
     return false;
@@ -1019,7 +1053,7 @@ function applyDirective(
         continue;
       }
 
-      const applied = applyCharModifierToVisible(state, matched, charName, modifier, seq);
+      const applied = applyCharModifierToVisible(state, matched, charName, modifier, seq, config);
       if (!applied) {
         // Not on stage yet: queue for this turn's dialogue auto-placement.
         // If they never speak this turn, the modifier is discarded with the
@@ -1643,7 +1677,7 @@ export function parseStageMessage(
         speakerColor = fallbackColorForName(speaker);
         speakerAffinity = state.affinities[`name:${speaker.replace(/\s+/g, '').toLowerCase()}`] ?? null;
       }
-      autoPlaceSpeaker(state, matched, speaker, seq, meta?.cardFallbackUrl ?? null);
+      autoPlaceSpeaker(state, matched, speaker, seq, meta?.cardFallbackUrl ?? null, config);
       state.activeSpeakerId = characterId;
       state.activeSpeakerName = speaker;
     } else {

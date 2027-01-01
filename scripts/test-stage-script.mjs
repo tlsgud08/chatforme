@@ -937,6 +937,67 @@ NODE 04: COMPROMISED
     'unclosed quote does not suppress sentence splitting',
   );
 
+  // Shared status slots + legacy URL template: prompt catalog, directive resolution & inline markdown image matching
+  const legacyStageConfig = mod.normalizeStageConfig({
+    enabled: true,
+    default_mode: 'stage',
+    shared_emotions_enabled: true,
+    shared_emotions: [
+      { id: 's-smile', name: '웃음', description: '미소 지을 때', legacy_code: '2' },
+      { id: 's-angry', name: '분노', description: '화낼 때', legacy_code: '3' },
+    ],
+    legacy_image_link: {
+      enabled: true,
+      url_template: 'https://cyberpunk.cheongwon2.uk/{char}/{slot}.webp',
+      default_slot_code: '1',
+    },
+    characters: [
+      {
+        id: 'ak',
+        name: '아리사카 쿠즈노하',
+        legacy_code: 'ak',
+        scale: 100,
+        offset_y: 0,
+        emotions: [],
+      },
+      {
+        id: 'am',
+        name: '아리사카 미키오',
+        legacy_code: 'am',
+        scale: 100,
+        offset_y: 0,
+        shared_emotion_overrides: {
+          's-angry': { disabled: true },
+        },
+        emotions: [],
+      },
+    ],
+  });
+
+  const legacyCatalog = mod.stageAssetCatalogPrompt(legacyStageConfig);
+  assert.ok(legacyCatalog.includes('- 아리사카 쿠즈노하 — 사용 가능 상태: 기본, 웃음, 분노'));
+  assert.ok(legacyCatalog.includes('- 아리사카 미키오 — 사용 가능 상태: 기본, 웃음') && !legacyCatalog.includes('미키오 — 사용 가능 상태: 기본, 웃음, 분노'), 'disabled shared slot is omitted from character available states');
+  assert.ok(legacyCatalog.includes('### 공용 상태 설명') && legacyCatalog.includes('- 웃음: 미소 지을 때'), 'shared slot descriptions are emitted once');
+
+  const legacyInlineParsed = mod.parseStageMessage(
+    {
+      id: 'legacy-inline-1',
+      role: 'assistant',
+      content: `![](https://cyberpunk.cheongwon2.uk/ak/2.webp)\n**아리사카 쿠즈노하** | "흥미롭군."\n\n{{char::아리사카 미키오:분노}}\n**아리사카 미키오** | "말도 안 돼."`,
+      generation_status: 'done',
+    },
+    legacyStageConfig,
+  );
+  const akBeat = legacyInlineParsed.beats.find(b => b.speaker === '아리사카 쿠즈노하');
+  assert.ok(akBeat, 'ak dialogue beat parsed');
+  assert.equal(akBeat.state.slots.left?.imageUrl, 'https://cyberpunk.cheongwon2.uk/ak/2.webp', 'inline legacy markdown URL selects matching shared slot standing');
+  assert.equal(akBeat.state.slots.left?.displayStyle, 'standing', 'resolved legacy standing stays full standing, not banner card');
+  assert.equal(akBeat.state.slots.left?.emotion, '웃음');
+
+  const amBeat = legacyInlineParsed.beats.find(b => b.speaker === '아리사카 미키오');
+  assert.ok(amBeat, 'am dialogue beat parsed');
+  assert.equal(amBeat.state.slots.right?.imageUrl, 'https://cyberpunk.cheongwon2.uk/am/1.webp', 'disabled shared slot falls back to default standing URL');
+
   console.log('Stage script parser, auto-staging, interruption, streaming, prompt assembly, tag highlight, affinity, emotes, particles, typewriter, default location & export tests passed.');
 } finally {
   unlinkSync(tempFile);

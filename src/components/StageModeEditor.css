@@ -166,3 +166,42 @@
 .stage-preview-stage .stage-emote-badge.anchor-left {
   left: calc(14% - var(--emote-offset-x, 0%));
 }
+
+/* Theme-aware accents for shared status slots & legacy image link controls */
+.stage-legacy-badge {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.stage-legacy-code {
+  color: #6ee7b7;
+}
+
+.stage-char-code-badge {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.stage-warn-badge {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+:root[data-theme='light'] .stage-legacy-badge {
+  background: rgba(5, 150, 105, 0.12);
+  color: #047857;
+}
+
+:root[data-theme='light'] .stage-legacy-code {
+  color: #047857;
+}
+
+:root[data-theme='light'] .stage-char-code-badge {
+  background: rgba(2, 132, 199, 0.12);
+  color: #0369a1;
+}
+
+:root[data-theme='light'] .stage-warn-badge {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+}

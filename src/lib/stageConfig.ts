@@ -56,6 +56,52 @@ export interface StageEmotionSlot {
   description?: string;
   /** Optional per-emotion scale override (50~150); falls back to character.scale when omitted. */
   scale?: number;
+  /** Optional slot code for legacy URL template resolution (case-sensitive). */
+  legacy_code?: string;
+}
+
+export interface StageSharedEmotionSlot {
+  id: string;
+  name: string;
+  /** Optional usage note/description shared across all characters and passed to AI. */
+  description?: string;
+  /** Optional slot code for legacy URL template resolution (case-sensitive). */
+  legacy_code?: string;
+}
+
+export interface StageSharedEmotionOverride {
+  /** Direct image URL override for this character on a shared slot. */
+  image_url?: string;
+  /** Optional per-character scale override (50~150) for this shared slot. */
+  scale?: number;
+  /** Explicitly leave this shared slot empty (fall back to default standing even when legacy link is enabled). */
+  disabled?: boolean;
+}
+
+export interface StageLegacyImageLinkConfig {
+  enabled: boolean;
+  /** URL template with {char} and {slot} (or {var}) placeholders, e.g. https://example.com/{char}/{slot}.webp */
+  url_template: string;
+  /** Optional slot code used to resolve a character's default standing image when default_image_url is blank. */
+  default_slot_code?: string;
+}
+
+export interface ResolvedStageEmotionSlot {
+  id: string;
+  name: string;
+  description?: string;
+  /** Direct user-entered URL (override URL for shared slots, or image_url for individual slots). */
+  image_url: string;
+  /** Final resolved external image URL (direct URL > legacy template URL; empty string means fall back to default standing). */
+  resolved_image_url: string;
+  /** True when resolved_image_url came from the legacy URL template rather than a direct URL. */
+  is_legacy_generated: boolean;
+  /** True when this slot originates from config.shared_emotions. */
+  is_shared: boolean;
+  /** True when explicitly disabled on this character (forces default standing fallback). */
+  disabled: boolean;
+  scale?: number;
+  legacy_code?: string;
 }
 
 export type StageCharacterFacing = 'right' | 'left';
@@ -104,6 +150,10 @@ export interface StageCharacter {
   emote_offset_y?: number;
   /** @deprecated Legacy static flip flag kept for backward compatibility. */
   flip?: boolean;
+  /** Character code used when legacy_image_link is enabled (case-sensitive, e.g. "ak"). */
+  legacy_code?: string;
+  /** Per-character overrides keyed by StageSharedEmotionSlot.id when shared_emotions_enabled is true. */
+  shared_emotion_overrides?: Record<string, StageSharedEmotionOverride>;
   emotions: StageEmotionSlot[];
 }
 
@@ -153,6 +203,12 @@ export interface StageWorkConfig {
   stage_prompt_note: string;
   /** Placement of the character height comparison lineup on the work detail page ('bottom' default, 'top', or 'hidden'). */
   cast_lineup_position?: StageCastLineupPosition;
+  /** Share status slot names/descriptions/codes across all characters in this work. */
+  shared_emotions_enabled?: boolean;
+  /** Shared status slot definitions used when shared_emotions_enabled is true. */
+  shared_emotions?: StageSharedEmotionSlot[];
+  /** Legacy URL template image resolver (hidden in UI unless enabled). */
+  legacy_image_link?: StageLegacyImageLinkConfig;
 }
 
 export const DEFAULT_STAGE_UI: StageUiAppearance = {
@@ -409,6 +465,62 @@ function normalizeStandingBounds(value: unknown) {
     ? { standing_bounds: { top, aspect } } : {};
 }
 
+function normalizeLegacyCode(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function normalizeSharedEmotionOverrides(raw: unknown): Record<string, StageSharedEmotionOverride> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const result: Record<string, StageSharedEmotionOverride> = {};
+  for (const [slotId, entry] of Object.entries(raw as Record<string, unknown>)) {
+    const key = slotId.trim();
+    if (!key || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const obj = entry as Record<string, unknown>;
+    const imageUrl = normalizeText(obj.image_url);
+    const hasCustomScale = obj.scale !== undefined && obj.scale !== null && obj.scale !== '';
+    const disabled = obj.disabled === true;
+    const normalized: StageSharedEmotionOverride = {
+      ...(imageUrl.trim() ? { image_url: imageUrl } : {}),
+      ...(hasCustomScale ? { scale: clampScale(obj.scale) } : {}),
+      ...(disabled ? { disabled: true } : {}),
+    };
+    if (Object.keys(normalized).length > 0) {
+      result[key] = normalized;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+export function normalizeSharedEmotionSlots(raw: unknown): StageSharedEmotionSlot[] {
+  const list = Array.isArray(raw) ? raw : [];
+  return list
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+    .map((slot, idx) => {
+      const desc = normalizeText(slot.description);
+      const legacyCode = normalizeLegacyCode(slot.legacy_code);
+      return {
+        id: normalizeId(slot.id, 'shared-emo', idx),
+        name: normalizeText(slot.name),
+        ...(desc.trim() ? { description: desc } : {}),
+        ...(legacyCode ? { legacy_code: legacyCode } : {}),
+      };
+    });
+}
+
+export function normalizeLegacyImageLink(raw: unknown): StageLegacyImageLinkConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const enabled = obj.enabled === true;
+  const urlTemplate = normalizeText(obj.url_template);
+  const defaultSlotCode = normalizeLegacyCode(obj.default_slot_code);
+  if (!enabled && !urlTemplate.trim() && !defaultSlotCode) return undefined;
+  return {
+    enabled,
+    url_template: urlTemplate,
+    ...(defaultSlotCode ? { default_slot_code: defaultSlotCode } : {}),
+  };
+}
+
 export function normalizeStageCharacters(raw: unknown): StageCharacter[] {
   const rawChars = Array.isArray(raw) ? raw : [];
   return rawChars
@@ -421,6 +533,8 @@ export function normalizeStageCharacters(raw: unknown): StageCharacter[] {
         : legacyFull.trim()
           ? [legacyFull.trim()]
           : [];
+      const legacyCode = normalizeLegacyCode(item.legacy_code);
+      const sharedOverrides = normalizeSharedEmotionOverrides(item.shared_emotion_overrides);
       return {
         id: normalizeId(item.id, 'char', idx),
         name: normalizeText(item.name),
@@ -452,17 +566,21 @@ export function normalizeStageCharacters(raw: unknown): StageCharacter[] {
         emote_offset_x: clampEmoteOffsetX(item.emote_offset_x),
         emote_offset_y: clampEmoteOffsetY(item.emote_offset_y),
         flip: item.flip === true,
+        ...(legacyCode ? { legacy_code: legacyCode } : {}),
+        ...(sharedOverrides ? { shared_emotion_overrides: sharedOverrides } : {}),
         emotions: rawEmotions
           .filter((slot): slot is Record<string, unknown> => !!slot && typeof slot === 'object')
           .map((slot, slotIdx) => {
             const hasCustomScale = slot.scale !== undefined && slot.scale !== null && slot.scale !== '';
             const desc = normalizeText(slot.description);
+            const slotLegacyCode = normalizeLegacyCode(slot.legacy_code);
             return {
               id: normalizeId(slot.id, 'emo', slotIdx),
               name: normalizeText(slot.name),
               image_url: normalizeText(slot.image_url),
               ...(desc.trim() ? { description: desc } : {}),
               ...(hasCustomScale ? { scale: clampScale(slot.scale) } : {}),
+              ...(slotLegacyCode ? { legacy_code: slotLegacyCode } : {}),
             };
           }),
       };
@@ -476,6 +594,9 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
   const uiRaw = (obj.ui && typeof obj.ui === 'object' ? obj.ui : {}) as Record<string, unknown>;
   const rawLocs = Array.isArray(obj.locations) ? obj.locations : [];
   const rawCgs = Array.isArray(obj.cutscenes) ? obj.cutscenes : [];
+  const sharedEmotionsEnabled = obj.shared_emotions_enabled === true;
+  const sharedEmotions = normalizeSharedEmotionSlots(obj.shared_emotions);
+  const legacyImageLink = normalizeLegacyImageLink(obj.legacy_image_link);
 
   return {
     version: 1,
@@ -527,6 +648,9 @@ export function normalizeStageConfig(raw: unknown): StageWorkConfig {
     ...(obj.cast_lineup_position === 'top' || obj.cast_lineup_position === 'hidden'
       ? { cast_lineup_position: obj.cast_lineup_position }
       : {}),
+    ...(sharedEmotionsEnabled ? { shared_emotions_enabled: true } : {}),
+    ...(sharedEmotions.length > 0 ? { shared_emotions: sharedEmotions } : {}),
+    ...(legacyImageLink ? { legacy_image_link: legacyImageLink } : {}),
   };
 }
 
@@ -646,21 +770,288 @@ export function findStageCharacterBySpeaker(
   return null;
 }
 
-/** Resolve emotion image URL for a character, automatically falling back to default_image_url. */
-export function resolveCharacterImageUrl(character: StageCharacter, emotion?: string | null): string {
-  const key = normalizeSpeakerKey(emotion ?? '');
-  if (key && key !== '기본' && key !== 'default') {
-    const found = character.emotions.find(slot => normalizeSpeakerKey(slot.name) === key && slot.image_url.trim());
-    if (found) return found.image_url.trim();
+export type StageCharacterResolutionContext = Pick<
+  StageWorkConfig,
+  'shared_emotions_enabled' | 'shared_emotions' | 'legacy_image_link'
+>;
+
+export interface ParsedLegacyImageUrl {
+  charCode: string;
+  slotCode: string;
+}
+
+export interface ParsedBulkLegacyCodeEntry {
+  name: string;
+  code: string;
+}
+
+const LEGACY_CHAR_PLACEHOLDER_RE = /\{(?:char(?:\s*변수)?|인물코드)\}/gi;
+const LEGACY_SLOT_PLACEHOLDER_RE = /\{(?:slot(?:\s*변수)?|var(?:\s*변수)?|슬롯코드)\}/gi;
+const LEGACY_ANY_PLACEHOLDER_RE = /\{(?:char(?:\s*변수)?|인물코드|slot(?:\s*변수)?|var(?:\s*변수)?|슬롯코드)\}/gi;
+
+/** Inspect whether a legacy URL template includes character and slot placeholders. */
+export function hasLegacyTemplatePlaceholders(template: string): { hasChar: boolean; hasSlot: boolean } {
+  const trimmed = template.trim();
+  LEGACY_CHAR_PLACEHOLDER_RE.lastIndex = 0;
+  LEGACY_SLOT_PLACEHOLDER_RE.lastIndex = 0;
+  return {
+    hasChar: LEGACY_CHAR_PLACEHOLDER_RE.test(trimmed),
+    hasSlot: LEGACY_SLOT_PLACEHOLDER_RE.test(trimmed),
+  };
+}
+
+/** Build an external image URL from a legacy URL template and case-sensitive char/slot codes. */
+export function buildLegacyImageUrl(
+  legacyLink: StageLegacyImageLinkConfig | null | undefined,
+  charCode: string | null | undefined,
+  slotCode: string | null | undefined,
+): string {
+  if (!legacyLink?.enabled) return '';
+  const template = legacyLink.url_template.trim();
+  const char = (charCode ?? '').trim();
+  const slot = (slotCode ?? '').trim();
+  if (!template || !char || !slot) return '';
+  const { hasChar, hasSlot } = hasLegacyTemplatePlaceholders(template);
+  if (!hasChar || !hasSlot) return '';
+  const built = template
+    .replace(LEGACY_CHAR_PLACEHOLDER_RE, () => char)
+    .replace(LEGACY_SLOT_PLACEHOLDER_RE, () => slot);
+  return isValidExternalImageUrl(built) ? built : '';
+}
+
+function escapeRegExpLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Reverse-match an external image URL against a legacy URL template to extract case-sensitive char/slot codes. */
+export function parseLegacyImageUrl(
+  legacyLink: StageLegacyImageLinkConfig | null | undefined,
+  url: string | null | undefined,
+): ParsedLegacyImageUrl | null {
+  if (!legacyLink?.enabled) return null;
+  const template = legacyLink.url_template.trim();
+  const candidate = (url ?? '').trim();
+  if (!template || !candidate) return null;
+  const { hasChar, hasSlot } = hasLegacyTemplatePlaceholders(template);
+  if (!hasChar || !hasSlot) return null;
+
+  let pattern = '^';
+  let cursor = 0;
+  let charGroupIdx = -1;
+  let slotGroupIdx = -1;
+  let groupCount = 0;
+  LEGACY_ANY_PLACEHOLDER_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = LEGACY_ANY_PLACEHOLDER_RE.exec(template)) !== null) {
+    if (match.index > cursor) {
+      pattern += escapeRegExpLiteral(template.slice(cursor, match.index));
+    }
+    const token = match[0];
+    LEGACY_CHAR_PLACEHOLDER_RE.lastIndex = 0;
+    const isChar = LEGACY_CHAR_PLACEHOLDER_RE.test(token);
+    groupCount += 1;
+    if (isChar && charGroupIdx < 0) charGroupIdx = groupCount;
+    if (!isChar && slotGroupIdx < 0) slotGroupIdx = groupCount;
+    pattern += '([^/?#]+)';
+    cursor = match.index + token.length;
   }
-  return character.default_image_url.trim();
+  if (cursor < template.length) {
+    pattern += escapeRegExpLiteral(template.slice(cursor));
+  }
+  pattern += '$';
+
+  if (charGroupIdx < 0 || slotGroupIdx < 0) return null;
+  const result = new RegExp(pattern).exec(candidate);
+  if (!result) return null;
+  const charCode = result[charGroupIdx]?.trim() ?? '';
+  const slotCode = result[slotGroupIdx]?.trim() ?? '';
+  if (!charCode || !slotCode) return null;
+  return { charCode, slotCode };
+}
+
+/** Parse bulk "캐릭터 이름=코드" lines (ignoring blank lines and # headings). */
+export function parseBulkLegacyCharacterCodes(text: string): ParsedBulkLegacyCodeEntry[] {
+  const entries: ParsedBulkLegacyCodeEntry[] = [];
+  const seen = new Set<string>();
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#') || line.startsWith('//')) continue;
+    const cleaned = line.replace(/^[-*•]\s*/, '');
+    const sepIndex = cleaned.indexOf('=');
+    if (sepIndex <= 0) continue;
+    const name = cleaned.slice(0, sepIndex).trim();
+    const code = cleaned.slice(sepIndex + 1).trim();
+    if (!name || !code) continue;
+    const dedupeKey = normalizeSpeakerKey(name);
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    entries.push({ name, code });
+  }
+  return entries;
+}
+
+/** Find a stage character by exact case-sensitive legacy_code. */
+export function findStageCharacterByLegacyCode(
+  characters: readonly StageCharacter[],
+  charCode: string,
+): StageCharacter | null {
+  const target = charCode.trim();
+  if (!target) return null;
+  return characters.find(ch => ch.legacy_code?.trim() === target) ?? null;
+}
+
+/** Extract unique emotion slot definitions from existing characters to bootstrap shared status slots. */
+export function extractSharedEmotionsFromCharacters(
+  characters: readonly StageCharacter[],
+): StageSharedEmotionSlot[] {
+  const slots: StageSharedEmotionSlot[] = [];
+  const seen = new Set<string>();
+  for (const ch of characters) {
+    for (const em of ch.emotions) {
+      const trimmedName = em.name.trim();
+      if (!trimmedName) continue;
+      const key = normalizeSpeakerKey(trimmedName);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const desc = em.description?.trim();
+      const legacyCode = em.legacy_code?.trim();
+      slots.push({
+        id: crypto.randomUUID(),
+        name: trimmedName,
+        ...(desc ? { description: desc } : {}),
+        ...(legacyCode ? { legacy_code: legacyCode } : {}),
+      });
+    }
+  }
+  return slots;
+}
+
+/** Resolve the default standing URL for a character (direct default_image_url > legacy default_slot_code). */
+export function resolveCharacterDefaultImageUrl(
+  character: StageCharacter,
+  context?: StageCharacterResolutionContext | null,
+): string {
+  const direct = character.default_image_url.trim();
+  if (direct) return direct;
+  const legacy = context?.legacy_image_link;
+  if (legacy?.enabled && legacy.default_slot_code?.trim() && character.legacy_code?.trim()) {
+    const generated = buildLegacyImageUrl(legacy, character.legacy_code, legacy.default_slot_code);
+    if (generated) return generated;
+  }
+  return '';
+}
+
+/** Return effective emotion slots for a character, merging shared slots (when enabled) and legacy URL generation. */
+export function getEffectiveCharacterEmotions(
+  character: StageCharacter,
+  context?: StageCharacterResolutionContext | null,
+): ResolvedStageEmotionSlot[] {
+  const legacy = context?.legacy_image_link;
+  const sharedEnabled = context?.shared_emotions_enabled === true;
+  const sharedDefs = sharedEnabled && Array.isArray(context?.shared_emotions)
+    ? context.shared_emotions
+    : [];
+  const out: ResolvedStageEmotionSlot[] = [];
+  const coveredNames = new Set<string>();
+
+  if (sharedEnabled) {
+    const overrides = character.shared_emotion_overrides ?? {};
+    for (const def of sharedDefs) {
+      const override = overrides[def.id];
+      const disabled = override?.disabled === true;
+      const directUrl = override?.image_url?.trim() ?? '';
+      const legacyUrl = !disabled && !directUrl && legacy?.enabled
+        ? buildLegacyImageUrl(legacy, character.legacy_code, def.legacy_code)
+        : '';
+      const resolvedUrl = disabled ? '' : (directUrl || legacyUrl);
+      const nameKey = normalizeSpeakerKey(def.name);
+      if (nameKey) coveredNames.add(nameKey);
+      out.push({
+        id: def.id,
+        name: def.name,
+        ...(def.description?.trim() ? { description: def.description } : {}),
+        image_url: override?.image_url ?? '',
+        resolved_image_url: resolvedUrl,
+        is_legacy_generated: !disabled && !directUrl && !!legacyUrl,
+        is_shared: true,
+        disabled,
+        ...(typeof override?.scale === 'number' && Number.isFinite(override.scale)
+          ? { scale: clampScale(override.scale) }
+          : {}),
+        ...(def.legacy_code?.trim() ? { legacy_code: def.legacy_code.trim() } : {}),
+      });
+    }
+  }
+
+  for (const em of character.emotions) {
+    const nameKey = normalizeSpeakerKey(em.name);
+    if (sharedEnabled && nameKey && coveredNames.has(nameKey)) continue;
+    const directUrl = em.image_url.trim();
+    const legacyUrl = !directUrl && legacy?.enabled
+      ? buildLegacyImageUrl(legacy, character.legacy_code, em.legacy_code)
+      : '';
+    const resolvedUrl = directUrl || legacyUrl;
+    out.push({
+      id: em.id,
+      name: em.name,
+      ...(em.description?.trim() ? { description: em.description } : {}),
+      image_url: em.image_url,
+      resolved_image_url: resolvedUrl,
+      is_legacy_generated: !directUrl && !!legacyUrl,
+      is_shared: false,
+      disabled: false,
+      ...(typeof em.scale === 'number' && Number.isFinite(em.scale) ? { scale: clampScale(em.scale) } : {}),
+      ...(em.legacy_code?.trim() ? { legacy_code: em.legacy_code.trim() } : {}),
+    });
+  }
+
+  return out;
+}
+
+/** Find an effective emotion slot on a character by exact case-sensitive legacy_code. */
+export function findEmotionSlotByLegacyCode(
+  character: StageCharacter,
+  slotCode: string,
+  context?: StageCharacterResolutionContext | null,
+): ResolvedStageEmotionSlot | null {
+  const target = slotCode.trim();
+  if (!target) return null;
+  const slots = getEffectiveCharacterEmotions(character, context);
+  return slots.find(slot => slot.legacy_code?.trim() === target) ?? null;
+}
+
+/** Resolve emotion image URL for a character, automatically falling back to default standing. */
+export function resolveCharacterImageUrl(
+  character: StageCharacter,
+  emotion?: string | null,
+  context?: StageCharacterResolutionContext | null,
+): string {
+  const key = normalizeSpeakerKey(emotion ?? '');
+  const effectiveSlots = getEffectiveCharacterEmotions(character, context);
+  if (key && key !== '기본' && key !== 'default') {
+    const found = effectiveSlots.find(slot => normalizeSpeakerKey(slot.name) === key);
+    if (found && found.resolved_image_url) return found.resolved_image_url;
+  }
+  const defaultUrl = resolveCharacterDefaultImageUrl(character, context);
+  if (defaultUrl) return defaultUrl;
+  // If default_image_url and default_slot_code are both blank, fall back to an explicit '기본'/'default' slot if present.
+  const explicitDefaultSlot = effectiveSlots.find(
+    slot => (normalizeSpeakerKey(slot.name) === '기본' || normalizeSpeakerKey(slot.name) === 'default')
+      && slot.resolved_image_url,
+  );
+  return explicitDefaultSlot?.resolved_image_url ?? '';
 }
 
 /** Resolve standing scale for a character emotion, falling back to the character's default scale. */
-export function resolveCharacterScale(character: StageCharacter, emotion?: string | null): number {
+export function resolveCharacterScale(
+  character: StageCharacter,
+  emotion?: string | null,
+  context?: StageCharacterResolutionContext | null,
+): number {
   const key = normalizeSpeakerKey(emotion ?? '');
   if (key && key !== '기본' && key !== 'default') {
-    const found = character.emotions.find(slot => normalizeSpeakerKey(slot.name) === key);
+    const found = getEffectiveCharacterEmotions(character, context)
+      .find(slot => normalizeSpeakerKey(slot.name) === key);
     if (found && typeof found.scale === 'number' && Number.isFinite(found.scale)) {
       return clampScale(found.scale);
     }

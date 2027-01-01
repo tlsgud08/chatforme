@@ -3,7 +3,15 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { arrangeCast, castMembers, measureCast, withCastBounds } from '@/lib/castLineup';
-import { normalizeCastLineupPosition, normalizeStageCharacters, stageStandingFadeMaskStyle, type StageCastLineupPosition, type StageCharacter } from '@/lib/stageConfig';
+import {
+  normalizeCastLineupPosition,
+  normalizeLegacyImageLink,
+  normalizeStageCharacters,
+  resolveCharacterDefaultImageUrl,
+  stageStandingFadeMaskStyle,
+  type StageCastLineupPosition,
+  type StageCharacter,
+} from '@/lib/stageConfig';
 import CachedImage from './CachedImage';
 import './WorkCast.css';
 
@@ -18,15 +26,24 @@ export function useWorkCast(workId: string | undefined, enabled = true) {
     enabled: !!workId && enabled,
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase.from('work_stage_configs')
-        .select('characters:config->characters, cast_lineup_position:config->>cast_lineup_position')
+        .select('characters:config->characters, cast_lineup_position:config->>cast_lineup_position, legacy_image_link:config->legacy_image_link')
         .eq('work_id', workId!)
         .abortSignal(signal)
         .maybeSingle();
       if (error) throw error;
       const position = normalizeCastLineupPosition(data?.cast_lineup_position);
       if (position === 'hidden') return { position, characters: [] };
-      const members = castMembers(normalizeStageCharacters(data?.characters));
-      return { position, characters: members.map(c => ({ ...c, emotions: [] })) };
+      const legacyImageLink = normalizeLegacyImageLink(data?.legacy_image_link);
+      const context = legacyImageLink ? { legacy_image_link: legacyImageLink } : undefined;
+      const members = castMembers(normalizeStageCharacters(data?.characters), context);
+      return {
+        position,
+        characters: members.map(c => ({
+          ...c,
+          default_image_url: resolveCharacterDefaultImageUrl(c, context),
+          emotions: [],
+        })),
+      };
     },
   });
 }

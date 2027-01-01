@@ -1,5 +1,6 @@
 import type { Session, Work } from '@/types/db';
 import {
+  getEffectiveCharacterEmotions,
   normalizeStageConfig,
   type StageDisplayMode,
   type StageWorkConfig,
@@ -80,25 +81,48 @@ export function stageAssetCatalogPrompt(rawConfig: StageWorkConfig | null | unde
 
   const validChars = config.characters.filter(ch => ch.name.trim() || ch.aliases.some(a => a.trim()) || ch.full_name.trim());
   if (validChars.length > 0) {
+    const sharedEnabled = config.shared_emotions_enabled === true;
+    const sharedDescribed = sharedEnabled
+      ? (config.shared_emotions ?? [])
+          .map(slot => ({ name: slot.name.trim(), desc: slot.description?.trim() ?? '' }))
+          .filter(slot => slot.name && slot.desc)
+      : [];
     const lines = validChars.map(ch => {
       const displayName = ch.name.trim() || ch.aliases.find(a => a.trim())?.trim() || ch.full_name.trim();
       const extraNames = ch.aliases
         .map(a => a.trim())
         .filter(a => a && a !== displayName);
       const aliasPart = extraNames.length > 0 ? ` (다른 이름: ${extraNames.join(', ')})` : '';
-      const states = ch.emotions
-        .map(em => {
-          const name = em.name.trim();
-          if (!name) return '';
-          const desc = em.description?.trim();
-          return desc ? `${name}(${desc})` : name;
-        })
-        .filter(Boolean);
-      const hasDefaultSlot = ch.emotions.some(em => em.name.trim() === '기본');
+      const states = sharedEnabled
+        ? getEffectiveCharacterEmotions(ch, config)
+            .filter(em => {
+              const name = em.name.trim();
+              if (!name) return false;
+              // Shared slots left blank/disabled on this character fall back to default standing,
+              // so only advertise states that actually have an active image for this character.
+              return em.is_shared ? !!em.resolved_image_url : true;
+            })
+            .map(em => {
+              const name = em.name.trim();
+              const desc = em.is_shared ? '' : (em.description?.trim() ?? '');
+              return desc ? `${name}(${desc})` : name;
+            })
+        : ch.emotions
+            .map(em => {
+              const name = em.name.trim();
+              if (!name) return '';
+              const desc = em.description?.trim();
+              return desc ? `${name}(${desc})` : name;
+            })
+            .filter(Boolean);
+      const hasDefaultSlot = states.some(state => state === '기본' || state.startsWith('기본('));
       const stateList = (hasDefaultSlot ? states : ['기본', ...states]).join(', ');
       return `- ${displayName}${aliasPart} — 사용 가능 상태: ${stateList}`;
     });
-    sections.push(`## 등장인물 목록\n${lines.join('\n')}`);
+    const sharedDescBlock = sharedDescribed.length > 0
+      ? `\n\n### 공용 상태 설명\n${sharedDescribed.map(s => `- ${s.name}: ${s.desc}`).join('\n')}`
+      : '';
+    sections.push(`## 등장인물 목록\n${lines.join('\n')}${sharedDescBlock}`);
   }
 
   const validLocations = config.locations.filter(loc => loc.name.trim());

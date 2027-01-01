@@ -1,13 +1,22 @@
 import { imageCacheRevision } from './imageCache';
-import { isValidExternalImageUrl, stageStandingRenderScale, type StageCharacter } from './stageConfig';
+import {
+  isValidExternalImageUrl,
+  resolveCharacterDefaultImageUrl,
+  stageStandingRenderScale,
+  type StageCharacter,
+  type StageCharacterResolutionContext,
+} from './stageConfig';
 
 type Bounds = NonNullable<StageCharacter['standing_bounds']>;
 const measured = new Map<string, Bounds>();
 const pending = new Map<string, Promise<Bounds | undefined>>();
 const cacheKey = (url: string) => imageCacheRevision() + ':' + url;
 
-export function castMembers(characters: StageCharacter[]) {
-  return characters.filter(c => !c.hide_from_cast && isValidExternalImageUrl(c.default_image_url));
+export function castMembers(
+  characters: StageCharacter[],
+  context?: StageCharacterResolutionContext | null,
+) {
+  return characters.filter(c => !c.hide_from_cast && isValidExternalImageUrl(resolveCharacterDefaultImageUrl(c, context)));
 }
 
 // Read strips at native resolution. Even a single nontransparent pixel counts.
@@ -58,20 +67,28 @@ function measure(url: string) {
   return task;
 }
 
-export function withCastBounds(c: StageCharacter): StageCharacter {
-  const bounds = c.standing_bounds ?? measured.get(cacheKey(c.default_image_url.trim()));
+export function withCastBounds(
+  c: StageCharacter,
+  context?: StageCharacterResolutionContext | null,
+): StageCharacter {
+  const url = resolveCharacterDefaultImageUrl(c, context);
+  const bounds = c.standing_bounds ?? (url ? measured.get(cacheKey(url)) : undefined);
   return bounds ? { ...c, standing_bounds: bounds } : c;
 }
 
-export async function measureCast(characters: StageCharacter[], signal: AbortSignal) {
-  const queue = [...new Set(castMembers(characters).filter(c => !withCastBounds(c).standing_bounds)
-    .map(c => c.default_image_url.trim()))];
+export async function measureCast(
+  characters: StageCharacter[],
+  signal: AbortSignal,
+  context?: StageCharacterResolutionContext | null,
+) {
+  const queue = [...new Set(castMembers(characters, context).filter(c => !withCastBounds(c, context).standing_bounds)
+    .map(c => resolveCharacterDefaultImageUrl(c, context)).filter(Boolean))];
   let next = 0;
   async function worker() {
     while (!signal.aborted && next < queue.length) await measure(queue[next++]);
   }
   await Promise.all([worker(), worker(), worker()]);
-  return castMembers(characters).map(withCastBounds);
+  return castMembers(characters, context).map(c => withCastBounds(c, context));
 }
 
 // Units are unscaled multi-character slot heights, measured up from the stage bottom.
