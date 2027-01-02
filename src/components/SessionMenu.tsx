@@ -74,6 +74,8 @@ interface Props {
   onStageEmotesToggle?: (v: boolean) => void;
   stageTypewriterEnabled?: boolean;
   onStageTypewriterToggle?: (v: boolean) => void;
+  stageInterruptEnabled?: boolean;
+  onStageInterruptToggle?: (v: boolean) => void;
   stagePcPriorityVisible?: boolean;
   onStagePcPriorityVisibleToggle?: (v: boolean) => void;
   mobileChatMediaWide?: boolean;
@@ -117,6 +119,7 @@ export default function SessionMenu({
   stageDisableMutedEmphasis = false, onStageDisableMutedEmphasisToggle,
   stageEmotesEnabled = true, onStageEmotesToggle,
   stageTypewriterEnabled = true, onStageTypewriterToggle,
+  stageInterruptEnabled = false, onStageInterruptToggle,
   stagePcPriorityVisible = false, onStagePcPriorityVisibleToggle,
   mobileChatMediaWide = false, mobileChatMediaWideBusy = false, onMobileChatMediaWideToggle,
   sessionModel, onModelChange, sessionReasoning, onReasoningChange,
@@ -530,6 +533,12 @@ export default function SessionMenu({
               <label className="inu-switch-row inu-tall">
                 <span>타자기 텍스트 효과<small>대사와 지문이 한 글자씩 출력됩니다 (탭하면 즉시 전체 표시)</small></span>
                 <Toggle aria-label="타자기 텍스트 효과" checked={stageTypewriterEnabled} onChange={onStageTypewriterToggle} />
+              </label>
+            )}
+            {stageModeEnabled && onStageInterruptToggle && (
+              <label className="inu-switch-row inu-tall">
+                <span>끼어들기<small>재생 중 메시지를 보내면 현재 컷까지만 남기고 나머지 내용을 삭제합니다.</small></span>
+                <Toggle aria-label="끼어들기" checked={stageInterruptEnabled} onChange={onStageInterruptToggle} />
               </label>
             )}
             {onStagePcPriorityVisibleToggle && (

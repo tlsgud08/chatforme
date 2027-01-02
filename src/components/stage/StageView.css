@@ -528,10 +528,6 @@
   mask-image: linear-gradient(to top, transparent 0%, rgba(0, 0, 0, 0.45) 3.5%, #000 8.5%, #000 100%);
 }
 
-.stage-slot-img.is-closeup {
-  transform: translate(var(--slot-offset-x, 0%), calc(var(--slot-offset-y, 0%) + 6%)) scaleX(var(--slot-flip, 1)) scale(calc(var(--slot-scale, 1) * 1.24));
-}
-
 .stage-slot-img.is-silhouette {
   filter: brightness(0) contrast(1.1);
 }

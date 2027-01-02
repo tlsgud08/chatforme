@@ -57,7 +57,7 @@ export function normalizeStageEmote(raw: string | undefined): StageEmote | null 
   return EMOTE_ALIASES[key] ?? null;
 }
 
-export const STAGE_CHAR_MOTIONS = ['hop', 'shiver', 'nod', 'closeup', 'silhouette', 'flip'] as const;
+export const STAGE_CHAR_MOTIONS = ['hop', 'shiver', 'nod', 'silhouette', 'flip'] as const;
 export type StageCharMotion = typeof STAGE_CHAR_MOTIONS[number];
 
 const STAGE_DIRECTIVE_REGEX = /\{\{(bg|char|comm|cg|fx|aff|emote)::([^{}]*)\}\}/gi;

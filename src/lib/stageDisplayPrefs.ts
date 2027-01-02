@@ -10,6 +10,7 @@ export interface StageDisplayPrefs {
   emotesEnabled: boolean;
   typewriterEnabled: boolean;
   pcPriorityVisible: boolean;
+  interruptEnabled: boolean;
 }
 
 export const DEFAULT_STAGE_DISPLAY_PREFS: StageDisplayPrefs = {
@@ -19,6 +20,7 @@ export const DEFAULT_STAGE_DISPLAY_PREFS: StageDisplayPrefs = {
   emotesEnabled: true,
   typewriterEnabled: true,
   pcPriorityVisible: false,
+  interruptEnabled: false,
 };
 
 export function normalizeStageDisplayPrefs(raw: unknown): StageDisplayPrefs {
@@ -35,5 +37,6 @@ export function normalizeStageDisplayPrefs(raw: unknown): StageDisplayPrefs {
     emotesEnabled: obj.emotesEnabled !== false,
     typewriterEnabled: obj.typewriterEnabled !== false,
     pcPriorityVisible: obj.pcPriorityVisible === true,
+    interruptEnabled: obj.interruptEnabled === true,
   };
 }

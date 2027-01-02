@@ -136,6 +136,7 @@ function loadSessionSettings(session: Session, profile: Profile | null): Session
 interface ActiveGeneration {
   controller: AbortController;
   content: string;
+  rerollTargetId?: string;
   messageId?: string;
   progress: GenerationProgress;
   listeners: Set<(content: string | null) => void>;
@@ -1146,7 +1147,15 @@ export default function ChatPage() {
     const controller = new AbortController();
     const unregisterTask = registerAccountTask(controller);
     abortControllerRef.current = controller;
-    if (sessionId) activeGenerations.set(sessionId, { controller, content: '', progress: generationProgress, listeners: new Set() });
+    function findRerollTarget(messages: Message[]) {
+      return [...messages].reverse().find(m => m.role === 'assistant' && !m.is_hidden
+        && m.is_active_variant !== false && m.generation_status !== 'streaming');
+    }
+    const generation: ActiveGeneration = {
+      controller, content: '', progress: generationProgress, listeners: new Set(),
+      rerollTargetId: options?.reroll ? findRerollTarget(messages)?.id : undefined,
+    };
+    if (sessionId) activeGenerations.set(sessionId, generation);
     const releaseSend = () => {
       timing.finish(sendCompleted ? 'complete' : controller.signal.aborted ? 'cancelled' : 'failed');
       unregisterTask();
@@ -1217,7 +1226,8 @@ export default function ChatPage() {
     // An unanswered turn belongs to its original player. A continuation after
     // a switch starts a new editable user turn for the new player.
     const reusedUserMessage = options?.reroll || transitionNotice ? null : submission.reusedUser;
-    const rerollTarget = options?.reroll ? [...activeMessages].reverse().find((message) => message.role === 'assistant' && !message.is_hidden) ?? null : null;
+    const rerollTarget = options?.reroll ? findRerollTarget(activeMessages) ?? null : null;
+    generation.rerollTargetId = rerollTarget?.id;
     const baseMessages = rerollTarget ? activeMessages.filter((message) => message.id !== rerollTarget.id) : activeMessages;
     let effectiveSummary = contextSummary;
     let effectiveSummaryTurn = contextSummaryTurn;
@@ -1476,7 +1486,8 @@ export default function ChatPage() {
         const interrupted: ResponseCommit = {
           interrupted: true, target_session: session.id, target_message: draftMessageId, response_text: partialText,
           in_tokens: 0, out_tokens: 0, response_cost: 0, read_tokens: null, write_tokens: null,
-          target_group: rerollGroupId, previous_message: rerollTarget?.id ?? null,
+          // Keep the partial variant inactive so cancellation restores the original.
+          target_group: null, previous_message: null,
           previous_summary: contextSummary, previous_summary_turn: contextSummaryTurn,
           restored_summary: null, restored_summary_turn: null, restored_versions: null,
         };
@@ -1698,7 +1709,7 @@ export default function ChatPage() {
     return () => { t.style.removeProperty('height'); t.parentElement?.style.removeProperty('--input-h'); };
   }, [v2, input, writing, selectedCommand, sessionId, work]);
   const sceneEdges = useSceneEdges(scrollRef, sceneHistory);
-  const displayableMessages = messages.filter((m) => m.generation_status !== 'streaming' && !(sending && m.id === liveId) && m.is_active_variant !== false && (!m.is_hidden || debugMode));
+  const displayableMessages = messages.filter((m) => m.generation_status !== 'streaming' && !(sending && (m.id === liveId || m.id === live?.rerollTargetId)) && m.is_active_variant !== false && (!m.is_hidden || debugMode));
   const hasOlderDisplayMessages = hasOlderServerMessages;
   const visibleMessages = displayableMessages;
   const lastVisibleMessage = visibleMessages[visibleMessages.length - 1];
@@ -1791,6 +1802,7 @@ export default function ChatPage() {
             sending={sending}
             streamingContent={streamingContent}
             liveMessageId={liveId ?? null}
+            rerolling={sending && !!live?.rerollTargetId}
             generationProgress={generationProgress}
             contextReady={contextReady}
             disabledSend={stageDisabledSend}
@@ -1819,6 +1831,7 @@ export default function ChatPage() {
             disableMutedEmphasis={stageDisplayPrefs.prefs.disableMutedEmphasis}
             emotesEnabled={stageDisplayPrefs.prefs.emotesEnabled}
             typewriterEnabled={stageDisplayPrefs.prefs.typewriterEnabled}
+            interruptEnabled={stageDisplayPrefs.prefs.interruptEnabled}
             pcPriorityVisible={stageDisplayPrefs.prefs.pcPriorityVisible}
           />
         </div>
@@ -2056,6 +2069,8 @@ export default function ChatPage() {
           onStageEmotesToggle={(v) => stageDisplayPrefs.update({ emotesEnabled: v })}
           stageTypewriterEnabled={stageDisplayPrefs.prefs.typewriterEnabled}
           onStageTypewriterToggle={(v) => stageDisplayPrefs.update({ typewriterEnabled: v })}
+          stageInterruptEnabled={stageDisplayPrefs.prefs.interruptEnabled}
+          onStageInterruptToggle={(v) => stageDisplayPrefs.update({ interruptEnabled: v })}
           stagePcPriorityVisible={stageDisplayPrefs.prefs.pcPriorityVisible}
           onStagePcPriorityVisibleToggle={(v) => stageDisplayPrefs.update({ pcPriorityVisible: v })}
           mobileChatMediaWide={mobileMediaWide.enabled}

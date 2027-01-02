@@ -11,6 +11,7 @@ const bundle = await build({
     resolveDir: process.cwd(),
     contents: `
       export * from './src/lib/stageConfig';
+      export * from './src/lib/stageDisplayPrefs';
       export * from './src/lib/stageDirectives';
       export * from './src/lib/stageScript';
       export * from './src/lib/stageTypewriter';
@@ -31,6 +32,10 @@ writeFileSync(tempFile, bundle.outputFiles[0].text, 'utf8');
 
 try {
   const mod = await import(pathToFileURL(tempFile).href);
+  for (const raw of [undefined, {}, { interruptEnabled: 'true' }, { interruptEnabled: false }]) {
+    assert.equal(mod.normalizeStageDisplayPrefs(raw).interruptEnabled, false);
+  }
+  assert.equal(mod.normalizeStageDisplayPrefs({ interruptEnabled: true }).interruptEnabled, true);
 
   const stageConfig = mod.normalizeStageConfig({
     enabled: true,
@@ -218,7 +223,7 @@ NODE 04: COMPROMISED
   const modifierSample = `{{char::루시:웃음@right:hop}}
 **루시** | "웃으면서 왔어!"
 
-{{char::루시:closeup}}
+{{char::루시:closeup:silhouette}}
 **루시** | "가까이서 봐!"
 
 {{char::루시:clear}}
@@ -235,9 +240,9 @@ NODE 04: COMPROMISED
   assert.equal(parsedModifier.beats[0].state.slots.left?.characterId, 'lucy', 'auto-placement decides side, legacy @right ignored');
   assert.equal(parsedModifier.beats[0].state.slots.left?.imageUrl, 'https://cdn.test/lucy_smile.png', 'queued state applied on dialogue');
   assert.equal(parsedModifier.beats[0].state.slots.left?.motion, 'hop', 'queued effect applied on dialogue');
-  assert.equal(parsedModifier.beats[1].state.slots.left?.closeup, true, 'persistent effect applied to visible character');
+  assert.equal(parsedModifier.beats[1].state.slots.left?.silhouette, true, 'persistent effect applied to visible character');
   assert.equal(parsedModifier.beats[1].state.slots.left?.emotion, '웃음', 'effect-only tag keeps current state');
-  assert.equal(parsedModifier.beats[2].state.slots.left?.closeup, false, 'clear removes persistent effect');
+  assert.equal(parsedModifier.beats[2].state.slots.left?.silhouette, false, 'clear removes persistent effect');
   assert.equal(parsedModifier.beats[2].state.slots.left?.emotion, '웃음', 'clear keeps state image');
   assert.equal(parsedModifier.beats[3].state.slots.right, null, 'modifier for silent character does not summon');
   assert.ok(

@@ -39,6 +39,7 @@ interface Props {
   sending: boolean;
   streamingContent: string;
   liveMessageId: string | null;
+  rerolling?: boolean;
   generationProgress?: GenerationProgress;
   contextReady: boolean;
   disabledSend: boolean;
@@ -65,6 +66,7 @@ interface Props {
   emotesEnabled?: boolean;
   typewriterEnabled?: boolean;
   pcPriorityVisible?: boolean;
+  interruptEnabled?: boolean;
 }
 
 interface StageDebugOverride {
@@ -72,7 +74,6 @@ interface StageDebugOverride {
   filters: StagePersistentEffect[];
   charMotion: { motion: 'hop' | 'shiver' | 'nod'; seq: number } | null;
   charEmote: { emote: StageEmote; seq: number } | null;
-  charCloseup: boolean;
   charSilhouette: boolean;
   charFlip: boolean;
   commTest: boolean;
@@ -98,7 +99,6 @@ const EMPTY_DEBUG_OVERRIDE: StageDebugOverride = {
   filters: [],
   charMotion: null,
   charEmote: null,
-  charCloseup: false,
   charSilhouette: false,
   charFlip: false,
   commTest: false,
@@ -269,10 +269,9 @@ function renderStandingEntry(
   const effectiveOffsetY = usePortraitTransform ? slot.portraitOffsetY : slot.offsetY;
   const effectiveEdge = usePortraitTransform ? slot.portraitEdgeOffset : slot.edgeOffset;
   const effectiveOffsetX = position === 'left' ? -effectiveEdge : position === 'right' ? effectiveEdge : 0;
-  const isBreathing = !isExiting && breathingEnabled && !slot.closeup;
+  const isBreathing = !isExiting && breathingEnabled;
   const imgClassName = [
     'stage-slot-img',
-    slot.closeup ? 'is-closeup' : '',
     slot.silhouette ? 'is-silhouette' : '',
   ].filter(Boolean).join(' ');
   const imgStyle = {
@@ -395,6 +394,7 @@ export default function StageView({
   sending,
   streamingContent,
   liveMessageId,
+  rerolling = false,
   generationProgress,
   contextReady,
   disabledSend,
@@ -421,6 +421,7 @@ export default function StageView({
   emotesEnabled = true,
   typewriterEnabled = true,
   pcPriorityVisible = false,
+  interruptEnabled = false,
 }: Props) {
   const config = useMemo(() => normalizeStageConfig(stageConfig), [stageConfig]);
 
@@ -466,11 +467,16 @@ export default function StageView({
     [beats, entering, position.id],
   );
   const lastIndex = Math.max(0, totalBeats - 1);
-  const beatIndex = entering ? lastIndex : preserved >= 0 ? preserved : Math.min(position.index, lastIndex);
+  // Don't pin the reader to the preceding turn while waiting for a replacement.
+  const replacementIndex = rerolling && preserved < 0
+    ? beats.findIndex(beat => beat.messageId === (liveMessageId ?? '__stage_streaming__'))
+    : null;
+  const beatIndex = replacementIndex ?? (entering ? lastIndex : preserved >= 0 ? preserved : Math.min(position.index, lastIndex));
   const currentBeat: StageBeat | null = beats[beatIndex] ?? null;
   const currentBeatId = currentBeat?.id ?? '';
 
   useLayoutEffect(() => {
+    if (beatIndex < 0) return;
     if (position.sessionId !== sessionId || position.id !== currentBeatId || position.index !== beatIndex) {
       setPosition({ sessionId, id: currentBeatId, index: beatIndex });
     }
@@ -586,14 +592,13 @@ export default function StageView({
 
   const currentState: StageSceneState = useMemo(() => {
     if (!debugMode) return baseState;
-    const hasSlotMod = !!debugOverride.charMotion || !!debugOverride.charEmote || debugOverride.charCloseup || debugOverride.charSilhouette || debugOverride.charFlip;
+    const hasSlotMod = !!debugOverride.charMotion || !!debugOverride.charEmote || debugOverride.charSilhouette || debugOverride.charFlip;
     const applySlotMod = (slot: StageSlotCharacter | null): StageSlotCharacter | null => {
       if (!slot || !hasSlotMod) return slot;
       return {
         ...slot,
         motion: debugOverride.charMotion ? debugOverride.charMotion.motion : slot.motion,
         emote: debugOverride.charEmote ? debugOverride.charEmote.emote : slot.emote,
-        closeup: debugOverride.charCloseup ? true : slot.closeup,
         silhouette: debugOverride.charSilhouette ? true : slot.silhouette,
         manualFlip: debugOverride.charFlip ? !slot.manualFlip : slot.manualFlip,
         flip: debugOverride.charFlip ? !slot.flip : slot.flip,
@@ -661,7 +666,7 @@ export default function StageView({
     };
   }, [baseState, config.characters, config.cutscenes, config.locations, debugMode, debugOverride, preview, previewLeft, previewRight]);
 
-  const isLastBeat = totalBeats === 0 || beatIndex >= totalBeats - 1;
+  const isLastBeat = beatIndex < 0 || totalBeats === 0 || beatIndex >= totalBeats - 1;
 
   // Identify current turn beats for progress indicator & natural mid-turn interruption.
   const currentTurnMeta = useMemo(() => {
@@ -837,7 +842,7 @@ export default function StageView({
   async function submitComposer() {
     if (disabledSend || interruptBusy) return;
     // If user sends a message while on an earlier beat of the latest assistant turn, truncate unread beats seamlessly.
-    if (currentTurnMeta.canInterrupt && currentBeat && (input.trim() || selectedCommand)) {
+    if (interruptEnabled && currentTurnMeta.canInterrupt && currentBeat && (input.trim() || selectedCommand)) {
       setInterruptBusy(true);
       try {
         await onInterruptSend(currentBeat.messageId, currentBeat.rawEndOffset);
@@ -1539,13 +1544,6 @@ export default function StageView({
                     {label}
                   </button>
                 ))}
-                <button
-                  type="button"
-                  onClick={() => setDebugOverride(p => ({ ...p, charCloseup: !p.charCloseup }))}
-                  className={`rounded-md border px-2 py-1 ${debugOverride.charCloseup ? 'border-yellow-400 bg-yellow-400/25 text-yellow-200' : 'border-white/15 bg-white/5 text-slate-300'}`}
-                >
-                  확대
-                </button>
                 <button
                   type="button"
                   onClick={() => setDebugOverride(p => ({ ...p, charSilhouette: !p.charSilhouette }))}

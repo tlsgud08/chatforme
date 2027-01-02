@@ -68,7 +68,6 @@ export interface StageSlotCharacter {
   emote?: StageEmote | null;
   emoteOffsetX: number;
   emoteOffsetY: number;
-  closeup: boolean;
   silhouette: boolean;
   lastSpokenSeq: number;
 }
@@ -407,7 +406,6 @@ function makeSlotCharacter(
   const baseManualFlip = !autoFlip && character?.flip === true;
   const prevManual = prevSlot ? prevSlot.manualFlip : baseManualFlip;
   const manualFlip = motion === 'flip' ? !prevManual : prevManual;
-  const closeup = motion === 'closeup' ? true : (motion && motion !== 'flip') ? false : (prevSlot?.closeup ?? false);
   const silhouette = motion === 'silhouette' ? true : (motion && motion !== 'flip') ? false : (prevSlot?.silhouette ?? false);
   return {
     characterId: character?.id ?? `ad-hoc:${name.toLowerCase()}`,
@@ -442,7 +440,6 @@ function makeSlotCharacter(
     motion: motion === 'flip' ? null : motion,
     emoteOffsetX: character?.emote_offset_x ?? 0,
     emoteOffsetY: character?.emote_offset_y ?? 0,
-    closeup,
     silhouette,
     lastSpokenSeq: seq,
   };
@@ -654,7 +651,6 @@ function applyCharModifierToVisible(
   if (prevSlot.emote) nextSlot.emote = prevSlot.emote;
   if (modifier.clear) {
     // clear removes persistent effects only; the state image is untouched.
-    nextSlot.closeup = false;
     nextSlot.silhouette = false;
     nextSlot.motion = null;
     nextSlot.manualFlip = !(character?.auto_flip === true) && character?.flip === true;
@@ -1016,6 +1012,7 @@ function applyDirective(
 
       const readToken = (tok: string, allowEmotion: boolean) => {
         const tl = tok.toLowerCase();
+        if (tl === 'closeup') return; // Ignore retired effect before emotion fallback.
         if (tl === 'off' || tl === 'exit' || tl === 'none') {
           isOff = true;
         } else if (tl === 'clear') {
